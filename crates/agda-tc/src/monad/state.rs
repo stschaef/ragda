@@ -1219,8 +1219,25 @@ pub struct RewriteRule {
 /* TCState                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/// A type-checker warning.  Monotone within a declaration, cleared between
-/// them; see §2.3's "restored-then-reapplied" note.
+/// A type-checker warning.
+///
+/// Monotone for the whole run, and rolled back with the state: `UndoMark`
+/// records the warning count and [`TCState::rollback`] truncates to it, which
+/// is what keeps a discarded computation from leaving a claim behind.  §2.3's
+/// "restored-then-reapplied" is the deliberate exception,
+/// [`crate::monad::base::try_speculative_keeping_warnings`].
+///
+/// # A sentence that used to stand here and was false
+///
+/// "Monotone within a declaration, cleared between them."  Nothing cleared
+/// them: `TCState::clear_per_declaration` existed, said it was §1.8 item 7,
+/// and had **no caller** — the `grep` is a one-liner.  Upstream does not clear
+/// per declaration either; its sink is a module-wide `Set` that
+/// `reportWarningsForModule` drains once.  The method is gone rather than
+/// wired up, because calling it would now be a bug: `agda_cli`'s
+/// `warnings::on_success` prints this module's whole warning list at the end
+/// of the module, and a per-declaration clear would delete every warning but
+/// the last declaration's.
 ///
 /// # Why there is a `name`
 ///
@@ -1899,11 +1916,6 @@ impl TCState {
     }
     pub fn warnings(&self) -> &[TCWarning] {
         &self.warnings
-    }
-    /// §1.8 item 7: the name-printing tables and the warning list are cleared
-    /// per top-level declaration rather than growing monotonically.
-    pub fn clear_per_declaration(&mut self) {
-        self.warnings.clear();
     }
 
     /* -- fresh names ----------------------------------------------------- */
