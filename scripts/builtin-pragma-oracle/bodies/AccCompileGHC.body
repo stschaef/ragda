@@ -1,0 +1,2 @@
+-- The GHC spelling, from `Agda/Builtin/Unit.agda`'s shape.
+{-# COMPILE GHC Bool = data Bool (False | True) #-}

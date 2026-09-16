@@ -1,0 +1,7 @@
+-- The same file with the pragma removed: `NoBindingForBuiltin CHAR`.  This
+-- is what makes `AccCharLiteral` evidence rather than a coincidence --
+-- without the pragma the literal has no type at all.
+postulate Char : Set
+
+c : Char
+c = 'a'

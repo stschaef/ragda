@@ -1,0 +1,4 @@
+-- The pragma that stood between `Agda/Builtin/Bool.agda` and exit 0, copied
+-- from it.  `--js` is not a recognised option in this build and `agda` here
+-- is not running a backend either, so both are typechecking only.
+{-# COMPILE JS Bool = function (x,v) { return ((x)? v["true"]() : v["false"]()); } #-}

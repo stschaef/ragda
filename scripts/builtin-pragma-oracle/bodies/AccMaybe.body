@@ -1,0 +1,8 @@
+-- `(builtinMaybe |-> BuiltinData (tset --> tset) [builtinNothing, builtinJust])`.
+-- The pragma binds NOTHING and JUST too, by arity, so this one row is three
+-- bindings and each constructor is checked against its own transcribed type.
+data Maybe (A : Set) : Set where
+  just    : A → Maybe A
+  nothing : Maybe A
+
+{-# BUILTIN MAYBE Maybe #-}

@@ -1,0 +1,4 @@
+-- `NoSuchBuiltinName`: a pragma naming a builtin that does not exist at all.
+postulate X : Set
+
+{-# BUILTIN THERE_IS_NO_SUCH_BUILTIN X #-}

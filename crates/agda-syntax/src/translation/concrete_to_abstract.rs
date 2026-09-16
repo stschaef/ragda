@@ -1779,14 +1779,69 @@ pub fn to_abstract_pattern_c(
         c::Pattern::WildP(r) => Ok(a::Pattern::WildP(Box::new(PatInfo::new(r)))),
         c::Pattern::AbsurdP(r) => Ok(a::Pattern::AbsurdP(Box::new(PatInfo::new(r)))),
 
+        // ```haskell
+        // C.AsP r x p ->
+        //   -- Andreas, 2020-05-01, issue #4631: as-variables should not shadow constructors.
+        //   toAbstract (PatName (C.QName x) Nothing empty NoDisplayLHS) >>= \case
+        //     VarPatName x        -> A.AsP (PatRange r) (A.mkBindName x) <$> toAbstract (wrap p)
+        //     ConPatName{}        -> ignoreAsPat IsConstructor
+        //     PatternSynPatName{} -> ignoreAsPat IsPatternSynonym
+        //   where
+        //   ignoreAsPat b = do
+        //     setCurrentRange x $ warning $ AsPatternShadowsConstructorOrPatternSynonym b
+        //     toAbstract $ wrap p
+        // ```
+        //
+        // **This arm used to `bind_pattern_variable` unconditionally**, which
+        // is the pre-#4631 behaviour and a *wrong accept*:
+        // `~/agda/test/Fail/Issue4631AsPatternShadowsConstructor` is
+        //
+        // ```agda
+        // test : Set → Set
+        // test true@_ = true
+        // ```
+        //
+        // and `agda` 2.9.0 rejects it `[UnequalTypes] Bool is not a subtype of
+        // Set`, because the `true` on the right is the *constructor*, the
+        // `@`-binding having been ignored.  Binding it made the right-hand
+        // side a variable of type `Set` and the file checked.
+        //
+        // It was invisible until the `COMPILE` pragma landed in this same
+        // commit: the file's first line is `open import Agda.Builtin.Bool`,
+        // whose `{-# COMPILE JS #-}` pragmas made the whole cone uncertifiable,
+        // so the case exited 86 for an unrelated reason and
+        // `scripts/sweep-corpora.sh`'s `Fail` exit-0 row could not see it.
+        // That is exactly the failure mode `scripts/with-oracle.sh`'s header
+        // describes — "invisible because the case it lived in was already
+        // failing at exit 86" — caught here by the sweep the moment the wall
+        // in front of it came down.
+        //
+        // The warning is `ScopeWarning::Useless` with upstream's name and the
+        // `@`-variable's range; the body is empty, as every `Useless` body in
+        // this build is (`agda_cli::warnings`' note).  The name is what
+        // decides `-Werror` promotion, and it is a benign warning upstream, so
+        // the exit code agrees either way.
         c::Pattern::AsP(r, asp) => {
-            let y = bind_pattern_variable(sm, Hiding::NotHidden, &asp.name);
-            let p = to_abstract_pattern_c(sm, asp.pattern)?;
-            Ok(a::Pattern::AsP(Box::new(a::pat::AsP {
-                info: PatInfo::new(r),
-                name: a::mk_bind_name(y),
-                pattern: p,
-            })))
+            let x = CQName::QName(asp.name.clone());
+            match pat_name(sm, &x, Hiding::NotHidden)? {
+                APatName::VarPatName(y) => {
+                    let p = to_abstract_pattern_c(sm, asp.pattern)?;
+                    Ok(a::Pattern::AsP(Box::new(a::pat::AsP {
+                        info: PatInfo::new(r),
+                        name: a::mk_bind_name(y),
+                        pattern: p,
+                    })))
+                }
+                // `ignoreAsPat`: the binding is dead code, so it is dropped
+                // and only the pattern it was attached to survives.
+                APatName::ConPatName(_) | APatName::PatternSynPatName(_) => {
+                    sm.warn(ScopeWarning::Useless(
+                        asp.name.range(),
+                        "AsPatternShadowsConstructorOrPatternSynonym",
+                    ));
+                    to_abstract_pattern_c(sm, asp.pattern)
+                }
+            }
         }
 
         c::Pattern::DotP(_, d) => {
@@ -5263,6 +5318,83 @@ fn scope_check_pragma(
     r: Range,
     p: &c::Pragma,
 ) -> ScopeResult<Vec<a::Declaration>> {
+    // ```haskell
+    // toAbstract (C.ForeignPragma _ rb s) = pure [ A.ForeignPragma rb s ]
+    // ```
+    //
+    // Unconditional upstream: no name to resolve, no option to consult.  The
+    // pragma has to *survive* rather than be dropped here for the same reason
+    // the `BUILTIN` arm below does — not because anything acts on it (nothing
+    // does; see `rules::decl::check_pragma`) but so that the type checker gets
+    // the chance to say so.
+    if let c::Pragma::ForeignPragma(_, f) = p {
+        return Ok(vec![a::Declaration::Pragma(Box::new(a::decl::Pragma {
+            range: r,
+            pragma: a::Pragma::ForeignPragma(Box::new((f.backend.clone(), f.code.clone()))),
+        }))]);
+    }
+    // ```haskell
+    // toAbstract (C.CompilePragma _ rb x s) =
+    //   maybe [] (\ y -> [ A.CompilePragma rb y s ]) <$>
+    //     unambiguousConOrDef PragmaCompileWrongName x
+    // ```
+    //
+    // `unambiguousConOrDef` (`ConcreteToAbstract.hs:3283`) accepts a
+    // suffix-free `A.Def`, an unambiguous projection and an unambiguous
+    // constructor, and for everything else *warns and drops the pragma*:
+    // `notInScopeWarning` when the name is unbound, `PragmaCompileWrongName`
+    // when it is ambiguous, a variable, a pattern synonym or a sort with a
+    // suffix.  Both are benign warnings, so `agda` still exits 0 — measured
+    // against 2.9.0 with `{-# COMPILE NoSuchBackend NotAName = … #-}`, which
+    // prints `warning: -W[no]NotInScope` and exits 0.
+    //
+    // # Deviation from the Haskell original
+    //
+    // Upstream reaches the resolution through `toAbstract (MaybeOldQName …)`,
+    // which builds an `A.Expr` and then pattern-matches it back apart; this
+    // reads the [`ResolvedName`] directly, which is the same information one
+    // step earlier.  The arms correspond one for one, and the mapping is the
+    // same one [`a::resolved_name_to_expr`] performs.
+    //
+    // The warning *bodies* are empty, as every [`ScopeWarning::Useless`] body
+    // in this build is (see `agda_cli::warnings`' note): the name and the
+    // range are upstream's, the prose is not there yet.  The name is what
+    // decides promotion under `-Werror`, so an `errorWarnings`/`-Werror` run
+    // still rejects exactly what `agda` rejects.
+    if let c::Pragma::CompilePragma(_, cp) = p {
+        let q = sm.resolve_name(&cp.name)?;
+        let y = match &q {
+            // `A.Def' y NoSuffix -> ret y`.
+            ResolvedName::DefinedName(_, d, crate::abstract_syntax::Suffix::NoSuffix) => {
+                Some(d.name.clone())
+            }
+            // `A.Proj _ p | Just y <- getUnambiguous p` and
+            // `A.Con c | Just y <- getUnambiguous c`.
+            ResolvedName::FieldName(xs) | ResolvedName::ConstructorName(_, xs) => {
+                (xs.len() == 1).then(|| xs.head().name.clone())
+            }
+            // `notInScope = Nothing <$ notInScopeWarning x`.
+            ResolvedName::UnknownName => {
+                sm.warn(ScopeWarning::Useless(r, "NotInScope"));
+                return Ok(Vec::new());
+            }
+            // `A.Def' y Suffix{}`, `A.Var{}`, `A.PatternSyn{}`, and the two
+            // ambiguous cases above.
+            _ => None,
+        };
+        let Some(y) = y else {
+            sm.warn(ScopeWarning::Useless(r, "PragmaCompileWrongName"));
+            return Ok(Vec::new());
+        };
+        return Ok(vec![a::Declaration::Pragma(Box::new(a::decl::Pragma {
+            range: r,
+            pragma: a::Pragma::CompilePragma(Box::new((
+                cp.backend.clone(),
+                y,
+                cp.text.clone(),
+            ))),
+        }))]);
+    }
     let c::Pragma::BuiltinPragma(_, rb, qx) = p else {
         return Ok(Vec::new());
     };
@@ -5416,6 +5548,69 @@ mod tests {
         let r = scope_check_module(&mut sm, &m);
         let t = sm.error_call.as_ref().map(ToString::to_string);
         (r, t)
+    }
+
+    /// Every `A.Pragma` the run produced, in order, with the `ScopedDecl`
+    /// wrappers flattened.
+    fn pragmas_of(info: &TopLevelInfo) -> Vec<a::Pragma> {
+        fn go(ds: &[a::Declaration], out: &mut Vec<a::Pragma>) {
+            for d in ds {
+                match d {
+                    a::Declaration::ScopedDecl(s) => go(&s.decls, out),
+                    a::Declaration::Section(s) => go(&s.decls, out),
+                    a::Declaration::Pragma(p) => out.push(p.pragma.clone()),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        go(&info.decls, &mut out);
+        out
+    }
+
+    /// `unambiguousConOrDef`'s accepting arms: a `Def` and a constructor both
+    /// survive as an `A.CompilePragma`, and a `FOREIGN` survives with no name
+    /// to resolve at all.  **Surviving is the whole point** — a dropped
+    /// backend pragma is what `agda_cli::pipeline::certifiable_decl` used to
+    /// refuse the whole file for.
+    #[test]
+    fn compile_and_foreign_pragmas_reach_the_type_checker() {
+        let (r, w) = check_warnings(
+            "module M where\n\
+             data B : Set where\n\
+             \x20 t : B\n\
+             f : B\n\
+             f = t\n\
+             {-# COMPILE Nope f = anything #-}\n\
+             {-# COMPILE Nope t = anything #-}\n\
+             {-# FOREIGN Nope arbitrary code #-}\n",
+        );
+        let info = r.expect("the module scope-checks");
+        let ps = pragmas_of(&info);
+        assert_eq!(ps.len(), 3, "all three pragmas must survive: {ps:?}");
+        assert!(matches!(ps[0], a::Pragma::CompilePragma(_)));
+        assert!(matches!(ps[1], a::Pragma::CompilePragma(_)));
+        assert!(matches!(ps[2], a::Pragma::ForeignPragma(_)));
+        assert!(w.is_empty(), "nothing to warn about here: {w:?}");
+    }
+
+    /// `notInScopeWarning`: a `COMPILE` naming nothing is a **warning** and
+    /// the pragma is dropped — not a `NotInScope` *error*.  Measured against
+    /// `agda` 2.9.0, which prints `warning: -W[no]NotInScope` and exits 0.
+    /// The warning's name is what `-Werror` promotes, so getting the name
+    /// right is what keeps a `-Werror` run agreeing with `agda`.
+    #[test]
+    fn a_compile_pragma_naming_nothing_warns_and_is_dropped() {
+        let (r, w) = check_warnings(
+            "module M where\n\
+             {-# COMPILE Nope thereIsNoSuchName = anything #-}\n",
+        );
+        let info = r.expect("a COMPILE naming nothing is not an error");
+        assert!(pragmas_of(&info).is_empty());
+        assert!(
+            matches!(w.as_slice(), [ScopeWarning::Useless(_, "NotInScope")]),
+            "expected one NotInScope warning, got {w:?}"
+        );
     }
 
     /// The trail names the **innermost** declaration that failed, not the
