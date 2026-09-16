@@ -1972,7 +1972,27 @@ fn bind_builtin_info(
             // An `Axiom` source has no clauses, so `false` costs nothing; a
             // `Primitive` source (a second `BUILTIN` for a name already
             // rewritten) carries whatever the first rewrite established.
-            let (clauses, inv, compiled, abstr, opaque, covered) = {
+            // `terminates` is [`PrimitiveData::terminates`], and it is the same
+            // move made about the *other* post-pass.  The evidence a
+            // `Defn::Function` carries that the termination checker ran over
+            // this clause list is the `ClauseRecursive` stamp on every clause:
+            // `rules::def` builds each clause `MaybeRecursive`, and only
+            // `termination::rec_check`'s `mark_recursive` / `mark_non_recursive`
+            // overwrite it, after the size-change analysis has run.
+            // `funTerminates` is *not* the evidence — `rules::def` writes
+            // `Some(true)` into it unconditionally — so it is consulted only to
+            // reject `Some(false)`, which is a recorded failure and can only
+            // have come from a real run.  That is byte for byte the test
+            // `agda-cli`'s `typecheck::audit`'s `termination_ran` already makes
+            // of a live non-copy `Defn::Function`; this is the same reading
+            // recorded one microsecond before the `Defn` changes shape, not a
+            // new one.
+            //
+            // `def.copy` is excluded for the reason that audit excludes it:
+            // `monad::signature::copy_def_` stamps a copy's synthesised clause
+            // `NotRecursive` as a literal, so the stamp says nothing about a
+            // copy.
+            let (clauses, inv, compiled, abstr, opaque, covered, terminates) = {
                 let def = tc
                     .st
                     .definition(d)
@@ -1986,6 +2006,7 @@ fn bind_builtin_info(
                         IsAbstract::ConcreteDef,
                         IsOpaque::TransparentDef,
                         false,
+                        false,
                     ),
                     Defn::Function(fd) => (
                         fd.clauses.clone(),
@@ -1994,6 +2015,12 @@ fn bind_builtin_info(
                         fd.abstr,
                         fd.opaque,
                         fd.compiled.is_some() && !copy,
+                        !copy
+                            && fd.terminates != Some(false)
+                            && !fd.clauses.is_empty()
+                            && fd.clauses.iter().all(|c| {
+                                c.recursive != crate::syntax_internal::ClauseRecursive::MaybeRecursive
+                            }),
                     ),
                     Defn::Primitive(pd) => (
                         pd.clauses.clone(),
@@ -2002,6 +2029,7 @@ fn bind_builtin_info(
                         pd.abstr,
                         pd.opaque,
                         pd.covered && !copy,
+                        pd.terminates && !copy,
                     ),
                     _ => return Err(builtin_must_be("BuiltinMustBeFunction", b, "a function")),
                 }
@@ -2017,6 +2045,7 @@ fn bind_builtin_info(
                     compiled,
                     opaque,
                     covered,
+                    terminates,
                 })))),
             );
             bind_builtin_name(tc, b, v)
@@ -2345,6 +2374,9 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                     // discharged; the tree above is built here, not compiled
                     // from a user's clause list.
                     covered: false,
+                    // Likewise no clauses, so no termination obligation: the
+                    // tree above is built here and is not a user recursion.
+                    terminates: false,
                 })),
             )?;
             let qid = tc.st.terms.intern_qname(q.clone());
@@ -2440,6 +2472,9 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                     // discharged; the tree above is built here, not compiled
                     // from a user's clause list.
                     covered: false,
+                    // Likewise no clauses, so no termination obligation: the
+                    // tree above is built here and is not a user recursion.
+                    terminates: false,
                 })),
             )?;
             let Some(d) = tc.st.def_id(qid) else {

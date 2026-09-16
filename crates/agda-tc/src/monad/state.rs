@@ -1005,6 +1005,58 @@ pub struct PrimitiveData {
     /// the `copy_def_`/`terminates: Some(true)` bug this project has already
     /// had once.
     pub covered: bool,
+    /// **Not upstream.**  Evidence that [`Self::clauses`] were
+    /// termination-checked, and that the check answered *yes*.
+    ///
+    /// # The hole this closes
+    ///
+    /// The same reclassification [`Self::covered`] describes erases the
+    /// *termination* evidence too, and erases it in a way that is harder to
+    /// see, because the missing evidence does not read as a refusal — it reads
+    /// as silence.  `agda-cli`'s post-pass audit (`typecheck::audit`'s
+    /// `termination_ran`) recognises a footprint on a [`Defn::Function`] (every
+    /// clause carries a `ClauseRecursive` verdict that is not `MaybeRecursive`,
+    /// written by `termination::rec_check`'s `mark_recursive` /
+    /// `mark_non_recursive`) and on a [`Defn::Record`] (`recTerminates`).  A
+    /// [`Defn::Primitive`] matched neither arm, so
+    /// `{-# BUILTIN NATPLUS _+_ #-}` left the signature with **no** definition
+    /// the route counted: `relevant` stayed 0, the route declined, and the
+    /// audit fell back to proving the whole signature's call graph acyclic —
+    /// which `_+_` is not.  `Agda/Builtin/Nat.agda` and everything importing it
+    /// died on "the call graph has a cycle (`_+_` -> `_+_`)", for a
+    /// size-change analysis that had run one microsecond earlier and answered
+    /// `Terminates`.
+    ///
+    /// The *other* half is a wrong accept waiting to happen, and it was live:
+    /// with the `Defn::Primitive` skipped entirely, a file that contained any
+    /// ordinary non-recursive function beside the reclassified one answered
+    /// `Ran` on the strength of that function alone, never having looked at the
+    /// only interesting definition in the file.  Counting a `Defn::Primitive`
+    /// with clauses as *relevant* is what closes that, and it is why this field
+    /// must exist rather than the audit simply skipping the arm.
+    ///
+    /// # Why this is a fact and not an assertion
+    ///
+    /// `true` is written at exactly one place — `rules::builtin`'s
+    /// `BuiltinDescriptor::Prim` arm — and only by copying the evidence the
+    /// *source* definition already carried, in the same expression that copies
+    /// the clauses it is about.  It travels with the clause list rather than
+    /// beside it, for the reason given on [`Self::covered`].
+    ///
+    /// It is **not** `funTerminates`.  `rules::def` writes `Some(true)` into
+    /// that unconditionally, from a theorem rather than an analysis, which is
+    /// exactly the `copy_def_` bug this project has already had once: an
+    /// obligation recorded without being discharged.  The evidence copied here
+    /// is the `ClauseRecursive` stamp, which only `rec_check` writes and only
+    /// after the size-change analysis ran; `funTerminates` is consulted solely
+    /// to reject `Some(false)`, a recorded *failure*, precisely as
+    /// `termination_ran`'s `Defn::Function` arm does.
+    ///
+    /// Everything else writes `false`: a `Defn::Primitive` built from an
+    /// `Axiom`, from `TypeChecking/Primitive.hs`'s table, by
+    /// `rules::decl`'s `checkPrimitive`, or by `serialise`'s decoder for an
+    /// image that predates the field (which the shape hash refuses outright).
+    pub terminates: bool,
 }
 
 /// `FunctionFlags`, upstream's `funStatic`/`funInline`/`funMacro`/… packed.

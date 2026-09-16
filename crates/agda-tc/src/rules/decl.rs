@@ -1774,8 +1774,10 @@ fn check_primitive(
                 compiled: None,
                 opaque: crate::monad::state::IsOpaque::TransparentDef,
                 // `checkPrimitive` installs no clauses at all, so there is
-                // nothing for the coverage checker to have run on.
+                // nothing for the coverage or termination checker to have run
+                // on.
                 covered: false,
+                terminates: false,
             },
         )))),
     );
