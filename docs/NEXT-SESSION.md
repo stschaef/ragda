@@ -12,6 +12,33 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2735 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
+## ⚠ THERE IS A LIVE WRONG ACCEPT IN THIS BRANCH — fix it first
+
+Verified 2026-09-16 against the reference binary. Four lines, no
+`Agda.Primitive` import needed:
+
+```agda
+{-# OPTIONS --two-level #-}
+data Unit : Set where unit : Unit
+data SUnit : SSet where tt : SUnit
+f : Unit → SUnit
+f unit = tt
+```
+`ragda` exits **0**; real `agda` 2.9.0 exits **42** with `[SortOfSplitVarError]`.
+
+**The sweeps cannot see it** — it is synthetic, so it is in neither
+`test/Succeed` nor `test/Fail`, and the `Fail` exit-0 subset invariant does not
+cover it. `importPrimitives` puts `SSet` in the implicit using-list as soon as
+`isTwoLevelEnabled`, so no import is required to reach it.
+
+The fix is written and saved but **unverified and unmerged**:
+`rules::lhs::check_fibrant_split` on tag `pause-abbddef0b141b8c85` (HEAD
+`0169482`), which also carries +45. That agent had not run `cargo test
+--workspace` or any of the 28 oracle suites when it stopped. Verify, then merge,
+then re-run the four lines above.
+
+Full detail: `.claude/pause-2026-09-16/LIVE-WRONG-ACCEPT.md`.
+
 ## RESUME HERE — state at 2026-09-16, tip after the eta-record merge
 
 > **The block below is superseded.** `docs/census/README.md` is a full
