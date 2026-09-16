@@ -66,31 +66,55 @@
 //!   `lfExists = False` and the readers return no libraries.  Only an
 //!   explicit `--library-file` that does not exist raises.
 //!
-//! # What this module deliberately does *not* do, and why it refuses instead
+//! # `flags:`, and which files a library's flags reach
 //!
 //! An `.agda-lib` file has a `flags:` field whose options apply to every file
-//! in the library (`getLibraryOptions`, applied per source file in
-//! `Agda.Interaction.Imports`).  Those options can only make `agda`
-//! *stricter* (`flags: --safe` in `test/Fail/customised/Issue6465`) or change
-//! the language (`flags: --cubical`).  Honouring a library's `include:` while
-//! ignoring its `flags:` would check the module under weaker options than
-//! `agda` uses — a wrong accept waiting to happen — so
-//! [`set_library_paths`] **refuses the whole invocation** when a library it
-//! consulted carries a non-empty `flags:`, rather than quietly using half of
-//! the file.  Refusing is the safe direction; the cost is `[Unsupported]`
-//! on a project this port could not have checked correctly anyway.
+//! in the library.  Until 2026-09-16 this module **refused the whole
+//! invocation** when any library it consulted carried a non-empty `flags:`,
+//! because nothing applied them and checking under weaker options than `agda`
+//! uses is a wrong accept.  [`library_options`] below is the port of
+//! `getLibraryOptions`, so that refusal is gone and the flags are folded in
+//! where upstream folds them — `crate::pragma::read`, ahead of the file's own
+//! `{-# OPTIONS #-}` and behind the command line.
 //!
-//! The refusal covers the two places upstream reads a library from: the
-//! working directory (`setLibraryPaths`, the include paths) and the checked
-//! file's own directory (`getLibraryOptions`, the pragmas).  The second is
-//! *not* otherwise implemented here, and was not implemented before this
-//! module either; the refusal is what makes that omission safe instead of
-//! silent.
+//! Three things about *which* library reaches a file were measured against
+//! `agda` 2.9.0 rather than assumed, because each was stated differently in
+//! the brief that asked for this:
+//!
+//! * The rule is the **project root**, not `include:`.
+//!   `getAgdaLibFilesWithoutTopLevelModuleName f` is
+//!   `getAgdaLibFile (takeDirectory f)`, i.e. `findProjectConfig` walking
+//!   *up* from the file's own directory to the nearest `.agda-lib`.  A file
+//!   inside the project but under no `include:` root still gets the flags —
+//!   measured: a project with `include: src` and `flags: --safe`, a file at
+//!   `<project>/outside/O.agda` reached with `-i outside`, and `agda`
+//!   reports `[SafeFlagTerminating]`.  A file with no `.agda-lib` at or
+//!   above its directory gets none.
+//! * It is the **checked file's** project, not the working directory's.  The
+//!   working directory's `.agda-lib` supplies `include:` and `depend:`
+//!   (`setLibraryPaths`); its `flags:` are not applied to anything by that
+//!   path.
+//! * A **`depend:`ed** library's `flags:` do *not* apply to the depending
+//!   library's files.  Measured: library `dep` with `flags: --safe`, library
+//!   `user` with `depend: dep` and no flags; `user`'s module carrying
+//!   `{-# TERMINATING #-}` is accepted, while `dep`'s own module carrying a
+//!   `postulate` is rejected with `[SafeFlagPostulate]` in the same run.
+//!   Each file gets its own project's flags, including inside the import
+//!   cone — which is why [`library_options`] is called once per module by
+//!   `crate::imports::FileImports::load`, not once per invocation.
+//!
+//! What still refuses is a `flags:` this build cannot *honour*: an
+//! unrecognised option is an `OptionError` exactly as it is for a file's own
+//! pragma (measured: `flags: --nonsense-flag` gives
+//! `p.agda-lib:1.1: error: [OptionError] Unrecognized option: --nonsense-flag`),
+//! and an option this build accepts but does not implement is recorded as
+//! unhonoured, which costs the file its certificate.  Neither drops the flag
+//! and proceeds.
 
 use std::path::{Path, PathBuf};
 
 use agda_driver::interaction::library::{
-    base::{AgdaLibFile, LibCache, LibName},
+    base::{LibCache, LibName, OptionsPragma},
     get_agda_lib_file, get_default_libraries, get_installed_libraries, library_include_paths,
 };
 
@@ -104,9 +128,10 @@ use crate::options::Invocation;
 /// `inv.agda.libraries` the way `addDefaultLibraries` does.
 ///
 /// Returns `Err(reason)` when the invocation cannot be served faithfully —
-/// an unresolvable library, an unreadable `.agda-lib`, or a library carrying
-/// a `flags:` field (see the module docs).  The caller reports that as an
-/// unsupported invocation rather than checking the file under a guess.
+/// an unresolvable library or an unreadable `.agda-lib`.  The caller reports
+/// that as an unsupported invocation rather than checking the file under a
+/// guess.  A `flags:` field is **not** an error here any more; see
+/// [`library_options`] and the module docs.
 ///
 /// # Idempotence
 ///
@@ -155,12 +180,6 @@ pub fn set_library_paths_at(cwd: &Path, inv: &mut Invocation) -> Result<(), Stri
 
     // `addDefaultLibraries root o`.
     if inv.agda.libraries.is_empty() {
-        // Read the project's own `.agda-lib` files first, so that a `flags:`
-        // field is a refusal before any of the file is used.
-        let (project, _warnings) = get_agda_lib_file(&cwd, &mut cache)
-            .map_err(|e| render(&e))?;
-        reject_pragmas(&project)?;
-
         let (libs, incs) = get_default_libraries(&cwd, inv.agda.default_libs, &mut cache)
             .map_err(|e| render(&e))?;
         prepend(&mut inv.agda.include_paths, incs);
@@ -179,34 +198,82 @@ pub fn set_library_paths_at(cwd: &Path, inv: &mut Invocation) -> Result<(), Stri
         .collect();
     let paths =
         library_include_paths(override_file, &installed, &names).map_err(|e| render(&e))?;
-    // Only the libraries actually resolved matter, but `libraryIncludePaths`
-    // returns paths rather than files, so re-check the installed set that
-    // could have contributed: a `flags:` on a library we pulled in is the
-    // same hazard as one on the project's own file.
-    reject_pragmas_of_used(&installed, &names)?;
     prepend(&mut inv.agda.include_paths, paths);
-
-    // `getLibraryOptions f m` reads the *checked file's* project, not the
-    // working directory's, and applies its `flags:` to that file.  That is
-    // not implemented; refusing here is what keeps the omission from being a
-    // silent weakening.  See the module docs.
-    if let Some(input) = &inv.agda.input_file {
-        if let Some(dir) = absolute_parent(&cwd, input) {
-            // `is_dir` is not an optimisation.  Upstream reads a file's
-            // libraries from inside `Imp.parseSource`, i.e. *after* the file
-            // has been read, so a path that does not exist never gets here
-            // and never produces a library error — it produces
-            // `Cannot read file`, which is what
-            // `exit_codes::a_missing_file_is_an_agda_diagnostic` pins.  A
-            // directory that is not there has no `.agda-lib` in it anyway.
-            if dir != cwd && dir.is_dir() {
-                let (near_file, _warnings) =
-                    get_agda_lib_file(&dir, &mut cache).map_err(|e| render(&e))?;
-                reject_pragmas(&near_file)?;
-            }
-        }
-    }
+    // A `flags:` on one of `installed` is deliberately *not* consulted here.
+    // `libraryIncludePaths` contributes include paths only; a `depend:`ed
+    // library's flags apply to that library's own files, which get them from
+    // [`library_options`] when the cone reaches them, and to nothing else.
+    // Measured — see the module docs.
     Ok(())
+}
+
+/// `getLibraryOptions f m`, minus the top-level module name:
+/// `map _libPragmas <$> getAgdaLibFilesWithoutTopLevelModuleName f`.
+///
+/// ```haskell
+/// getAgdaLibFilesWithoutTopLevelModuleName f = do
+///   useLibs <- optUseLibs <$> commandLineOptions
+///   if | useLibs   -> libToTCM $ getAgdaLibFile root
+///      | otherwise -> return []
+///   where root = takeDirectory $ filePath f
+///
+/// getLibraryOptions f m = map _libPragmas <$> getAgdaLibFiles f m
+/// ```
+///
+/// `file` is the source file being checked — **not** the working directory,
+/// and not the importing module's file.  `cwd` only makes a relative `file`
+/// absolute.
+///
+/// The result is in the order upstream applies it, which is the order
+/// `getAgdaLibFile` returns (at most one entry today, since
+/// `findProjectConfig` yields at most one `.agda-lib` per directory).
+/// Pragmas with no words are dropped: upstream would apply them and they are
+/// the identity, and `test/interaction/Issue5250/Issue5250.agda-lib` is a
+/// real `flags:` with an empty value.
+///
+/// # Deviation from the Haskell original
+///
+/// `getAgdaLibFiles` also runs `checkLibraryFileNotTooFarDown`, which rejects
+/// a library file sitting *below* `size m - 1` directories above the module —
+/// `test/BuildFail/LibTooFarDown` is its case.  That check needs the file's
+/// top-level module name and raises `LibTooFarDown`, a `TypeError` this port
+/// has no rendering for.  It is not performed here, and the consequence is
+/// named rather than left implicit: a layout `agda` rejects with
+/// `LibTooFarDown` is one this port would instead check *under that library's
+/// flags*.  Both directions of that are conservative for the flags
+/// themselves — the flags applied are the ones `agda` would have applied had
+/// it not rejected the layout outright — but it is a missing rejection, so
+/// `crate::pipeline::certifiable` is what has to be trusted for the verdict
+/// and the case is recorded in the oracle as a known gap rather than as a
+/// pass.
+pub fn library_options(
+    use_libs: bool,
+    cwd: &Path,
+    file: &Path,
+    cache: &mut LibCache,
+) -> Result<Vec<OptionsPragma>, String> {
+    if !use_libs {
+        return Ok(Vec::new());
+    }
+    // `root = takeDirectory $ filePath f`.
+    let Some(root) = absolute_parent(cwd, file) else {
+        return Ok(Vec::new());
+    };
+    // Upstream reads a file's libraries from inside `Imp.parseSource`, i.e.
+    // *after* the file has been read, so a path that does not exist never
+    // reaches `getAgdaLibFile` and never produces a library error — it
+    // produces `Cannot read file`, which is what
+    // `exit_codes::a_missing_file_is_an_agda_diagnostic` pins.  A directory
+    // that is not there has no `.agda-lib` in it anyway.
+    if !root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let (libs, _warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
+    Ok(libs
+        .into_iter()
+        .map(|l| l.pragmas)
+        .filter(|p| !p.strings.is_empty())
+        .collect())
 }
 
 /// `incs ++ optIncludePaths o`: the library paths go *in front of* the ones
@@ -231,36 +298,6 @@ fn absolute_parent(cwd: &Path, p: &Path) -> Option<PathBuf> {
     } else {
         cwd.join(parent)
     })
-}
-
-/// Refuse if any of these libraries carries a `flags:` field.  See the module
-/// docs for why this is a refusal and not a silent omission.
-fn reject_pragmas(libs: &[AgdaLibFile]) -> Result<(), String> {
-    for l in libs {
-        if !l.pragmas.strings.is_empty() {
-            return Err(format!(
-                "the library file {} sets `flags: {}`, which `agda` applies to \
-                 every module in the library; this port reads the library's \
-                 `include:` but not its `flags:`, so checking this module \
-                 would use weaker options than `agda` does",
-                l.file.display(),
-                l.pragmas.strings.join(" ")
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The same check, restricted to the installed libraries this invocation
-/// actually named.  An entry in `~/.agda/libraries` that nothing depends on
-/// is not this invocation's business.
-fn reject_pragmas_of_used(installed: &[AgdaLibFile], names: &[LibName]) -> Result<(), String> {
-    let used: Vec<AgdaLibFile> = installed
-        .iter()
-        .filter(|l| names.iter().any(|n| *n == l.name))
-        .cloned()
-        .collect();
-    reject_pragmas(&used)
 }
 
 /// A `LibName` back in the spelling `--library` uses.
@@ -347,19 +384,77 @@ mod tests {
     }
 
     #[test]
-    fn a_flags_field_is_a_refusal_not_a_silent_omission() {
+    fn a_flags_field_reaches_a_file_under_the_project_root() {
         let d = tmp("flags");
         std::fs::write(
             d.0.join("p.agda-lib"),
-            "name: p\ninclude: .\nflags: --safe\n",
+            "name: p\ninclude: src\nflags: --safe --cubical\n",
         )
         .unwrap();
+        std::fs::create_dir_all(d.0.join("src")).unwrap();
+        std::fs::write(d.0.join("src").join("M.agda"), "module M where\n").unwrap();
         let mut cache = LibCache::new();
-        let (libs, _) = get_agda_lib_file(&d.0, &mut cache).unwrap();
-        assert_eq!(libs.len(), 1, "the project file is found");
-        let e = reject_pragmas(&libs).unwrap_err();
-        assert!(e.contains("--safe"), "{e}");
-        assert!(e.contains("weaker options"), "{e}");
+        let ps = library_options(true, &d.0, &d.0.join("src").join("M.agda"), &mut cache).unwrap();
+        assert_eq!(ps.len(), 1, "one project library");
+        assert_eq!(ps[0].strings, vec!["--safe".to_owned(), "--cubical".to_owned()]);
+    }
+
+    /// The `include:` field has nothing to do with it:
+    /// `getAgdaLibFilesWithoutTopLevelModuleName` walks *up* from the file's
+    /// directory.  Measured against `agda` 2.9.0 — see the module docs.
+    #[test]
+    fn a_file_inside_the_project_but_outside_every_include_root_still_gets_the_flags() {
+        let d = tmp("outside-include");
+        std::fs::write(
+            d.0.join("p.agda-lib"),
+            "name: p\ninclude: src\nflags: --safe\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(d.0.join("outside")).unwrap();
+        std::fs::write(d.0.join("outside").join("O.agda"), "module O where\n").unwrap();
+        let mut cache = LibCache::new();
+        let ps =
+            library_options(true, &d.0, &d.0.join("outside").join("O.agda"), &mut cache).unwrap();
+        assert_eq!(ps.len(), 1);
+        assert_eq!(ps[0].strings, vec!["--safe".to_owned()]);
+    }
+
+    /// The other half of that: a file with no `.agda-lib` at or above its
+    /// directory picks up nothing.
+    #[test]
+    fn a_file_outside_every_project_gets_no_flags() {
+        let d = tmp("no-project");
+        std::fs::create_dir_all(d.0.join("q")).unwrap();
+        std::fs::write(d.0.join("q").join("N.agda"), "module N where\n").unwrap();
+        let mut cache = LibCache::new();
+        let ps = library_options(true, &d.0, &d.0.join("q").join("N.agda"), &mut cache).unwrap();
+        assert!(ps.is_empty(), "{ps:?}");
+    }
+
+    /// `--no-libraries` is the flag that switches the whole thing off, and it
+    /// is tested first in `getAgdaLibFilesWithoutTopLevelModuleName` too.
+    #[test]
+    fn no_libraries_suppresses_the_flags_as_well_as_the_includes() {
+        let d = tmp("nolibs-flags");
+        std::fs::write(d.0.join("p.agda-lib"), "name: p\ninclude: .\nflags: --safe\n").unwrap();
+        std::fs::write(d.0.join("M.agda"), "module M where\n").unwrap();
+        let mut cache = LibCache::new();
+        let ps = library_options(false, &d.0, &d.0.join("M.agda"), &mut cache).unwrap();
+        assert!(ps.is_empty(), "{ps:?}");
+    }
+
+    /// `test/interaction/Issue5250/Issue5250.agda-lib` is literally `flags:`
+    /// with nothing after it.  An empty pragma is the identity, and carrying
+    /// it would make `crate::pragma::read`'s `count` non-zero for a library
+    /// that asked for nothing.
+    #[test]
+    fn an_empty_flags_field_contributes_no_pragma() {
+        let d = tmp("emptyflags");
+        std::fs::write(d.0.join("p.agda-lib"), "flags:\ninclude: .\n").unwrap();
+        std::fs::write(d.0.join("M.agda"), "module M where\n").unwrap();
+        let mut cache = LibCache::new();
+        let ps = library_options(true, &d.0, &d.0.join("M.agda"), &mut cache).unwrap();
+        assert!(ps.is_empty(), "{ps:?}");
     }
 
     #[test]
@@ -369,10 +464,30 @@ mod tests {
         let mut cache = LibCache::new();
         let (libs, _) = get_agda_lib_file(&d.0, &mut cache).unwrap();
         assert_eq!(libs.len(), 1);
-        assert!(reject_pragmas(&libs).is_ok());
+        assert!(libs[0].pragmas.strings.is_empty());
         // The include paths are absolute, resolved against the `.agda-lib`'s
         // own directory — the property `BeforeSpaces` depends on.
         assert!(libs[0].includes.iter().all(|p| p.is_absolute()));
+    }
+
+    /// The whole invocation used to be refused when the *working directory's*
+    /// project carried a `flags:`.  Upstream never applies that field from
+    /// this path, so it must not stop the run any more.
+    #[test]
+    fn a_flags_field_no_longer_refuses_set_library_paths() {
+        let d = tmp("nolonger");
+        std::fs::write(
+            d.0.join("p.agda-lib"),
+            "name: p\ninclude: .\nflags: --safe --cubical\n",
+        )
+        .unwrap();
+        let mut i = inv(&["--no-default-libraries", "-i/a"]);
+        set_library_paths_at(&d.0, &mut i).expect("a flags: field is not an error here");
+        assert!(
+            i.agda.include_paths.iter().any(|p| *p == d.0),
+            "the include: is still honoured: {:?}",
+            i.agda.include_paths
+        );
     }
 
     #[test]
