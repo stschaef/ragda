@@ -122,10 +122,19 @@ when scope checking the declaration
                                     renaming (module _≡_ to infix 4 _~_)
 ```
 
-So the remaining work is not plumbing. It is that `crate::warnings::named`
-returns `range: Range::None` and `message: String::new()` for four of its seven
-`ScopeWarning` arms (`ShadowingInTelescope`, `ImportDirective`, `Fixity`,
-`Useless`), plus the `when scope checking the declaration …` call-stack suffix.
+So the remaining work is not plumbing. It is three separate gaps in
+`crate::warnings::named` (`crates/agda-cli/src/warnings.rs:65–115`):
+
+* **no message body** on four of the seven `ScopeWarning` arms —
+  `ShadowingInTelescope`, `ImportDirective`, `Fixity`, `Useless` all set
+  `message: String::new()`;
+* **no range** on two of those — `ImportDirective` and `Fixity` set
+  `Range::None`. (`Useless` *does* carry its range: `Succeed/Issue947` prints
+  all three `EmptyWhere` headers at the right positions and differs from its
+  golden only in the missing body.)
+* **no `when scope checking the declaration …` suffix** anywhere, which every
+  one of the seven goldens carries.
+
 **Ceiling: 7 cases.**
 
 Two distinct channels, and only one of them is named:
@@ -285,6 +294,15 @@ reports that nothing did) is not fully handled by this build
 
 ### Loose ends worth a look
 
+* **A producer with no consumer, and a comment asserting what it does.**
+  `crates/agda-cli/src/typecheck.rs:593` computes `warnings_before` and
+  threads it through `verdict_in_cone` (`:661`) and `verdict` (`:688`) into
+  `verdict_with` (`:831`), where the parameter is spelled `_warnings_before`
+  and dropped. Its doc comment says *"`check_cone` passes the count the import
+  cone left behind, so an imported module's warnings are not reported as this
+  file's"* — but **no warning from that channel is reported at all**, so the
+  property the sentence claims is vacuous rather than enforced. Four call
+  frames carrying a value to a discard.
 * `Succeed/TranspPiOnMeta` is the only case in either suite that times out
   (exit 124). Still unexamined.
 * `Fail/{Impossible,ImpossibleVerbose,ImpossibleVerboseReduceM}` have
