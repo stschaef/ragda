@@ -857,6 +857,19 @@ pub struct ScopeM<'a> {
     /// not recorded, and `translation::concrete_to_abstract::to_abstract_decl`
     /// for the discipline that keeps this from going stale.
     pub error_call: Option<ScopeCall>,
+    /// How many brackets upstream would have pushed a `Call` for, and this
+    /// port does not record, are on the path the current error came up.
+    ///
+    /// Non-zero means: *upstream's innermost frame here is one we did not
+    /// record*, so [`ScopeM::error_call`] must stay empty rather than fall
+    /// back to the enclosing declaration's.  See
+    /// `translation::concrete_to_abstract::to_abstract_expr`, which is the
+    /// only place that raises it, and `to_abstract_decl`, which is the only
+    /// place that reads it.
+    ///
+    /// It is a *counter and not a flag* only so that the entry and exit are
+    /// obviously balanced; nothing reads the magnitude.
+    pub unrecorded_frames: u32,
 }
 
 /// `Call`, restricted to the constructors the **scope** checker pushes.
@@ -954,6 +967,7 @@ impl<'a> ScopeM<'a> {
             unresolved_imports: Vec::new(),
             interaction_points: Vec::new(),
             error_call: None,
+            unrecorded_frames: 0,
         }
     }
 
