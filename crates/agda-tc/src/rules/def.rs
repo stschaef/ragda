@@ -575,20 +575,206 @@ fn check_extended_lambda_(
     // `List1`: a clause list is user-sized and `A.Clause`'s derived `Drop` is
     // not iterative.  See [`check_fun_def_s`]'s note on the same point.
     let cs: Vec<a::Clause> = l.clauses.iter().cloned().collect();
-    check_fun_def_s(
-        tc,
-        &l.def_info,
-        &l.name,
-        qid,
-        &cxt,
-        t,
-        &modality,
-        None,
-        &cs,
-    )?;
+
+    // A **system** written as a pattern-matching lambda — `λ { (i = i1) → … }`
+    // — needs Γ *in the problem*, not ambient.  See [`flatten_gamma`].
+    if !cxt.is_empty() && clauses_have_face_constraint(&cs) {
+        let cs = flatten_gamma(tc, &cxt, &cs)?;
+        let t2 = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &cxt, t);
+        let empty = Telescope::empty();
+        tc.in_top_context(|tc| {
+            check_fun_def_s(
+                tc,
+                &l.def_info,
+                &l.name,
+                qid,
+                &empty,
+                t2,
+                &modality,
+                None,
+                &cs,
+            )
+        })?;
+    } else {
+        check_fun_def_s(
+            tc,
+            &l.def_info,
+            &l.name,
+            qid,
+            &cxt,
+            t,
+            &modality,
+            None,
+            &cs,
+        )?;
+    }
 
     // `return $! Def qname $! map' Apply args`.
     Ok(tc.st.terms.def(Tier::Scratch, qid, &args))
+}
+
+/// Does any clause of this pattern-matching lambda carry a **face-constraint**
+/// pattern, `(i = i1)`?
+///
+/// That is `A.EqualP`, and it is the one thing that makes a lambda a cubical
+/// *system* rather than an ordinary pattern match.  It is the switch for
+/// [`flatten_gamma`], and it is deliberately syntactic: the question "would
+/// this left-hand side reach `split_partial`" cannot be answered before the
+/// left-hand side is checked, and the point of the switch is to leave every
+/// *other* pattern-matching lambda on the path it is on today.
+///
+/// Only the clause's own pattern list is scanned, not inside the patterns: a
+/// face constraint is an argument pattern, never nested inside a constructor
+/// pattern (`Rules/LHS.hs`'s `splitPartial` is reached from `splitArg` on a
+/// top-level `A.EqualP`, and a nested one is a `PatternInSystem` error).
+fn clauses_have_face_constraint(cs: &[a::Clause]) -> bool {
+    cs.iter().any(|c| {
+        c.lhs
+            .core
+            .pats()
+            .iter()
+            .any(|p| matches!(&p.thing.thing, a::Pattern::EqualP(_)))
+    })
+}
+
+/// Flatten the ambient context Γ into a pattern-matching lambda's clauses, the
+/// way upstream's `checkLeftHandSide` flattens it into *every* left-hand side.
+///
+/// Returns the clauses with one leading pattern per entry of Γ, to be checked
+/// at type `telePi Γ t` in the **top** context.  The caller does the rest.
+///
+/// # Why this exists
+///
+/// `checkLeftHandSide` (`Rules/LHS.hs:723`) opens with
+///
+/// ```haskell
+/// cxt <- getContext
+/// let tel  = contextToTel cxt
+///     cps  = [ argFromDom dom $> unnamed (A.VarP $ A.mkBindName $ unDom dom)
+///            | (_,dom) <- contextVars cxt ]
+///     eqs0 = zipWith3 ProblemEq (map' namedArg cps) (map' var $ downFrom $ size tel) (flattenTel tel)
+/// ```
+///
+/// and runs the whole split `unsafeInTopContext`, so that Γ's variables are
+/// *pattern variables of the problem* and can be refined by matching.  This
+/// port deliberately does not do that — see
+/// [`crate::rules::lhs::check_left_hand_side`]'s deviation note, and the note
+/// below on what is still not done — and the one place where the difference is
+/// not merely a lost refinement is the cubical **system**:
+///
+/// ```agda
+/// hfill : … → (i : I) → A
+/// hfill {φ = φ} u u0 i = hcomp (λ j → λ { (φ = i1) → u (i ∧ j) 1=1
+///                                       ; (i = i0) → u0 })
+/// ```
+///
+/// The face constraint `(i = i0)` names `i`, which is the *enclosing clause's*
+/// pattern variable, so it is ambient for the generated definition and
+/// `rules::lhs::partial`'s `split_partial` refuses it.  That is how the
+/// cubical library writes nearly every system, so the refusal is not a corner.
+///
+/// # What this is NOT
+///
+/// It is not the general deviation-closing change.  Γ is flattened **only**
+/// for a pattern-matching lambda **whose clauses carry a face constraint**
+/// ([`clauses_have_face_constraint`]).  A top-level clause of a definition in
+/// a parameterised module still cannot constrain a module parameter, an
+/// ordinary pattern-matching lambda is untouched, and no other split changes
+/// at all.  Closing the deviation properly is a change to every split; this is
+/// a change to one spelling, and the rest is named in
+/// `scripts/partial-lhs-oracle.sh` and in `split_partial`'s refusal, which
+/// stays exactly where it was for every case this does not cover.
+///
+/// # Soundness
+///
+/// Nothing is weakened.  The resulting clause list is the one upstream checks,
+/// and it reaches the *same* gates by the same route:
+///
+/// * `split_partial` still runs, and still refuses a face constraint outside
+///   Δ₁ — there simply is no such variable any more, because Γ *is* Δ₁'s
+///   prefix now.
+/// * `LHSResult::psplit` is still non-empty, so `check_fun_def_s` still sees
+///   `is_system` and still runs `check_pattern_in_system` and
+///   `system::check_system_coverage` — the overlap-agreement and face-coverage
+///   checks.  `scripts/partial-lhs-oracle.sh`'s `RejOverlapLam` and
+///   `RejWhichBranchLam` are what pin that, and they were *indistinguishable*
+///   from their `Acc` twins before this and discriminate after it.
+/// * `check_clause` shifts `psplit` by `|Γ|` to turn a Δ-relative position
+///   into a `Γ.Δ`-relative one.  Here `|Γ| = 0` and the position is already
+///   `Γ.Δ`-relative because Γ is inside Δ, so the two agree.
+///
+/// # What it refuses rather than get wrong
+///
+/// A `let`-bound name in scope.  `Tc::in_top_context` clears
+/// `TCEnv::vars`, and a [`VarEntry::Let`](crate::rules::VarEntry::Let) holds a
+/// *value* relative to the ambient context; carrying it into the top context
+/// would re-interpret its de Bruijn indices in a shorter context, which is a
+/// silently wrong term rather than an error.  Refusing is the over-rejecting
+/// direction.
+///
+/// A context entry with no source name becomes `A.WildP` rather than
+/// `A.VarP`: `VarEntry::Bound { name: None }` is a binder the checker inserted
+/// itself, which no source name could resolve to before this change either, so
+/// nothing that used to resolve stops resolving.
+fn flatten_gamma(
+    tc: &mut Tc<'_>,
+    cxt: &Telescope,
+    cs: &[a::Clause],
+) -> TCM<Vec<a::Clause>> {
+    // The `let`-binding guard; see the doc comment.
+    let mut cur = tc.env.vars.clone();
+    while let Some(node) = cur {
+        if matches!(node.entry, crate::rules::VarEntry::Let { .. }) {
+            return Err(TCErr::NotImplemented(
+                "a pattern-matching-lambda system under a `let` binding (the \
+                 let-bound value is relative to the ambient context, which \
+                 Rules/LHS.hs's unsafeInTopContext discards)",
+            ));
+        }
+        cur = node.parent.clone();
+    }
+
+    // `cps`, in order, outermost first — which is the order `contextVars`
+    // produces and the order the leading `Pi`s of `telePi Γ t` are in.
+    let names = context_names(tc, cxt);
+    let mut prefix: Vec<NamedArg<a::Pattern>> = Vec::with_capacity(cxt.len());
+    for (j, e) in cxt.entries.iter().enumerate() {
+        let mut info: common::ArgInfo =
+            tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+        // `mapOrigin \case { RecordSelf -> RecordSelf ; _ -> Inserted }`.
+        if !matches!(info.origin, common::Origin::RecordSelf) {
+            info.origin = common::Origin::Inserted;
+        }
+        let p = match names.get(j).and_then(|n| n.clone()) {
+            Some(n) => a::Pattern::VarP(Box::new(a::mk_bind_name(n))),
+            None => a::Pattern::WildP(Box::new(agda_syntax::info::pat_no_range())),
+        };
+        prefix.push(Arg::new(info, agda_syntax::common::unnamed(p)));
+    }
+
+    let mut out: Vec<a::Clause> = Vec::with_capacity(cs.len());
+    for c in cs {
+        let mut c = c.clone();
+        // The *innermost* `LHSHead` is the head of the spine, so its `pats`
+        // are the ones that come first in `lhsCoreToSpine`'s output.  A
+        // copattern lambda wraps it in `LHSProj`s; walk down to the head.
+        //
+        // Iterative, because the nesting is user-sized (one level per
+        // projection in `λ where { .f .g → … }`).
+        let mut core: &mut a::LHSCore = &mut c.lhs.core;
+        loop {
+            match core {
+                a::LHSCore::LHSProj { focus, .. } => core = &mut focus.thing.thing,
+                a::LHSCore::LHSWith { head, .. } => core = head,
+                a::LHSCore::LHSHead { pats, .. } => {
+                    pats.splice(0..0, prefix.iter().cloned());
+                    break;
+                }
+            }
+        }
+        out.push(c);
+    }
+    Ok(out)
 }
 
 /// `emptyFunctionData`, for the placeholder [`check_extended_lambda`]

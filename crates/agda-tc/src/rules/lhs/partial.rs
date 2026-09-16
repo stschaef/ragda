@@ -176,30 +176,43 @@ pub(super) fn split_partial(
     // because it flattens Γ into the problem, and this port cannot because it
     // deliberately does not (see `check_left_hand_side`'s deviation note).
     // Refusing is the over-rejecting direction.
-    // # What this refuses, and it is the common spelling
     //
-    // A **pattern-matching lambda** system — `λ { (i = i1) → … }` — always
-    // lands here, because `check_extended_lambda` lifts the enclosing clause's
-    // pattern variables into the generated definition's *ambient* context and
-    // the lambda's own telescope holds only the `IsOne` proof.  So `i` is an
-    // ambient variable, not a Δ₁ one.  That is how the cubical library writes
-    // almost every system (`hfill`, `fill`, `Cubical.Core.Primitives`' `sys'`),
-    // so the refusal is not a corner: the top-level-clause spelling works and
-    // the lambda spelling does not.
+    // # What still lands here, and what no longer does
     //
-    // Lifting it means flattening Γ into the problem the way upstream does
-    // (`unsafeInTopContext`, `paramSub`, `cxt`), which is the deviation
-    // `check_left_hand_side` documents and declines, and undoing that is a
-    // change to every split, not to this one.  `scripts/partial-lhs-oracle.sh`
-    // pins the gap: `AccOverlapLam`/`RejOverlapLam` and
-    // `AccWhichBranchLam`/`RejWhichBranchLam` are its two INDISTINGUISHABLE
-    // rows, and they become discriminating the day Γ is flattened.
+    // A **pattern-matching lambda** system — `λ { (i = i1) → … }` — used to
+    // land here always, because `check_extended_lambda` lifts the enclosing
+    // clause's pattern variables into the generated definition's *ambient*
+    // context while the lambda's own telescope holds only the `IsOne` proof.
+    // That is how the cubical library writes almost every system (`hfill`,
+    // `fill`, `Cubical.Core.Primitives`' `sys'`), so it was not a corner.
+    // [`crate::rules::def`]'s `flatten_gamma` now does upstream's flattening
+    // for exactly that spelling — a pattern-matching lambda *whose clauses
+    // carry a face constraint* — so `i` is a Δ₁ variable there and this
+    // refusal is not reached.  `scripts/partial-lhs-oracle.sh`'s
+    // `AccOverlapLam`/`RejOverlapLam` and
+    // `AccWhichBranchLam`/`RejWhichBranchLam` twins discriminate because of it,
+    // and its `blind` list is empty.
+    //
+    // What is still refused, and is the honest remainder:
+    //
+    // * a **module parameter** or any other ambient variable constrained by a
+    //   *top-level clause* — `module M (i : I) where  f (i = i1) = …`.  That
+    //   needs Γ flattened into every split, which is the deviation
+    //   `check_left_hand_side` documents and declines;
+    // * a pattern-matching-lambda system under a `let` binding, which
+    //   `flatten_gamma` refuses by name rather than carry a let-bound value
+    //   into the top context;
+    // * a face constraint on a variable of an *enclosing* pattern-matching
+    //   lambda two levels out, for the same reason as the first bullet once
+    //   the inner lambda's own Γ has been flattened.
     if face.keys().any(|d| *d >= n1) {
         return Err(TCErr::NotImplemented(
-            "a face constraint on a variable outside the clause telescope — a \
-             pattern-matching-lambda system, whose interval variables are \
-             lifted into the ambient context (upstream's flattened Γ; see \
-             check_left_hand_side's deviation note)",
+            "a face constraint on a variable outside the clause telescope — an \
+             ambient variable such as a module parameter, which upstream can \
+             substitute because it flattens Γ into every left-hand side (see \
+             check_left_hand_side's deviation note, and rules::def's \
+             flatten_gamma, which does the flattening for a \
+             pattern-matching-lambda system)",
         ));
     }
 
