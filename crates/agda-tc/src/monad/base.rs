@@ -679,6 +679,28 @@ pub enum TypeError {
     /// No payload: upstream's constructor has none either, and the message is
     /// the fixed sentence `~/agda/test/Fail/NoIrrelevance1.err` records.
     NeedOptionIrrelevance,
+    /// `NeedOptionUniversePolymorphism` (`Monad/Base.hs:6060`,
+    /// `Errors/Names.hs:180`), the same `NeedOption*` family.
+    ///
+    /// Two raise sites upstream, both `unlessM hasUniversePolymorphism $
+    /// typeError NeedOptionUniversePolymorphism` and both guarding the same
+    /// construct — a *small* universe name applied to one visible level
+    /// argument:
+    ///
+    /// * `Rules/Term.hs:161`, `isType_`'s `A.App` arm, in type position;
+    /// * `Rules/Application.hs:1637`, `inferLeveledSort`'s `arg : args`
+    ///   branch, in term position.
+    ///
+    /// Ported at `rules::term::is_type` and `rules::application::univ_sort`
+    /// respectively. Like [`TypeError::NeedOptionIrrelevance`] the guard is
+    /// the whole of the condition, so the error is unreachable on a default
+    /// run and honouring `--no-universe-polymorphism` is a *strictly
+    /// rejecting* change.
+    ///
+    /// No payload: upstream's constructor has none, and the message is the
+    /// fixed sentence `~/agda/test/Fail/NeedOptionUniversePolymorphism.err`
+    /// records.
+    NeedOptionUniversePolymorphism,
 
     /* ---------------------------------------------------------------- */
     /* Rules/LHS.hs: projection (copattern) patterns                     */

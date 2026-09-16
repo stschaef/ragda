@@ -1,0 +1,5 @@
+-- `RejInferSetLevel` with the level argument dropped.  `inferLeveledSort`'s
+-- `[]` branch has *no* option check upstream, so this must be accepted under
+-- the flag: it is what stops the fix from being "refuse `checkUniv`".
+postulate F : Set₁ → Set
+postulate A : F Set

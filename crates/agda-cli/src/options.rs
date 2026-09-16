@@ -1525,6 +1525,50 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
          the option on it *rejects* a Pi type whose sort does not compute, so \
          honouring the flag without it would have been a wrong accept",
     ),
+    // **2026-09-16: `--no-universe-polymorphism` leaves the gate.**
+    //
+    // This one is not a leniency at all, which makes it the odd row here: it
+    // *forbids* giving a sort a level argument, so every one of its three
+    // type-checking readers can only reject.  The risk it carries is the
+    // mirror image of `--guardedness`'s -- not that honouring it accepts too
+    // much, but that honouring it *wrongly-leniently* (transcribing two of
+    // the three readers, or putting the guard after `checkLevel` instead of
+    // before it) accepts a definition `agda` rejects, on the six modules of
+    // `~/agda/src/data/lib/prim` that carry the flag in their own headers and
+    // that every other module imports.
+    //
+    // What it unblocks: `Agda.Builtin.Bool`, `Char`, `Nat`, `Unit`, `Word`
+    // and `Size` stop refusing at the option gate, and with them their whole
+    // import cone.
+    //
+    // `scripts/universe-polymorphism-oracle.sh` is the standing check.  Four
+    // of its seven cases are on the *accepting* side, because for this flag
+    // the cheap wrong answer is a refusal: `AccInferSet` is `RejInferSetLevel`
+    // one argument short, and `AccSuffixUniverses` pins `Set₁`/`Setω`, whose
+    // arms upstream does not guard.
+    (
+        "universe-polymorphism",
+        false,
+        "hasUniversePolymorphism (Monad/Options.hs:427) has four readers. \
+         Rules/Term.hs:161 (isType_'s `Set ℓ` arm) and Rules/Application.hs:1637 \
+         (inferLeveledSort's `arg : args` branch) are `unlessM \
+         hasUniversePolymorphism $ typeError NeedOptionUniversePolymorphism`, \
+         both placed before checkLevel; rules::term::is_type's A.App arm and \
+         rules::application::univ_sort's one-visible-argument branch are those \
+         two, in that order. MetaVars.hs:199 is newSortMeta, which without the \
+         option builds the meta with `idP 0` and returns `MetaS x []` -- an \
+         empty-context sort meta, so occurs::abort_var refuses a solution \
+         naming a context variable; meta_vars::new_sort_meta takes the empty \
+         telescope on that branch, and the judgement's telescope and the \
+         returned spine come from the one binding so they cannot drift. The \
+         fourth, Errors.hs:614, only chooses the wording of MetaCannotDependOn, \
+         and type_error_message returns the empty string by construction. The \
+         coinfectivity rule (Options/Base.hs:973) was already ported, in \
+         agda-cli's imports.rs. All three type-checking readers only ever \
+         *reject*: with the option on -- the default -- each is the identity, \
+         so honouring the flag cannot make this build accept anything it used \
+         to refuse",
+    ),
     (
         "irrelevance",
         false,
@@ -2878,7 +2922,20 @@ mod tests {
         assert!(vacuous("termination-check"));
         assert!(gated("no-termination-check"));
         assert!(vacuous("universe-polymorphism"));
-        assert!(gated("no-universe-polymorphism"));
+        // `--no-universe-polymorphism` used to be `gated` here.  It is now
+        // [`Effect::Honoured`]: all three of `hasUniversePolymorphism`'s
+        // type-checking readers are ported (see its `PRAGMA_HONOURED` row),
+        // and the flag's whole effect is to *reject*, so the pairing that
+        // keeps the two honest is no longer a `gated` assertion but
+        // `scripts/universe-polymorphism-oracle.sh`'s
+        // `RejInferSetLevel`/`AccInferSet` pair: one body, one argument
+        // apart, `[NeedOptionUniversePolymorphism]` and exit 0, matching
+        // `agda` 2.9.0 both ways.  Asserting `Honoured` rather than deleting
+        // the line, so that a revert has to come here and say so.
+        assert!(matches!(
+            lookup_long("no-universe-polymorphism").unwrap().effect,
+            Effect::Honoured
+        ));
         // Default off: the same, the other way round.
         assert!(vacuous("no-rewriting"));
         assert!(gated("rewriting"));

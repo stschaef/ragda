@@ -778,13 +778,13 @@ impl FileImports {
                 u.flag,
                 u.stage.name()
             ))
-        } else if let Err(why) = options_compatible(
+        } else if let Err(why) = {
             // The module that imported this one: the top of the stack.  It is
             // never empty — `certifying` seeds it with the command-line file's
             // options — but a `last()` that returned `None` would have to mean
             // "compare against nothing", and refusing is the only safe reading
             // of that, so it is spelled as a refusal rather than as a default.
-            match ctx.importers.last() {
+            let current = match ctx.importers.last() {
                 Some(o) => o,
                 None => {
                     return FrontEnd::refused(
@@ -794,9 +794,9 @@ impl FileImports {
                             .to_owned(),
                     )
                 }
-            },
-            &fo.pragma_options,
-        ) {
+            };
+            options_compatible_or_primitive(path, current, &fo.pragma_options)
+        } {
             Some(why)
         } else {
             crate::pipeline::front_end_certifiable(&path.display().to_string(), m).err()
@@ -851,6 +851,72 @@ impl FileImports {
 // hatch left for a future flag to be waved through by.  The deleted walk is in
 // this file's history if a second such theorem is ever wanted; it should not be
 // resurrected without a measurement of what it buys.
+
+/// `Agda.Interaction.Imports.getOptionsCompatibilityWarnings` (`:941`), the
+/// **dispatch** that decides whether [`options_compatible`] runs at all.
+///
+/// ```haskell
+/// viewTC eImplPrimitiveImporting >>= \case
+///   True  -> pure Nothing                       -- implicit primitive import
+///   False -> case isBuiltin of
+///     Just IsAgdaPrimitive        -> pure Nothing
+///     Just IsAgdaPrimitiveCubical -> case _optCubical currentOptions of
+///       Nothing -> warning $ CoInfectiveImport …"imports the cubical
+///                  primitive module but does not enable --cubical"…
+///       Just _  -> pure Nothing
+///     _ -> ifM (checkOptionsCompatible currentOptions iOptionsUsed m') …
+/// ```
+///
+/// Upstream's own comment on the call site is "Check that imported options are
+/// compatible with current ones (issue #2487), **but give primitive modules a
+/// pass**".
+///
+/// # Why this is not a leniency of the port's own
+///
+/// Skipping a coinfectivity check is by construction an *acceptance*, so it is
+/// the shape this project refuses to invent.  It is not invented: it is one
+/// `case` in `getOptionsCompatibilityWarnings` and the reason it has to exist
+/// is structural.  `Agda.Primitive` is the module that *defines* `Level`,
+/// `lzero` and `lsuc`, it carries no `{-# OPTIONS #-}` header of its own, and
+/// `importPrimitives` loads it into **every** file — so without the pass, any
+/// file with a coinfective flag would be incompatible with the one import it
+/// cannot avoid.  `Agda.Builtin.Bool`, whose header is
+/// `--cubical-compatible --safe --no-universe-polymorphism --no-sized-types
+/// --no-guardedness --no-irrelevance --level-universe`, is exactly that file:
+/// four of those seven are coinfective, and `agda` 2.9.0 accepts it.
+///
+/// # The `eImplPrimitiveImporting` arm is subsumed, not dropped
+///
+/// The first arm skips the check for the *implicit* load, and
+/// `importPrimitives` loads `primitiveModules` — which is
+/// `{Agda/Primitive.agda, Agda/Primitive/Cubical.agda}` and nothing else. So
+/// every module that arm can apply to is one of the two the next two arms
+/// already answer, and the answers agree: `IsAgdaPrimitive` passes either way,
+/// and `Agda.Primitive.Cubical` is only implicitly imported under `--cubical`,
+/// which is precisely when the third arm's `_optCubical` test passes. There is
+/// therefore no environment flag to carry here.
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+fn options_compatible_or_primitive(
+    path: &Path,
+    current: &agda_driver::interaction::options::PragmaOptions,
+    imported: &agda_driver::interaction::options::PragmaOptions,
+) -> Result<(), String> {
+    use crate::pipeline::PrimitiveModule as PM;
+
+    match crate::pipeline::primitive_module_kind(path) {
+        Some(PM::IsAgdaPrimitive) => Ok(()),
+        Some(PM::IsAgdaPrimitiveCubical) => {
+            if current.opt_cubical().is_some() {
+                Ok(())
+            } else {
+                Err("it is the cubical primitive module and this module does \
+                     not enable a --cubical[={full,erased,no-glue}] option"
+                    .to_owned())
+            }
+        }
+        None => options_compatible(current, imported),
+    }
+}
 
 /// `Agda.Interaction.Imports.checkOptionsCompatible`, over
 /// `Agda.Interaction.Options.Base.infectiveCoinfectiveOptions`.

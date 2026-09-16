@@ -1,0 +1,6 @@
+-- The same reader reached from inside a telescope rather than at the head of
+-- a signature, with a *bound* level rather than a closed one.  A fix keyed on
+-- the top-level type expression alone would pass `RejSetLsuc` and fail here.
+open import Agda.Primitive
+
+postulate A : (ℓ : Level) → Set ℓ
