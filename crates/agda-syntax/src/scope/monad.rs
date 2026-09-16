@@ -849,6 +849,81 @@ pub struct ScopeM<'a> {
     /// holes.  Registering at scope-check time is what makes those holes
     /// visible; see `agda-cli`'s `audit` `checkSolvedMetas` row.
     pub interaction_points: Vec<ScopeInteractionPoint>,
+    /// The `traceCall` frame the *innermost failing* scope check was under, or
+    /// `None` if no scope check has failed since the last one succeeded.
+    ///
+    /// Read by the driver after a failed scope check, to render upstream's
+    /// `when scope checking …` trail.  See [`ScopeCall`] for what is and is
+    /// not recorded, and `translation::concrete_to_abstract::to_abstract_decl`
+    /// for the discipline that keeps this from going stale.
+    pub error_call: Option<ScopeCall>,
+}
+
+/// `Call`, restricted to the constructors the **scope** checker pushes.
+///
+/// # Why this is not `agda_tc`'s `Call`
+///
+/// `Agda.TypeChecking.Monad.Base`'s `Call` has both kinds of constructor in
+/// one type, because upstream's scope checker runs in `TCM` and shares
+/// `envCall` with the type checker.  Here `ConcreteToAbstract` runs in
+/// [`ScopeM`], which by construction knows nothing about `agda-tc` (see this
+/// module's header), so the scope checker's half of `Call` lives here and
+/// `agda_tc::monad::base::Call` keeps the type checker's half.  The two are
+/// rendered by the same code path in `agda-cli` and never meet.
+///
+/// # What is recorded, and what is refused
+///
+/// Only `ScopeCheckDeclaration`.  Upstream also pushes `ScopeCheckExpr` on
+/// **every** expression (`ConcreteToAbstract.hs:771`, `:783`, `:870`) and
+/// `ScopeCheckLHS` on every left-hand side (`:3646`).  Haskell can do that for
+/// free because the frame shares the very expression being checked; in Rust
+/// the frame has to own its payload, and cloning every expression on the way
+/// into the scope checker is a cost the whole corpus would pay so that six
+/// `test/Fail` goldens could print a trail.  So those frames are **not**
+/// recorded, and an error raised under one gets no trail rather than the
+/// enclosing declaration's — which would name an outer call where the reader
+/// expects the inner one.  Measured: 26 `Fail` goldens differ from this
+/// build's output by nothing but a missing trail; 20 of them want a
+/// declaration and 6 want an expression.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScopeCall {
+    /// `ScopeCheckDeclaration d`, already un-niced: upstream prints
+    /// `notSoNiceDeclarations d`, not the `NiceDeclaration` itself.
+    Declaration(List1<crate::concrete::Declaration>),
+}
+
+impl std::fmt::Display for ScopeCall {
+    /// `PrettyTCM Call` (`Agda.TypeChecking.Pretty.Call`):
+    ///
+    /// ```haskell
+    /// ScopeCheckDeclaration d ->
+    ///   fsep (pwords "when scope checking the" ++ [ pluralS ds "declaration" ])
+    ///     $$ nest 2 (vcat $ fmap pretty ds)
+    ///   where ds = D.notSoNiceDeclarations d
+    /// ```
+    ///
+    /// `pluralS` picks the plural from the length of `ds`, and `nest 2` is the
+    /// two-space indent every golden shows.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ScopeCall::Declaration(ds) => {
+                let plural = if ds.len() == 1 {
+                    "declaration"
+                } else {
+                    "declarations"
+                };
+                write!(f, "when scope checking the {plural}")?;
+                for d in ds.iter() {
+                    // `nest 2` applied to a `vcat`: every line of every
+                    // declaration is indented, not only the first.
+                    for line in crate::common::pretty::pretty_show(d).lines() {
+                        write!(f, "\n  {line}")?;
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 /// One entry of [`ScopeM::interaction_points`]: upstream's `InteractionPoint`,
@@ -878,6 +953,7 @@ impl<'a> ScopeM<'a> {
             imports,
             unresolved_imports: Vec::new(),
             interaction_points: Vec::new(),
+            error_call: None,
         }
     }
 
