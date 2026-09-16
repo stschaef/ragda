@@ -4379,26 +4379,6 @@ fn scope_check_data_def(
         return Err(ScopeError::DuplicateConstructors(dups));
     }
 
-    let (params, cons) = sm.with_local_vars(|sm| {
-        let params = bind_def_params(sm, &def.params)?;
-        // The constructors live in the data module.
-        let cons = sm.with_current_module(m.clone(), |sm| {
-            let mut cons = Vec::new();
-            for con in def.constructors {
-                let ND::Axiom(cr, ax) = con else {
-                    return Err(ScopeError::Unsupported(r.clone(), "non-axiom constructor"));
-                };
-                let ax = *ax;
-                let ty = to_abstract_ctx(sm, Precedence::TopCtx, ax.ty.clone())?;
-                let cfx = sm.concrete_fixity(&ax.name);
-                let cy = sm.fresh_abstract_qname(cfx.clone(), ax.name.clone());
-                cons.push((cr, ax, cfx, cy, ty));
-            }
-            Ok(cons)
-        })?;
-        Ok::<_, ScopeError>((params, cons))
-    })?;
-
     // Constructors are bound both in the data module and in the parent scope.
     //
     // ```haskell
@@ -4434,32 +4414,107 @@ fn scope_check_data_def(
     } else {
         Access::PublicAccess
     };
-    let mut acons = Vec::new();
-    for (cr, ax, cfx, cy, ty) in cons {
-        let kind = crate::scope::base::con_kind_of_name(crate::common::Induction::Inductive);
-        sm.with_current_module(m.clone(), |sm| {
-            sm.bind_name(p_inner.clone(), kind, ax.name.clone(), cy.clone())
-        })?;
-        sm.bind_name(p_outer.clone(), kind, ax.name.clone(), cy.clone())?;
-        acons.push(a::Declaration::Axiom(Box::new(a::decl::Axiom {
-            kind,
-            // `mkDefInfoInstance x f p a i NotMacroDef r`: `p` again, not the
-            // constructor's own access.
-            info: DefInfo::new_instance(
-                cy.name.clone(),
-                cfx,
-                p_outer.clone(),
-                ax.is_abstract,
-                ax.instance,
-                crate::common::IsMacro::NotMacroDef,
-                cr,
-            ),
-            arg_info: ax.info,
-            polarities: None,
-            name: cy,
-            ty,
-        })));
-    }
+    // # One constructor at a time: check the type, *then* bind the name
+    //
+    // Upstream runs the constructors through the list instance of
+    // `ToAbstract`, which is `mapM`:
+    //
+    // ```haskell
+    //   cons <- toAbstract (map (DataConstrDecl m a p) cons)
+    // ```
+    //
+    // and the `DataConstrDecl` instance (`ConcreteToAbstract.hs:3013`) is
+    //
+    // ```haskell
+    //   C.Axiom r p1 a1 i ai x t -> do
+    //     ai <- checkConstructorArgInfo ai
+    //     t' <- toAbstractCtx TopCtx t     -- FIRST the type
+    //     f  <- getConcreteFixity x
+    //     y  <- bindConstructorName m x i a p   -- THEN the name
+    // ```
+    //
+    // So the `n`th constructor's name is in scope while the `n+1`th
+    // constructor's *type* is scope checked, and is **not** in scope while its
+    // own type is.  Both halves are load-bearing and neither is a consequence
+    // of the other:
+    //
+    // * `data S : Set where base : S; loop : base ≡ base` is accepted by
+    //   `agda` 2.9.0 — a higher inductive type's path constructor names the
+    //   point constructor above it, and that is the ordinary idiom, not an
+    //   edge case.
+    // * `c : Disc c → D` is `NotInScope: c` under `agda` 2.9.0.  A version of
+    //   this loop that bound the name before checking its own type was built
+    //   and run: the scope checker accepts it and the file then dies at exit
+    //   86 for an unrelated reason, so the *rejection* survives but its name
+    //   does not.  Binding earlier than upstream is the wrong-accept
+    //   direction, so the split must stay exactly here.
+    //
+    // This port used to check *all* the types in one pass and bind *all* the
+    // names in a second, which rejected the first case and (correctly, but for
+    // the wrong reason) the second.  `scripts/ctor-scope-oracle.sh` pins all
+    // three orderings, including a `Disc a = Unit` / `Disc b = Empty`
+    // discriminator that fails if a reference resolves to the wrong one of two
+    // same-typed constructors.
+    //
+    // The datatype's own name needs no help from this loop: it is in scope
+    // throughout because `retrieveDataOrRecName` found it already bound by the
+    // signature.
+    //
+    // One divergence is *kept*, not introduced, and is called out here because
+    // it is easy to read this loop as a faithful transcription and miss it:
+    // upstream scope checks a constructor's type in the **enclosing** module —
+    // `withCurrentModule m` appears only inside `bindConstructorName`, around
+    // `freshAbstractQName` and the second `bindName'` — while this port checks
+    // it inside the data module `m`.  That predates this change and is left
+    // alone deliberately; with the name now bound in both scopes an
+    // unqualified constructor reference resolves the same either way, so the
+    // rows in `ctor-scope-oracle.sh` cannot tell the two apart and moving it
+    // would be an unmeasured change.
+    let kind = crate::scope::base::con_kind_of_name(crate::common::Induction::Inductive);
+    let (params, acons) = sm.with_local_vars(|sm| {
+        let params = bind_def_params(sm, &def.params)?;
+        let mut acons = Vec::new();
+        for con in def.constructors {
+            let ND::Axiom(cr, ax) = con else {
+                return Err(ScopeError::Unsupported(r.clone(), "non-axiom constructor"));
+            };
+            let ax = *ax;
+            // The constructors live in the data module.
+            let ty = sm.with_current_module(m.clone(), |sm| {
+                to_abstract_ctx(sm, Precedence::TopCtx, ax.ty.clone())
+            })?;
+            let cfx = sm.concrete_fixity(&ax.name);
+            // `bindConstructorName`, inlined so that the two `bindName'`s stay
+            // in upstream's order: the unqualified one first, the qualified one
+            // second.
+            let cy = sm.with_current_module(m.clone(), |sm| {
+                sm.fresh_abstract_qname(cfx.clone(), ax.name.clone())
+            });
+            sm.bind_name(p_outer.clone(), kind, ax.name.clone(), cy.clone())?;
+            sm.with_current_module(m.clone(), |sm| {
+                sm.bind_name(p_inner.clone(), kind, ax.name.clone(), cy.clone())
+            })?;
+            acons.push(a::Declaration::Axiom(Box::new(a::decl::Axiom {
+                kind,
+                // `mkDefInfoInstance x f p a i NotMacroDef r`: `p` again, not
+                // the constructor's own access.
+                info: DefInfo::new_instance(
+                    cy.name.clone(),
+                    cfx,
+                    p_outer.clone(),
+                    ax.is_abstract,
+                    ax.instance,
+                    crate::common::IsMacro::NotMacroDef,
+                    cr,
+                ),
+                arg_info: ax.info,
+                polarities: None,
+                name: cy,
+                ty,
+            })));
+        }
+        Ok::<_, ScopeError>((params, acons))
+    })?;
 
     Ok(a::Declaration::DataDef(Box::new(a::decl::DataDef {
         info: DefInfo::new(x.name.clone(), fx, Access::PublicAccess, def.is_abstract, r),
