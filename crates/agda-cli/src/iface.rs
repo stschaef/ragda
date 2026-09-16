@@ -415,6 +415,20 @@ pub struct Loaded {
     pub definitions: usize,
     /// The image's size on disk, for the benchmark.
     pub bytes: usize,
+    /// What the writing run printed, rendered, or `""`.
+    ///
+    /// The warm path's whole stdout. It is not a diagnostic and not optional:
+    /// 11 of the 142 `test/Succeed` modules that get an interface print a
+    /// warning block, each has a `.warn` golden that records it, and a warm run
+    /// that returned an empty stdout for all 142 printed less than the cold run
+    /// for those 11 -- measured, not hypothesised.
+    ///
+    /// The module documentation used to assert the opposite ("both print
+    /// nothing: this build renders no scope warning") and
+    /// `tests/interface_files.rs` asserted it on a fixture that warns about
+    /// nothing, so the test passed vacuously. See
+    /// `a_warning_is_reprinted_by_the_warm_run` for the fixture that does not.
+    pub warnings: String,
 }
 
 /// Try to answer for this file out of its interface.
@@ -560,6 +574,10 @@ pub fn load(
         verdict: crate::typecheck::verdict_from_interface(rec),
         definitions: decoded.def_count,
         bytes: bytes_len,
+        // Read from the `WARNINGS` section by `pass_the_gates`, i.e. after
+        // every section checksum, which is what makes it safe to put on a
+        // terminal.
+        warnings: decoded.warnings,
     })
 }
 
@@ -586,6 +604,7 @@ pub fn write(
     opts: &crate::pipeline::TcOptions,
     state: &ConeState,
     certificate_rows: &[String],
+    warnings: &str,
 ) -> Result<driver::Written, String> {
     if !Policy::read(inv).writes() {
         return Err("not writing interfaces".to_owned());
@@ -602,6 +621,7 @@ pub fn write(
             unresolved,
             options_hash: fingerprint(inv, opts),
             certificate: Some(certificate_rows),
+            warnings,
             defs: &defs,
         },
     )

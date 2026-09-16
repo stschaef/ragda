@@ -402,34 +402,41 @@ fn an_interface_for_a_different_format_generation_is_ignored() {
     );
 }
 
+/// A module that produces a *rendered* warning block.
+///
+/// `hiding (B)` where `B` was never in scope is `ModuleDoesntExport`, which is in
+/// `usual_warnings()` and therefore survives `crate::warnings::on_success`'s
+/// filter.  That distinction is exactly what the previous version of this test
+/// got wrong: its fixture was `_&&_` with no fixity declaration, which is
+/// `UnknownFixityInMixfixDecl` -- a scope warning that `on_success` filters
+/// out because it is in no enabled set, so nothing was ever printed and the
+/// test compared two empty strings.  `test/Succeed/ModuleDoesntExport.agda` is the
+/// upstream case this mirrors, and it is one of the 11 measured divergences.
+const WARNS: &str = "module Iface where\n\
+                     \n\
+                     module M where\n\
+                     \x20 A : Set₁\n\
+                     \x20 A = Set\n\
+                     \n\
+                     open M using (A) hiding (B)\n";
+
 #[test]
 fn a_module_with_warnings_says_the_same_thing_warm_as_cold() {
-    // The interface records no `iWarnings`.  That is harmless exactly as long
-    // as this build renders no warning: both the cold and the warm path end in
-    // `Outcome::Ok { stdout: String::new() }`, so the two runs are byte-
-    // identical and the cache is faithful.
+    // The interface records `iWarnings` in a `WARNINGS` section, and this is
+    // what says the warm path replays it.
     //
-    // **When this test fails, the fix is not to change this test.** It is to
-    // add a `WARNINGS` section to the format, or — if that is too much for the
-    // session in hand — to refuse to write an interface for a module with
-    // warnings, which is the conservative direction and costs only cache
-    // coverage.  Either way the failure is the signal, and it arrives before
-    // the divergence ships rather than after.
+    // It used to assert the same equality on the grounds that the two runs
+    // were *both silent* -- "this build renders no warning" -- with a vacuity
+    // guard that asked `--dump-ast` whether the fixture produced a scope
+    // warning.  It did, and `on_success` then filtered it out, so the guard
+    // passed and the test still compared "" with "".  Measured over the 142
+    // `test/Succeed` modules that get an interface, 11 printed a warning block
+    // cold and nothing warm while this test was green.
     //
-    // `_&&_` with no fixity declaration is `UnknownFixityInMixfixDecl`.
+    // So the guard here is on the *output*, not on the AST dump: the cold run
+    // must print something, or there is nothing to replay and nothing proved.
     let s = Scratch::new("warnings");
-    s.write(
-        "Iface.agda",
-        "module Iface where\n\
-         \n\
-         data Bool : Set where\n\
-         \x20 true  : Bool\n\
-         \x20 false : Bool\n\
-         \n\
-         _&&_ : Bool -> Bool -> Bool\n\
-         true  && b = b\n\
-         false && b = false\n",
-    );
+    s.write("Iface.agda", WARNS);
 
     let plain = |s: &Scratch| {
         let out = Command::new(RAGDA)
@@ -444,23 +451,52 @@ fn a_module_with_warnings_says_the_same_thing_warm_as_cold() {
         )
     };
 
-    // The fixture has to actually warn, or this test proves nothing.
-    let dump = Command::new(RAGDA)
-        .args(["--dump-ast", "Iface.agda"])
-        .current_dir(&s.dir)
-        .output()
-        .unwrap();
-    let dump = String::from_utf8_lossy(&dump.stdout).into_owned();
+    let cold = plain(&s);
+    assert_eq!(cold.0, Some(0), "the fixture must still be accepted");
     assert!(
-        dump.contains("scope warning"),
-        "the fixture produces no warning, so this test is vacuous:\n{dump}"
+        cold.1.contains("ModuleDoesntExport"),
+        "the fixture prints no warning, so this test is vacuous:\n{:?}",
+        cold
     );
 
-    let cold = plain(&s);
     assert!(wrote(&s.run(&["Iface.agda"]).1) || loaded(&s.run(&["Iface.agda"]).1));
     let warm = plain(&s);
     assert!(loaded(&s.run(&["Iface.agda"]).1), "the warm path was not taken");
     assert_eq!(cold, warm, "a warm run said something different from a cold one");
+}
+
+#[test]
+fn a_warning_replayed_from_the_interface_is_the_cold_runs_own_bytes() {
+    // The stronger half: not merely that warm and cold agree, but that the
+    // agreement comes from the image rather than from the warm path
+    // re-deriving the text.  If the section is removed from the file, the
+    // module must stop loading warm -- `check_checksums` rejects a table entry
+    // whose section is gone -- rather than printing a re-rendered warning or
+    // no warning at all.
+    let s = Scratch::new("warnbytes");
+    s.write("Iface.agda", WARNS);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+
+    let iface = s.the_agdai();
+    let good = std::fs::read(&iface).unwrap();
+    // The report is ASCII and appears verbatim in the image; nothing else in
+    // an interface spells this.
+    let needle = b"ModuleDoesntExport";
+    let at = good
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .expect("the rendered warning is not in the image at all");
+
+    // Flip a byte of the rendered text without touching the checksum table.
+    let mut bad = good.clone();
+    bad[at] = b'X';
+    std::fs::write(&iface, &bad).unwrap();
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0, "the verdict changed: {lines:?}");
+    assert!(
+        !loaded(&lines),
+        "a warning report the checksum table disowns was printed: {lines:?}"
+    );
 }
 
 #[test]

@@ -508,6 +508,7 @@ pub fn run(inv: &Invocation) -> Outcome {
         tc_options,
         abs.as_path(),
         &contents,
+        &parse_warnings,
     );
     // `Agda.Main.checkFile`'s closing `printAccumulatedWarnings`, plus the
     // per-module block `Imports.reportWarningsForModule` printed before it.
@@ -567,8 +568,22 @@ fn cached_interface(
                     for row in cert.rows() {
                         crate::trace(inv, &format!("post-pass {row} (from the interface)"));
                     }
+                    // `reportWarningsForModule`, replayed.
+                    //
+                    // This used to be `String::new()` unconditionally, on the
+                    // stated grounds that "both print nothing: this build
+                    // renders no scope warning and an interface records none".
+                    // The first half stopped being true when
+                    // `crate::warnings::on_success` landed: of the 142
+                    // `test/Succeed` modules that get an interface, 11 print a
+                    // warning block cold and printed nothing warm.
+                    //
+                    // The bytes are the *cold run's own*, taken out of the
+                    // `WARNINGS` section rather than re-rendered here, so warm
+                    // and cold cannot disagree about rendering -- there is only
+                    // one rendering. See `agda_tc::serialise::Provenance`.
                     Some(Outcome::Ok {
-                        stdout: String::new(),
+                        stdout: loaded.warnings,
                     })
                 }
                 // Unreachable by construction: `iface::load` returns `Stale`
@@ -773,6 +788,7 @@ fn typecheck(
     opts: TcOptions,
     input: &std::path::Path,
     source: &str,
+    parse_warnings: &[ParseWarn],
 ) -> Outcome {
     use crate::typecheck::Verdict;
     let (verdict, cone_state) =
@@ -822,7 +838,41 @@ fn typecheck(
                 //
                 // A failure to write is not a failure to check.  The module
                 // checked; the cache is an optimisation.
-                write_interface(inv, input, source, m, c, &opts, &cone_state, cert.rows());
+                // `iWarnings`, and it has to be computed *here* rather than
+                // taken from `benign_warnings` afterwards, because that runs
+                // in `run` after this function has returned and the interface
+                // has been written.
+                //
+                // Computed by the same function that renders it for the
+                // terminal, over the same two lists, applied to the same empty
+                // stdout this arm is about to return -- so what goes in the
+                // image is byte-for-byte what `run` is about to print, and the
+                // warm path can hand it back verbatim.  Anything less exact
+                // than "the same function on the same inputs" would be a second
+                // renderer.
+                let warnings = match crate::warnings::on_success(
+                    parse_warnings,
+                    &c.warnings,
+                    Outcome::Ok {
+                        stdout: String::new(),
+                    },
+                ) {
+                    Outcome::Ok { stdout } => stdout,
+                    // `on_success` returns its argument unchanged for anything
+                    // that is not `Ok`, and the argument is `Ok`.
+                    _ => String::new(),
+                };
+                write_interface(
+                    inv,
+                    input,
+                    source,
+                    m,
+                    c,
+                    &opts,
+                    &cone_state,
+                    cert.rows(),
+                    &warnings,
+                );
                 Outcome::Ok {
                     stdout: String::new(),
                 }
@@ -850,24 +900,31 @@ fn write_interface(
     opts: &TcOptions,
     cone_state: &crate::typecheck::ConeState,
     certificate_rows: &[String],
+    warnings: &str,
 ) {
-    // The format records no `iWarnings`, and this is where that stops being
-    // harmless.
+    // `iWarnings` is recorded, and this is the parameter that carries it.
     //
-    // It is harmless *today*, and exactly so: this build renders no scope
-    // warning at all — which is why `scripts/score.sh` matches 0 of the 160
-    // `.warn` goldens — so both arms of this function produce
-    // `Outcome::Ok { stdout: String::new() }` and a warm run reproduces the
-    // cold run's output byte for byte. It is not harmless the day a warning is
-    // rendered, at which point the cold run prints and the warm run does not.
-    //
-    // Refusing to write an interface for a module with warnings was the first
-    // answer and it is the wrong one: it costs real cache coverage now to
-    // defend against a change that has not happened. The *property* is what
-    // matters, so it is asserted where a property belongs —
+    // The comment that used to stand here said the format records no warnings,
+    // that this was harmless because "this build renders no scope warning at
+    // all -- which is why `scripts/score.sh` matches 0 of the 160 `.warn`
+    // goldens", and that the property was asserted by
     // `tests/interface_files.rs`'s
-    // `a_module_with_warnings_says_the_same_thing_warm_as_cold`, which fails
-    // the day rendering lands and names the section that has to exist first.
+    // `a_module_with_warnings_says_the_same_thing_warm_as_cold`.
+    //
+    // All three had stopped being true. `crate::warnings::on_success` renders;
+    // the score matches 7 of the 160; and the test's fixture warns about
+    // nothing, so it passed vacuously. Measured over the 142 `test/Succeed`
+    // modules that get an interface: 11 printed a warning block cold and
+    // nothing warm. `emptyprimitive`, `Issue1346ModuleFixity`,
+    // `Issue1886-relevance`, `Issue1886-type`, `Issue2177`, `Issue3361`,
+    // `Issue8206`, `Issue947`, `ModuleDoesntExport`, `UselessHiding`, `Using`.
+    //
+    // The refusal that comment rejected -- write no interface for a module
+    // that warned -- would also have been sound, and it was rejected on the
+    // grounds that it "costs real cache coverage now to defend against a change
+    // that has not happened". The change had happened, so the cost is no longer
+    // hypothetical either way; recording the bytes keeps both the coverage and
+    // the output.
     let module = &c.info.scope.current;
     let cone = crate::iface::cone_of(&c.imported);
     // Modules this build looked for and did not find. `unloadable_imports` has
@@ -889,6 +946,7 @@ fn write_interface(
         opts,
         cone_state,
         certificate_rows,
+        warnings,
     ) {
         Ok(w) => crate::trace(
             inv,
@@ -928,6 +986,7 @@ fn typecheck(
     _opts: TcOptions,
     _input: &std::path::Path,
     _source: &str,
+    _parse_warnings: &[ParseWarn],
 ) -> Outcome {
     Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
 }
@@ -941,6 +1000,7 @@ fn typecheck(
     _opts: TcOptions,
     _input: &std::path::Path,
     _source: &str,
+    _parse_warnings: &[ParseWarn],
 ) -> Outcome {
     match *c {}
 }
