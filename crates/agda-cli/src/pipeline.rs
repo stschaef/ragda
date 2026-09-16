@@ -2645,6 +2645,19 @@ fn is_module_component(s: &str) -> bool {
 /// being certified by default.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String> {
+    // HUNK import-as: `module_depth` counts the enclosing `module ... where`
+    // blocks.  `m.decls` includes the file's own top-level module, so a
+    // declaration written at the top level of the file is at depth 1 and one
+    // inside a nested module is at depth 2 or more.  Only `D::Import` reads
+    // it; see that arm.
+    certifiable_decl_(d, 0)
+}
+
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn certifiable_decl_(
+    d: &agda_syntax::concrete::Declaration,
+    module_depth: u32,
+) -> Result<(), String> {
     use agda_syntax::concrete::Declaration as D;
 
     /// The attributes the parser accepts and the scope checker drops.
@@ -2659,9 +2672,12 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         info.modality == agda_syntax::common::default_modality()
             && info.annotation == agda_syntax::common::default_annotation()
     }
-    fn each(ds: &[agda_syntax::concrete::Declaration]) -> Result<(), String> {
+    fn each_at(
+        ds: &[agda_syntax::concrete::Declaration],
+        module_depth: u32,
+    ) -> Result<(), String> {
         for d in ds {
-            certifiable_decl(d)?;
+            certifiable_decl_(d, module_depth)?;
         }
         Ok(())
     }
@@ -2692,12 +2708,12 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
             }
             Ok(())
         }
-        D::Field(_, ds) => each(ds),
-        D::Postulate(_, ds) => each(ds),
+        D::Field(_, ds) => each_at(ds, module_depth),
+        D::Postulate(_, ds) => each_at(ds, module_depth),
         D::Mutual(_, ds)
         | D::InterleavedMutual(_, ds)
         | D::InstanceB(_, ds)
-        | D::LoneConstructor(_, ds) => each(ds),
+        | D::LoneConstructor(_, ds) => each_at(ds, module_depth),
         // `abstract` is *parsed and then ignored*.  `Defn::AbstractDefn`
         // exists and `rules::record`/`rules::data` set `IsAbstract`, but
         // nothing consults either: `conversion` unfolds an abstract definition
@@ -2722,12 +2738,12 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `IsAbstract`; until then the five `~/agda/test/Fail` cases above are
         // the standing evidence.
         D::Abstract(..) => no("an abstract block"),
-        D::Private(_, _, ds) => each(ds),
-        D::Data(_, x) => each(&x.constructors),
-        D::DataDef(_, x) => each(&x.constructors),
-        D::Record(_, x) => each(&x.decls),
-        D::RecordDef(_, x) => each(&x.decls),
-        D::Module(_, x) => each(&x.decls),
+        D::Private(_, _, ds) => each_at(ds, module_depth),
+        D::Data(_, x) => each_at(&x.constructors, module_depth),
+        D::DataDef(_, x) => each_at(&x.constructors, module_depth),
+        D::Record(_, x) => each_at(&x.decls, module_depth),
+        D::RecordDef(_, x) => each_at(&x.decls, module_depth),
+        D::Module(_, x) => each_at(&x.decls, module_depth + 1),
         // A forward declaration: `data D : Set` with the `data D where`
         // somewhere after it, or with no definition at all.
         //
@@ -2901,22 +2917,125 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //    `Agda.Primitive` is in most cones.
         D::Import(i) => {
             use agda_syntax::concrete::ImportAs;
+            use agda_syntax::translation::concrete_to_abstract::{
+                parse_as_clause, AsClauseName,
+            };
+            // HUNK import-as: what used to be one refusal for "anything after
+            // the module name" is now split by `parseAsClause`.  A well-formed
+            // `as` clause with **no** module arguments before it is ported
+            // (`concrete_to_abstract.rs`, the `HUNK import-as` block); the two
+            // other shapes are not.
             match &i.as_or_args {
-                ImportAs::AsName(_) => {
-                    return no(
-                        "an `as` clause on an import (ShadowedModule is not \
-                         reported, so a duplicate one is silent)",
-                    )
+                // Never built by the parser; a well-formed clause either way.
+                ImportAs::AsName(_) => {}
+                ImportAs::RawOpenArgs(args) => {
+                    let (init_args, clause) = parse_as_clause(args);
+                    if matches!(clause, Some((_, AsClauseName::Illformed))) {
+                        return no(
+                            "an `as` clause whose right-hand side is not a \
+                             simple name (upstream warns [IllformedAsClause] \
+                             and checks the file with the clause discarded; \
+                             that warning is not ported, so the file would be \
+                             accepted with no record of it)",
+                        );
+                    }
+                    if !init_args.is_empty() {
+                        return no(
+                            "`open import M args`, which applies a parameterised \
+                             module (the module's own name stays in scope here \
+                             where upstream takes it out, so a later reference to \
+                             it is not NoSuchModule)",
+                        );
+                    }
                 }
-                ImportAs::RawOpenArgs(args) if !args.is_empty() => {
+            }
+
+            // HUNK import-as: the three import shapes that leave a definition
+            // in the signature with **no concrete spelling at all**.
+            //
+            // `InstanceArguments.hs`'s `candidate` opens with
+            // `ifNotM (isNameInScope q <$> getScope) (return Nothing)`: an
+            // instance the current scope cannot name is not a candidate.  This
+            // port has no scope in the type-checking environment, so it cannot
+            // run that filter -- `instance_arguments::add_typed_instance`
+            // says so, and already refuses a `private instance` for the same
+            // reason.  What it could not see until `as` clauses worked is that
+            // an *import* narrows the scope the same way, and then an instance
+            // that upstream cannot see is a candidate here.
+            //
+            // Both cases are measured, and both went to **exit 0** at the tip
+            // where `as` clauses first bound their alias:
+            //
+            //  * `~/agda/test/Fail/Issue4373` --
+            //    `import Issue4373.A as A hiding (t)` with `t` the only
+            //    instance of `A.T`.  `agda` 2.9.0: `[InstanceNoCandidate]`.
+            //  * `~/agda/test/Fail/Issue1913b` -- `import ... as I` inside a
+            //    nested `module _ where`, whose instance is then used after
+            //    that module closes.  `agda` 2.9.0: `[InstanceNoCandidate]`.
+            //
+            // Three shapes, and the reasoning for each is about *reachability*,
+            // not about the directive as such:
+            //
+            //  1. **A nested import.**  Whatever it binds -- the alias, or the
+            //     qualified name via `bindQModule` -- is bound in the enclosing
+            //     module's scope and gone when that module closes, while the
+            //     definitions stay in the signature for the rest of the file.
+            //  2. **`as _` without `open`.**  `whenNothing as` guards the
+            //     `bindQModule` and the as-clause is present, so *nothing* is
+            //     bound; with `open` the opened names are reachable, unless a
+            //     directive removes them, which is case 3.
+            //  3. **`using`/`hiding` on an import that does not `open`.**
+            //     There the directive is applied to the module's **own scope**
+            //     (`ConcreteToAbstract.hs:2676-2683`), so a name it removes has
+            //     no spelling left -- not even `M.x`.  With `open` it is
+            //     applied to the *opening* instead and the module keeps its
+            //     full scope, which is why `open import M hiding (t)` is fine
+            //     and `agda` accepts it: `M.t` still resolves.
+            //
+            // `renaming` alone is deliberately **not** here: every name it
+            // touches keeps a spelling, the new one.
+            {
+                use agda_syntax::common::Using;
+                let has_open =
+                    matches!(i.open, agda_syntax::concrete::OpenShortHand::DoOpen(_));
+                let restricts = matches!(i.directive.using, Using::Using(_))
+                    || !i.directive.hiding.is_empty();
+                let binds_a_module = match &i.as_or_args {
+                    ImportAs::AsName(a) => {
+                        !agda_syntax::concrete::name::IsNoName::is_no_name(&a.name)
+                    }
+                    ImportAs::RawOpenArgs(args) => !matches!(
+                        parse_as_clause(args),
+                        (_, Some((_, AsClauseName::Wildcard(_))))
+                    ),
+                };
+                if module_depth >= 2 {
                     return no(
-                        "`open import M args`, which applies a parameterised \
-                         module (the module's own name stays in scope here \
-                         where upstream takes it out, so a later reference to \
-                         it is not NoSuchModule)",
-                    )
+                        "an `import` inside a nested module (what it binds goes \
+                         out of scope with that module while its definitions \
+                         stay in the signature, and InstanceArguments.hs \
+                         candidate's isNameInScope filter, which is what makes \
+                         that difference visible, has no scope to consult here \
+                         -- test/Fail/Issue1913b)",
+                    );
                 }
-                ImportAs::RawOpenArgs(_) => {}
+                if !binds_a_module && (!has_open || restricts) {
+                    return no(
+                        "`import M as _`, which binds no name for the module at \
+                         all (its definitions are in the signature under no \
+                         spelling, and InstanceArguments.hs candidate's \
+                         isNameInScope filter has no scope to consult here)",
+                    );
+                }
+                if !has_open && restricts {
+                    return no(
+                        "a `using`/`hiding` clause on an `import` that does not \
+                         `open` (the directive is applied to the module's own \
+                         scope, so a name it removes has no spelling left, and \
+                         InstanceArguments.hs candidate's isNameInScope filter \
+                         has no scope to consult here -- test/Fail/Issue4373)",
+                    );
+                }
             }
             if i.name.to_string().starts_with("Agda.Primitive") {
                 return no(
@@ -3176,7 +3295,7 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `--cohesion` is off.  This build does not report that, so without
         // `each` the file reached **exit 0** the moment this arm was loosened —
         // measured, not argued.
-        D::Generalize(_, ds) => each(ds),
+        D::Generalize(_, ds) => each_at(ds, module_depth),
         // `primitive` blocks are certifiable since `Rules/Decl.hs`'s
         // `checkPrimitive` landed, and the reason is that every way for one to
         // be *not* fully handled already refuses somewhere else:
@@ -3197,7 +3316,7 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // a modality or a tactic attribute is refused like any other type
         // signature, and `checkPrimitive` itself rejects a non-default
         // `ArgInfo` with `WrongArgInfoForPrimitive`.
-        D::Primitive(_, ds) => each(ds),
+        D::Primitive(_, ds) => each_at(ds, module_depth),
         D::UnquoteDecl(..) | D::UnquoteDef(..) | D::UnquoteData(..) => no("reflection"),
         D::Opaque(..) | D::Unfolding(..) => no("an opaque block"),
     }
