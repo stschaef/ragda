@@ -120,6 +120,29 @@
 #     reused the `data` arm's `take n_pars` split hands
 #     `disambiguateConstructor` a short parameter list and `piApply` then fails
 #     to strip the constructor's binders.
+# # The five `Succeed` cases that moved 86 -> 42 when this landed
+#
+# Porting stage 2 let 22 `Succeed` cases reach exit 0 and moved five others from
+# `unimplemented` to a confident rejection.  A confident rejection is exactly
+# what a *wrong pick* looks like, so each of the five was checked by building an
+# **ambiguity-free twin** — the same program with the clashing constructors
+# renamed or qualified, so that disambiguation never runs — and measuring that
+# twin under the binary from *before* this change.  All five twins are accepted
+# by `agda` 2.9.0 and rejected by the before-binary with the very same error,
+# so none of the five is a wrong pick; each is a pre-existing over-rejection
+# that disambiguation merely made reachable.
+#
+#   InertFailure  [TerminationIssue]     twin: all of ℕ/Fin/_≤_'s zero,suc renamed
+#   Issue3332     [UnequalTerms]         twin: every `refl` written `_≐_.refl`
+#   Issue408      [UnequalTerms]         twin: Fin's and Vec's constructors renamed
+#   Issue4704     [UnequalTerms]         twin: InitLast's [] and _∷ʳ′_ renamed
+#   Issue585      [NotStrictlyPositive]  twin: the `data Ty` declaration alone
+#
+# The twins are not carried as rows here: three of them need `-i ~/agda/test`
+# for `Common.Prelude`, which this harness deliberately does not put on the
+# path, and they are witnesses about *other* passes — termination, positivity,
+# and the `nextSplit` split-order deviation `compiled_clause.rs` documents —
+# rather than about disambiguation.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/ctor-disamb-oracle/cases"
