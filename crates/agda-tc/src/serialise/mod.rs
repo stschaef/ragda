@@ -1025,6 +1025,57 @@ impl Decoded {
     }
 }
 
+/// What [`pass_the_gates`] hands back once an image has earned it.
+struct Gated {
+    header: Header,
+    module: ModuleName,
+    provenance: Provenance,
+}
+
+/// **The one door.**  Run the checks that gate a [`CertificateRecord`], in the
+/// order that makes them mean something, and read the provenance record only
+/// after they have all passed.
+///
+/// # Why this is a function and not two copies of five lines
+///
+/// A `CertificateRecord` is what licenses `Verdict::Checked` without
+/// re-checking the module, so the question "what was verified before this
+/// certificate was believed?" must have exactly one answer.  There are two
+/// decoders — [`decode_module`] materialises, [`decode_module_lazy`] does not —
+/// and if each spelled its own prologue then the two could drift, and the
+/// cheaper one drifting is how a certificate gets believed on an image the
+/// expensive one would have refused.  They share this instead.
+///
+/// The order is the content:
+///
+/// 1. `Image::parse` — the 24-byte prefix and the format id, done by the
+///    caller because it owns the borrow.
+/// 2. [`read_header_section`] — this build's `SHAPE_HASH`, or refuse.
+/// 3. [`check_checksums`] — **every section body** hashed against the header's
+///    table, in both directions: a section in the file but not the table is as
+///    much an error as the reverse.
+/// 4. Only now [`read_options_section`], which is where the certificate rows
+///    live.
+///
+/// Step 4 after step 3 is the whole point. `read_probe` deliberately never
+/// gets here: it reads the same fields from *unverified* bytes, which is why
+/// nothing believed on its strength may be an accept.
+fn pass_the_gates(img: &Image<'_>) -> Result<Gated> {
+    let (shape_hash, module, sums) = read_header_section(img)?;
+    check_checksums(img, &sums)?;
+    let provenance = read_options_section(img)?;
+    Ok(Gated {
+        header: Header {
+            format_version: FORMAT_VERSION,
+            shape_hash,
+            source_hash: img.prefix().source_hash,
+            full_hash: img.prefix().full_hash,
+        },
+        module,
+        provenance,
+    })
+}
+
 /// An image that has been **verified but not materialised**: §1.10 phase 2.
 ///
 /// # What this is for
@@ -1142,20 +1193,12 @@ impl LazyModule {
 ///
 /// See [`LazyModule`] for why that is sound and for what it costs.
 pub fn decode_module_lazy(bs: Vec<u8>) -> Result<LazyModule> {
-    // Exactly the eager prologue, in exactly the eager order.  `check_checksums`
-    // before `read_options_section` is the invariant that makes the certificate
-    // meaningful, and it is asserted by
-    // `a_certificate_is_not_read_before_the_checksums` in `tests`.
     let img = Image::parse(&bs)?;
-    let (shape_hash, module, sums) = read_header_section(&img)?;
-    check_checksums(&img, &sums)?;
-    let provenance = read_options_section(&img)?;
-    let header = Header {
-        format_version: FORMAT_VERSION,
-        shape_hash,
-        source_hash: img.prefix().source_hash,
-        full_hash: img.prefix().full_hash,
-    };
+    let Gated {
+        header,
+        module,
+        provenance,
+    } = pass_the_gates(&img)?;
 
     // One non-allocating pass over the slabs.  Cheap, and it turns a truncated
     // or mis-sized arena into an error here rather than a `BadIndex` from
@@ -1231,18 +1274,14 @@ pub fn decode_module_lazy(bs: Vec<u8>) -> Result<LazyModule> {
 /// is phase 2: same verification, nothing materialised.
 pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     let img = Image::parse(bs)?;
-    let (shape_hash, module, sums) = read_header_section(&img)?;
-    check_checksums(&img, &sums)?;
-    // Only now — after every section body has been hashed against the table —
-    // is it sound to read the certificate.  `read_probe` deliberately does not
-    // get here.
-    let provenance = read_options_section(&img)?;
-    let header = Header {
-        format_version: FORMAT_VERSION,
-        shape_hash,
-        source_hash: img.prefix().source_hash,
-        full_hash: img.prefix().full_hash,
-    };
+    // The same door [`decode_module_lazy`] goes through, and for the same
+    // reason: the certificate is read only after every section body has been
+    // hashed against the header's table.
+    let Gated {
+        header,
+        module,
+        provenance,
+    } = pass_the_gates(&img)?;
 
     let sec = |k: SectionKind| -> Result<Reader<'_>> {
         Ok(Reader::new(img.require(k)?, k.name()))

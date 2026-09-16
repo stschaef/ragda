@@ -2949,3 +2949,56 @@ fn the_lazy_slot_vector_matches_the_eager_one() {
         }
     }
 }
+
+/// **The ordering invariant.** A certificate is never read out of bytes whose
+/// checksum has not been verified — on either decoder.
+///
+/// `pass_the_gates` exists to make this one fact rather than two, and this is
+/// the test that would catch it becoming two again. The method: corrupt the
+/// `OPTIONS` body, which is where the certificate rows live, and do *not*
+/// reseal. If the checksum pass runs first, both decoders report a
+/// `Checksum` error and neither has looked at the rows. If either one reads
+/// the options section first, it fails somewhere inside the provenance decoder
+/// instead -- or worse, succeeds with rows from a corrupt body.
+#[test]
+fn a_certificate_is_not_read_before_the_checksums() {
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let e = *img
+        .directory()
+        .iter()
+        .find(|e| e.kind == SectionKind::OPTIONS)
+        .expect("the fixture has an OPTIONS section");
+    assert!(e.len > 0, "the OPTIONS section is empty");
+    // The fixture must actually carry a certificate, or this test is checking
+    // the ordering of a read that never happens.
+    {
+        let mut t = Terms::new();
+        let d = decode_module(&bs, &mut t).expect("the fixture decodes");
+        assert!(
+            d.certificate.is_some(),
+            "the fixture records no certificate: this test would be vacuous"
+        );
+    }
+
+    let mut b = bs.clone();
+    b[e.offset as usize] ^= 0xff;
+
+    let mut t = Terms::new();
+    match decode_module(&b, &mut t) {
+        Ok(_) => panic!("the eager load accepted a corrupt OPTIONS body"),
+        Err(err) => assert!(
+            matches!(err, Error::Checksum { .. }),
+            "eager: expected a checksum failure before the options were read, \
+             got {err:?}"
+        ),
+    }
+    match decode_module_lazy(b) {
+        Ok(_) => panic!("the lazy load accepted a corrupt OPTIONS body"),
+        Err(err) => assert!(
+            matches!(err, Error::Checksum { .. }),
+            "lazy: expected a checksum failure before the options were read, \
+             got {err:?}"
+        ),
+    }
+}
