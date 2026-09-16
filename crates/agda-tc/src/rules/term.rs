@@ -6,12 +6,13 @@
 //! constants, constructors, literals (when the `BUILTIN` name is findable —
 //! see [`lit_type`]), `Set`/`Prop`/`SSet` at every size and with a level
 //! argument, `_` and `?`, application, lambda (domain-free and domain-full,
-//! single- and multi-binder, with implicit insertion), `Pi`, `Fun`, `let`, and
-//! `.e` under an irrelevant context.
+//! single- and multi-binder, with implicit insertion), `Pi`, `Fun`, `let`,
+//! `.e` under an irrelevant context, and the **pattern-matching lambda**
+//! (`λ where`, [`check_extended_lambda`]).
 //!
 //! What it does **not** handle, each with an explicit
 //! [`TCErr::NotImplemented`]: `with`-applications, record expressions and
-//! updates, `record where`, absurd and extended lambdas, pattern synonyms,
+//! updates, `record where`, absurd lambdas, pattern synonyms,
 //! macros, quoting and unquoting, generalisation, projections (ambiguous or
 //! not), path lambdas, and `@tactic` attributes.  These are `Rules/Record.hs`,
 //! `Rules/LHS.hs`, `Rules/Builtin.hs` and the reflection machinery, i.e. later
@@ -1115,9 +1116,21 @@ fn check_expr_body(
             Err(TCErr::NotImplemented("record where expression"))
         }
         a::Expr::AbsurdLam(_) => Err(TCErr::NotImplemented("absurd lambda (needs Rules/LHS.hs)")),
-        a::Expr::ExtendedLam(_) => {
-            Err(TCErr::NotImplemented("extended lambda (needs Rules/Def.hs)"))
-        }
+        // `A.ExtendedLam i di erased qname cs -> checkExtendedLambda cmp i di
+        //  erased qname cs e t`.
+        //
+        // The scope checker has already generated the private definition; all
+        // that is left is to check it as one, which is why the body lives in
+        // `Rules/Def.hs` rather than here.  See
+        // [`crate::rules::def::check_extended_lambda`] for the two obligations
+        // — coverage and termination — that a generated definition acquires,
+        // and for the shapes that are refused rather than approximated.
+        //
+        // `cmp` is not passed on: upstream threads it only into the
+        // `postponeTypeCheckingProblem_` that this port refuses instead, and
+        // the returned `Def qname args` is at exactly `t` by construction, so
+        // there is no coercion for a `Comparison` to steer.
+        a::Expr::ExtendedLam(l) => crate::rules::def::check_extended_lambda(tc, l, t),
         a::Expr::Quote(_) | a::Expr::QuoteTerm(_) | a::Expr::Unquote(_) => {
             Err(TCErr::NotImplemented("reflection"))
         }

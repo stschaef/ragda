@@ -69,6 +69,25 @@
 #   RejRewriteBad    -- the same pragma in the file itself.
 #   RejOpenMutual    -- `Fail/Issue8144Data`: `open D` inside a `mutual` block,
 #                       where upstream has not created `D`'s module yet.
+#   RejBuiltinPrimTerm,
+#   RejBuiltinPrimCover
+#                    -- the two ways `{-# BUILTIN NATPLUS _+_ #-}` can be
+#                       written over a definition that should not be admitted:
+#                       one that does not terminate and one that does not cover.
+#                       Both must stay rejected now that
+#                       `PrimitiveData::covered` exists, because that flag says
+#                       only that the *coverage* check ran, and only when it
+#                       answered `Covered`.  See `AccBuiltinPrimCover`.
+#
+# # The must-fail for `AccBuiltinPrimCover`
+#
+# `AccBuiltinPrimCover` is the `Acc` row that a removal of
+# `PrimitiveData::covered` flips.  Verified 2026-09-16 by forcing the audit's
+# `Defn::Primitive` arm to refuse unconditionally (`if true || !p.covered`),
+# rebuilding and re-running: the row went `RAGDA-FAIL (86)` and every other row
+# stayed `PASS`.  Its `Rej*` siblings do *not* flip, which is the point of
+# having all three -- an all-`Rej` suite cannot tell a working flag from a
+# blanket refusal.
 #
 # The `Acc*` half is not decoration: every one of them is a program `agda`
 # accepts that a *too strong* fix to one of the above would start rejecting.
@@ -77,7 +96,7 @@
 #
 # # Expected result at this tip
 #
-# **All fifteen pass, and this script exits 0.**  `AccConeOk` was a RAGDA-FAIL
+# **All nineteen pass, and this script exits 0.**  `AccConeOk` was a RAGDA-FAIL
 # on purpose for as long as `certifiable_decl`'s `D::Import` arm refused any
 # file with an import; it went green when the arm opened, and the three things
 # that discharged it are listed at that arm in

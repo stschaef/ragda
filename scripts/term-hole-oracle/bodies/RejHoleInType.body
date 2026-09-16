@@ -1,0 +1,13 @@
+-- The hole is in a *type*, not a right-hand side, so the metavariable lands
+-- in the signature the termination checker reads rather than in a clause
+-- body.  The recursion beside it still does not descend.  This is the row
+-- that separates "drop the incompleteness in `ExtractCalls Term`" from "stop
+-- running the termination checker on any module with a meta in it".
+pad : Nat → ?
+pad n = n
+
+loop : Nat → Empty
+loop n = loop n
+
+absurd : Empty
+absurd = loop zero
