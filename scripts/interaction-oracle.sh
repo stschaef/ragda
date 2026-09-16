@@ -99,8 +99,9 @@
 #   ragda prints no goal text          -> always allowed (`-`)
 #   ragda prints goal text             -> it must equal agda's, byte for byte
 #
-# The four `RejGoal*` bodies are the shapes a reifier gets wrong first.  Every
-# expected string below was taken from real `agda` 2.9.0, not predicted:
+# The five `RejGoal*` bodies are the shapes a reifier gets wrong first.  Every
+# expected string below was taken from real `agda` 2.9.0, not predicted -- and
+# two of them are here *because* the prediction was wrong:
 #
 #   RejGoalImplicit     `F {A} a` in the source prints as `?0 : F a` -- the
 #                       implicit is dropped.  A reifier that keeps it is wrong.
@@ -115,9 +116,23 @@
 #                       the subscript.  Taking each binder's stored name
 #                       verbatim gives `H (λ x → x) x`, in which the two `x`s
 #                       denote the wrong things.
+#   RejGoalHiddenPi     `?0 : {x : A} → P x` and `?1 : R ?0`.  The first is the
+#                       *other* direction of RejGoalImplicit -- a hidden
+#                       binder in the type is shown, where a hidden argument in
+#                       an application is hidden, so a reifier cannot get both
+#                       right by picking a side.  The second is a goal type
+#                       that names another interaction point, which prints as
+#                       `?0` (the interaction id), not as the metavariable it
+#                       is internally.
 #
-# All four are `Rej` cases: `agda` reports goals rather than `Checked`, and
-# rejects all four in batch mode (exit 42, measured).  If `agda` ever stops
+#                       Measured aside, recorded because it cost a wrong guess:
+#                       a hidden Pi as the *head* of a goal type does not
+#                       survive at all -- `g : A → ({x : A} → P x)` with a hole
+#                       in the body answers `?0 : P x`, the binder having been
+#                       introduced.  Hence the argument position in the body.
+#
+# All five are `Rej` cases: `agda` reports goals rather than `Checked`, and
+# rejects all five in batch mode (exit 42, measured).  If `agda` ever stops
 # printing goal text for one of them the body has stopped testing what it was
 # written for, and that is reported as `AGDA-MISMATCH` *ahead of* any
 # RAGDA-MISS -- a case written wrong is this suite's bug, not the port's.
