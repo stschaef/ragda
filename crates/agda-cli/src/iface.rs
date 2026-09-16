@@ -89,10 +89,22 @@
 //!   [`binary_identity`] compares; a byte-identical rebuild at the same path
 //!   and the same mtime would be believed, and would have given the same
 //!   answer anyway.
-//! * **The cold run and the warm run print the same thing.** They do, because
-//!   both print nothing: this build renders no scope warning and an interface
-//!   records none. `tests/interface_files.rs` asserts it rather than assuming
-//!   it, and says what to do when the assertion starts failing.
+//! * **The cold run and the warm run print the same thing.** Not an
+//!   assumption any more, and it was a false one: this entry used to read
+//!   "they do, because both print nothing: this build renders no scope warning
+//!   and an interface records none". It renders them, and 11 of the 142
+//!   `test/Succeed` modules that get an interface printed a warning block cold
+//!   and nothing warm. The warm path replays the `WARNINGS` section; see
+//!   [`Loaded::warnings`] and `tests/interface_files.rs`'s
+//!   `a_module_with_warnings_says_the_same_thing_warm_as_cold`, whose fixture
+//!   now has to print something for the test to mean anything.
+//!
+//!   What is still assumed is narrower: **a warm run's `-v` trace may differ**,
+//!   and does, because it describes what *this* run did — "loaded" rather than
+//!   "wrote", and each post-pass row marked "(from the interface)". `agda -v`
+//!   differs the same way. One corpus case makes it observable without `-v` on
+//!   the command line: `test/Succeed/Issue2177`, whose `.flags` is
+//!   `-v check.ranges:100`.
 //!
 //! # Deviations from the Haskell original
 //!
@@ -425,9 +437,13 @@ pub struct Loaded {
     ///
     /// The module documentation used to assert the opposite ("both print
     /// nothing: this build renders no scope warning") and
-    /// `tests/interface_files.rs` asserted it on a fixture that warns about
-    /// nothing, so the test passed vacuously. See
-    /// `a_warning_is_reprinted_by_the_warm_run` for the fixture that does not.
+    /// `tests/interface_files.rs` asserted it on a fixture whose warning
+    /// `warnings::on_success` filters out, so the test compared "" with "".
+    /// `a_module_with_warnings_says_the_same_thing_warm_as_cold` now guards on
+    /// the output rather than on the AST dump, and
+    /// `a_warning_replayed_from_the_interface_is_the_cold_runs_own_bytes`
+    /// checks that the replay comes from the image rather than from the warm
+    /// path re-deriving the text.
     pub warnings: String,
 }
 
