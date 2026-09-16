@@ -1,0 +1,11 @@
+-- `~/agda/test/Fail/Issue5810`: the stuck `funSort Set LevelUniv` arrives
+-- inside a lambda's domain rather than at a top-level type signature.
+-- Upstream's case ascribes the result `Setω`; that ascription is dropped here
+-- because it is only correct *with* the flag (without it the expression is
+-- `Set₁`), and an ascription that fails for an unrelated reason would make the
+-- no-flag twin say nothing.
+open import Agda.Primitive
+
+record ⊤ : Set where
+
+_ = (λ (ℓ : ⊤ → Level) → ∀ t → Set (ℓ t)) (λ _ → lzero)

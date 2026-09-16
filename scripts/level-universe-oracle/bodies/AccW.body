@@ -1,0 +1,3 @@
+-- A deeper named telescope, so a fix that only handles one binder is caught.
+data W {a} (A : Set a) (B : A → Set a) : Set a where
+  sup : (x : A) (f : B x → W A B) → W A B

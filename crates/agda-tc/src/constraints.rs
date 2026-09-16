@@ -288,6 +288,14 @@ pub fn add_has_bigger_sort(tc: &mut Tc<'_>, blocker: Blocker, s: SortId) -> TCM<
     add_constraint(tc, blocker, Constraint::HasBiggerSort(p))
 }
 
+/// `addConstraint blocker (HasPTSRule a s)`, with the pair packed into the
+/// stuck `PiSort` it came from — see [`Constraint::HasPTSRule`].
+pub fn add_has_pts_rule(tc: &mut Tc<'_>, blocker: Blocker, pi_sort: SortId) -> TCM<()> {
+    let t = tc.st.terms.sort_term(Tier::Scratch, pi_sort);
+    let p = tc.st.terms.promote(t);
+    add_constraint(tc, blocker, Constraint::HasPTSRule(p))
+}
+
 /// `addConstraint blocker (ValueCmpOnFace …)`.
 #[allow(clippy::too_many_arguments)]
 pub fn add_value_cmp_on_face(
@@ -594,6 +602,19 @@ pub fn solve_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<()> {
                 return crate::monad::base::impossible();
             };
             crate::conversion::sorts::has_bigger_sort(tc, s)
+        }
+        // `solveConstraint_ (HasPTSRule a s) = hasPTSRule a s`
+        // (`Conversion.hs`'s `solveConstraint_`).  The payload is the stuck
+        // `PiSort` the check built; unpack it into upstream's `(a, s)` plus
+        // the domain sort and re-run.
+        Constraint::HasPTSRule(p) => {
+            let Term::Sort(s) = tc.st.terms.term(p.get()) else {
+                return crate::monad::base::impossible();
+            };
+            let crate::syntax_internal::Sort::PiSort(d, s1, cod) = tc.st.terms.sort(s) else {
+                return crate::monad::base::impossible();
+            };
+            crate::conversion::sorts::has_pts_rule(tc, d, s1, cod)
         }
         Constraint::CheckMetaInst(m) => crate::meta_vars::check_meta_inst(tc, m),
         Constraint::UnBlock(m) => solve_unblock(tc, m),

@@ -245,6 +245,36 @@ pub fn reduce_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<Blocked<SortId>> {
 /// cycle.  Same budget and same reasoning as `reduce::MAX_META_CHAIN`.
 const MAX_SORT_CHAIN: u32 = 1000;
 
+/// `instance Reduce Level`:
+///
+/// ```haskell
+/// reduce' (Max m as) = levelMax m <$> mapM reduce' as   -- Level
+/// reduce' (Plus n l) = Plus n <$> reduce' l             -- PlusLevel
+/// ```
+///
+/// [`levels::level_view`] is `reduce'` on the atom followed by the
+/// `levelMax`-flattening that upstream's `Plus n (Level l)` case needs, and
+/// [`levels::level_lub`] is `levelMax`'s own `⊔`.  The fold is a loop rather
+/// than a fold over an owned list because the summand list is user-sized.
+fn reduce_level(
+    tc: &mut Tc<'_>,
+    tier: Tier,
+    l: crate::syntax_internal::LevelId,
+) -> TCM<crate::syntax_internal::LevelId> {
+    let v = levels::view(&tc.st.terms, l);
+    // The common case by far: a closed level has nothing to reduce.
+    if v.plus.is_empty() {
+        return Ok(l);
+    }
+    let mut acc = LevelView::closed(v.constant);
+    for p in v.plus.clone() {
+        let a = levels::level_view(tc, p.atom)?;
+        let a = levels::level_plus(&a, p.n);
+        acc = levels::level_lub(&mut tc.st.terms, tier, &acc, &a);
+    }
+    Ok(levels::alloc(&mut tc.st.terms, tier, &acc))
+}
+
 fn reduce_sort_at(
     tc: &mut Tc<'_>,
     tier: Tier,
@@ -262,8 +292,27 @@ fn reduce_sort_at(
     }
     use crate::syntax_internal::Sort::*;
     match tc.st.terms.sort(s) {
-        Univ(..) | Inf(..) | SizeUniv | LockUniv | LevelUniv | IntervalUniv | DefS(..)
-        | DummyS(_) => Ok(Blocked::not_blocked(s)),
+        // `Univ u l -> notBlocked . Univ u <$> reduce l` (`Reduce.hs:496`).
+        //
+        // This arm used to be folded in with the value sorts below, i.e. the
+        // level was left alone.  That is not an optimisation, it is a missing
+        // reduction with a visible consequence: the occurrence check in
+        // [`pi_sort_of`] reads the level *structurally*, so `Set (?m x)` with
+        // `?m` already solved to something not mentioning `x` still looks like
+        // a flexible occurrence of `x`.  The `PiSort` then stays stuck for
+        // ever, and the `HasPTSRule` constraint [`has_pts_rule`] files on it
+        // can never make progress — it wakes on `?m`, re-derives the same
+        // blocker, and `update_blocker` (which must drop a solved meta) turns
+        // that into `alwaysUnblock`, i.e. an immediately-awake constraint that
+        // re-runs identically.  Reducing the level is what makes the re-check
+        // terminate.
+        Univ(u, l) => {
+            let l = reduce_level(tc, tier, l)?;
+            Ok(Blocked::not_blocked(tc.st.terms.univ_sort(tier, u, l)))
+        }
+        Inf(..) | SizeUniv | LockUniv | LevelUniv | IntervalUniv | DefS(..) | DummyS(_) => {
+            Ok(Blocked::not_blocked(s))
+        }
         MetaS(m, _) => {
             let es: Vec<Elim> = tc.st.terms.sort_spine(s).to_vec();
             let t = tc.st.terms.meta_v(tier, m, &es);
@@ -310,9 +359,32 @@ fn reduce_sort_at(
             let blocked = s1b.combine(codb, |_, _| ());
             match pi_sort_of(tc, tier, s1, cod) {
                 Ok(r) => reduce_sort_at(tc, tier, r, depth + 1),
-                Err(_) => {
+                Err(occ) => {
                     let rebuilt = tc.st.terms.pi_sort(tier, d, s1, cod);
-                    Ok(blocked.map(|()| rebuilt))
+                    // `Reduce.hs:477-482`.  When the two sub-sorts came back
+                    // unblocked, the blocker that remains is the *occurrence*
+                    // one — upstream's
+                    //
+                    //     let blockOcc = flexRigToBlocker flexRig
+                    //     case piSortAbs … of
+                    //       Left _  -> return $! blockedOn blockOcc $ PiSort a s1 s2Abs
+                    //
+                    // and `piSort'`'s `Left` carries exactly that blocker
+                    // (`piSortAbs`'s `Flexible ms -> Left $! metaSetToBlocker ms`).
+                    // Dropping it — which this arm used to do — turned a
+                    // `PiSort` stuck only on an unsolved level meta into a
+                    // *`NotBlocked` `PiSort`*, and `has_pts_rule`'s
+                    // `NotBlocked _ t@PiSort{} -> no sb t` then reported
+                    // `[InvalidTypeSort]` on a program upstream merely
+                    // postpones.  `Blocked::on` keeps `Blocker::always` —
+                    // which `pi_sort_of` returns for the weakly-rigid
+                    // `CodomainNotNormalised` case that upstream's reducer
+                    // cannot reach — degenerating to `NotBlocked`, so that
+                    // case is left exactly as it was.
+                    match blocked {
+                        Blocked::Blocked(..) => Ok(blocked.map(|()| rebuilt)),
+                        Blocked::NotBlocked(..) => Ok(Blocked::on(occ, rebuilt)),
+                    }
                 }
             }
         }
@@ -968,16 +1040,20 @@ fn always_valid_codomain(tc: &Tc<'_>, mut s: SortId) -> bool {
 /// [`fun_sort_of`], and `Conversion.hs:1987`/`:2072` at [`univ_sort_equals`]
 /// and [`fun_sort_equals`]).
 ///
-/// # Deviation from the Haskell original: the blocked case
+/// # The blocked case
 ///
-/// Upstream postpones on a blocking meta by adding a `HasPTSRule` constraint.
-/// This port has the constraint *kind* (`monad::state`'s `HasPTSRule`) but no
-/// solver arm for it, so postponing here would drop the obligation on the
-/// floor — which is the wrong-accept shape again, one step removed.
-/// [`pattern_violation`] is raised instead: a caller inside a constraint
-/// bracket postpones it exactly as upstream would, and a caller that is not
-/// propagates it, which rejects. Over-rejection is the safe side and it is
-/// confined to `--level-universe` runs whose Pi sort is blocked on a meta.
+/// `postpone b = addConstraint b $ HasPTSRule a s`.  This used to raise a
+/// [`pattern_violation`] instead, because the port had the constraint *kind*
+/// but no solver arm, and dropping the obligation on the floor would have been
+/// the wrong-accept shape one step removed.  That over-rejected: a Pi type
+/// whose sort is stuck only on an unsolved *level* meta is the ordinary case
+/// for `data D {a} (A : Set a) : Set a` with a named constructor argument —
+/// `Agda.Builtin.List`'s `_∷_` is exactly it — and the pattern violation, with
+/// no bracket to catch it, came out as a rejection.
+///
+/// [`crate::constraints::solve_constraint`] now has the arm, so this postpones
+/// the way upstream does and the obligation is re-checked when the blocking
+/// meta is solved.
 pub fn has_pts_rule(
     tc: &mut Tc<'_>,
     d: crate::syntax_internal::DomId,
@@ -1002,7 +1078,11 @@ pub fn has_pts_rule(
         if blocker.is_never() {
             return invalid_type_sort(tc, r);
         }
-        return pattern_violation(blocker);
+        // `postpone b = addConstraint b $ HasPTSRule a s`.  The constraint's
+        // payload is the *unreduced* Pi sort, matching upstream's `a`/`s`
+        // being `hasPTSRule`'s own arguments rather than `reduceB`'s output.
+        let pi = tc.st.terms.pi_sort(Tier::Scratch, d, s1, cod);
+        return crate::constraints::add_has_pts_rule(tc, blocker, pi);
     }
     use crate::syntax_internal::Sort::*;
     match tc.st.terms.sort(r) {

@@ -464,6 +464,7 @@ fn constraint_metas(
         C::IsEmpty(_)
         | C::CheckFunDef(_)
         | C::HasBiggerSort(_)
+        | C::HasPTSRule(_)
         | C::CheckMetaInst(_) => {}
     }
     Ok(())

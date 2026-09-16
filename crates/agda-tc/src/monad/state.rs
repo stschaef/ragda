@@ -670,8 +670,23 @@ pub enum Constraint {
     IsEmpty(Persistent<Type>),
     /// `CheckFunDef`.
     CheckFunDef(QNameId),
-    /// `HasBiggerSort` / `HasPTSRule`.
+    /// `HasBiggerSort`.
     HasBiggerSort(Persistent<TermId>),
+    /// `HasPTSRule (Dom Type) (Abs Sort)` (`Monad/Base.hs:1695`), filed by
+    /// `conversion::sorts::has_pts_rule`'s `postpone` and solved by re-running
+    /// it.
+    ///
+    /// # Deviation from the Haskell original: the payload is one `PiSort`
+    ///
+    /// Upstream's two fields are exactly the three components of a `PiSort`:
+    /// `PiSort (Dom Term) Sort (Abs Sort)` holds the domain term, the domain
+    /// *sort* — upstream's `getSort a`, the `El` annotation on `Dom Type` —
+    /// and the codomain abstraction.  So a single stuck `PiSort`, wrapped in a
+    /// `Term::Sort` node for the [`Persistent`] marker the way
+    /// [`Constraint::HasBiggerSort`] is, is a lossless encoding of the pair,
+    /// and it is the sort `has_pts_rule` built anyway.  `solve_constraint`
+    /// destructures it back into the three arguments.
+    HasPTSRule(Persistent<TermId>),
     /// `CheckMetaInst`.
     CheckMetaInst(MetaId),
     /// `UnquoteTactic`.

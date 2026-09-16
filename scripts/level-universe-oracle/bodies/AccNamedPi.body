@@ -1,0 +1,4 @@
+-- The minimal reproducer.  `c : A → D A` (an `A.Fun`, hence a `NoAbs`) was
+-- always fine; naming the binder is what broke.
+data D {a} (A : Set a) : Set a where
+  c : (x : A) → D A
