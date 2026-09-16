@@ -926,13 +926,19 @@ pub fn check_literal(tc: &mut Tc<'_>, l: &Literal, t: Type) -> TCM<TermId> {
 /// conversion failure, which is what `scripts/quote-oracle.sh`'s `Rej` rows
 /// pin.
 ///
-/// # What is refused rather than approximated
+/// # The over-applied case, measured rather than argued
 ///
 /// Upstream's arm is on `A.App i q (Arg ai e)` — a **one-argument**
-/// application.  `quote f x` is `A.App (A.App Quote f) x`, whose head is not
-/// `A.Quote`, so it falls through to `checkApplication`, where the head is not
-/// a term and the port refuses.  Upstream ends up in `inferHead` on `A.Quote`
-/// and hits `__IMPOSSIBLE__`; refusing is the right side of that.
+/// application — so `quote a b`, which is `A.App (A.App Quote a) b`, does not
+/// match it: the outer application's head is an `A.App`, not an `A.Quote`.
+/// Upstream then falls through to `checkApplication` with `A.Quote` as the
+/// head and reports `CannotQuote.Nothing`.
+///
+/// This port reaches the same tag by the same route: neither of the two
+/// guarded `A.App` arms matches, the `_` arm runs `app_view_m`, and the head
+/// `A.Quote` is checked by the bare-`Quote` arm above.  Measured on
+/// `t : Name; t = quote a b` — `agda` 2.9.0 and this build both exit 42 with
+/// `[CannotQuote.Nothing]`.  Nothing here special-cases it; it falls out.
 fn check_quote(
     tc: &mut Tc<'_>,
     cmp: Comparison,

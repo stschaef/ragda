@@ -54,3 +54,12 @@ isFst _             = false
 isMk : Name -> Bool
 isMk (quote mk) = true
 isMk _          = false
+
+-- Two datatypes with a constructor of the same name, both in scope
+-- unqualified, so that `quote amb` is `A.Con` with two alternatives and
+-- `quotedName`'s `unambiguous` has something to refuse.
+data E1 : Set where
+  amb : E1
+
+data E2 : Set where
+  amb : E2

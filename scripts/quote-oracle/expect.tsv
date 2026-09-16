@@ -10,6 +10,7 @@ RejConWrong             no     UnequalTypes
 RejProjWrong            no     UnequalTypes
 RejPatternSynWrong      no     blocked:pattern-synonym-in-lhs
 RejType                 no     UnequalTypes
+RejAmbiguous            no     CannotQuote.Ambiguous
 RejHidden               no     CannotQuote.Hidden
 RejNothing              no     CannotQuote.Nothing
 RejLiteral              no     CannotQuote.Expression
