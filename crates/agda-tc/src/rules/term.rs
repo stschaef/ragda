@@ -6,12 +6,13 @@
 //! constants, constructors, literals (when the `BUILTIN` name is findable —
 //! see [`lit_type`]), `Set`/`Prop`/`SSet` at every size and with a level
 //! argument, `_` and `?`, application, lambda (domain-free and domain-full,
-//! single- and multi-binder, with implicit insertion), `Pi`, `Fun`, `let`, and
-//! `.e` under an irrelevant context.
+//! single- and multi-binder, with implicit insertion), `Pi`, `Fun`, `let`,
+//! `.e` under an irrelevant context, and the **pattern-matching lambda**
+//! (`λ where`, [`check_extended_lambda`]).
 //!
 //! What it does **not** handle, each with an explicit
 //! [`TCErr::NotImplemented`]: `with`-applications, record expressions and
-//! updates, `record where`, absurd and extended lambdas, pattern synonyms,
+//! updates, `record where`, absurd lambdas, pattern synonyms,
 //! macros, quoting and unquoting, generalisation, projections (ambiguous or
 //! not), path lambdas, and `@tactic` attributes.  These are `Rules/Record.hs`,
 //! `Rules/LHS.hs`, `Rules/Builtin.hs` and the reflection machinery, i.e. later
@@ -1115,9 +1116,7 @@ fn check_expr_body(
             Err(TCErr::NotImplemented("record where expression"))
         }
         a::Expr::AbsurdLam(_) => Err(TCErr::NotImplemented("absurd lambda (needs Rules/LHS.hs)")),
-        a::Expr::ExtendedLam(_) => {
-            Err(TCErr::NotImplemented("extended lambda (needs Rules/Def.hs)"))
-        }
+        a::Expr::ExtendedLam(el) => check_extended_lambda(tc, el, t),
         a::Expr::Quote(_) | a::Expr::QuoteTerm(_) | a::Expr::Unquote(_) => {
             Err(TCErr::NotImplemented("reflection"))
         }
@@ -1132,6 +1131,163 @@ fn check_expr_body(
             crate::rules::application::check_application(tc, cmp, &hd, &args, t)
         }
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Extended lambdas                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `checkExtendedLambda cmp i di erased qname cs e t`.
+///
+/// ```haskell
+/// checkExtendedLambda cmp i di erased qname cs e t = do
+///   mod <- currentModality
+///   when (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased
+///   setModeUnlessInHardCompileTimeMode erased do
+///     solveSizeConstraints DontDefaultToInfty
+///     lamMod <- inFreshModuleIfFreeParams currentModule
+///     t <- instantiateFull t
+///     ifBlocked t (\ m t' -> postponeTypeCheckingProblem_ $ CheckExpr cmp e t') \ _ t -> do
+///       j   <- currentOrFreshMutualBlock
+///       mod <- currentModality
+///       let info = setModality mod defaultArgInfo
+///       args <- getContextArgs
+///       abstract (A.defAbstract di) do
+///         addConstant qname =<< ... emptyFunction ... { defMutual = j }
+///         checkFunDef' t info (Just $ ExtLamInfo lamMod False empty) di qname $
+///           List1.toList cs
+///         whenNothingM (viewTC eMutualBlock) $ checkIApplyConfluence_ qname
+///         return $! Def qname $! map' Apply args
+/// ```
+///
+/// # The pattern-matching lambda is a *definition*, and is checked as one
+///
+/// The scope checker has already turned `λ where { ps → e; … }` into a
+/// generated private name plus a clause list
+/// ([`agda_syntax::translation::concrete_to_abstract`]'s
+/// `scope_check_extended_lam`); this function is the half that was missing —
+/// it gives that name a type and runs the ordinary function-definition
+/// machinery over the clauses.  In particular it goes through
+/// [`super::def::check_fun_def_s`], which is what makes the generated
+/// definition **coverage-checked** like any other, and `add_definition` files
+/// it under the ambient mutual block, which is what makes it
+/// **termination-checked** by [`super::decl::check_termination`] when the
+/// block closes.  Both obligations are pinned by `scripts/do-let-oracle.sh`'s
+/// `RejExtLamPartial` and `RejExtLamNonTerminating`.
+///
+/// # What is refused rather than approximated
+///
+/// * **`ifBlocked t → postponeTypeCheckingProblem_`.**  There is no
+///   `CheckExpr` constraint in this port, so a target type still blocked on a
+///   meta cannot be parked.  It is not special-cased either: the clauses are
+///   checked against it and the left-hand-side checker reports what it finds,
+///   which rejects rather than guessing.  That is the over-rejecting
+///   direction (upstream would retry later and might succeed).
+///
+///   This is also why there is no `cmp` parameter.  Upstream's `cmp` reaches
+///   exactly one expression — the `CheckExpr cmp e t'` it parks — and
+///   `checkFunDef'` below never sees it.  With no postponement there is
+///   nothing left for it to do, so it is not threaded rather than being
+///   threaded and ignored.
+/// * **`inFreshModuleIfFreeParams`** (Agda issue #2883) and the whole
+///   `ExtLamInfo` record.  `FunctionData::ext_lam` has no reader anywhere in
+///   this port outside serialisation, so filling it in would be a producer
+///   with no consumer; the fresh module it would name is only needed to keep
+///   *instance* resolution and `--erasure` from confusing two lambdas in a
+///   refined section, neither of which reads the field here.  Left `None`,
+///   and said out loud rather than silently.
+/// * **An erased pattern-matching lambda** (`@0 λ where`), which needs
+///   `setModeUnlessInHardCompileTimeMode` — hard-compile-time mode is not
+///   ported, so checking the clauses in the ambient (run-time) mode would
+///   accept uses of erased variables that upstream rejects.  Refused.
+/// * **A non-`Relevant` ambient modality**, for the same reason
+///   [`super::def::check_fun_def`] refuses one: `applyModalityToContextFunBody`
+///   is not ported, so the clauses would be checked in a context that was
+///   never divided.
+///
+/// # Deviation: the type is the *local* one, and the context is the whole one
+///
+/// `checkFunDefS` abstracts the definition's stored type over
+/// `getContextTelescope`, which for a lambda sitting inside a clause body is
+/// the module parameters **plus that clause's pattern variables** — not just
+/// the module parameters, which is what [`super::def::check_fun_def`] insists
+/// on for a user-written definition.  That is upstream's shape too, and it is
+/// consistent because the one and only use site is the `Def qname args` built
+/// here, which supplies all of them.  Nothing else can name the definition:
+/// the scope checker gave it a name no source file can spell.
+///
+/// One thing *does* read the difference, and upstream fixed it only in 2.9.0:
+/// the coverage checker's checkpoint weakening.  `test/Succeed/Issue8687`
+/// says it in its own words — "the auxiliary function of a copattern
+/// pattern-lambda is created over the whole context at the lambda, so its
+/// checkpoints were shifted too far to the left" — and it is the one corpus
+/// case this change moves from `unimplemented` to `[CoverageIssue]` rather
+/// than to a pass.  Agda's fix is in `Coverage.hs`, not here; the over-
+/// rejection is the safe direction and is named rather than papered over.
+///
+/// # Not filled in, deliberately: `FunctionData::ext_lam`
+///
+/// Nothing in this port reads that field outside `serialise`, so setting it
+/// would be a producer with no consumer.  Upstream's readers of `ExtLamInfo`
+/// — instance search's "is this an extended lambda?" test, and
+/// `inFreshModuleIfFreeParams`' refined-section bookkeeping — are not ported.
+/// When one of them lands, this is the line that has to change with it.
+fn check_extended_lambda(
+    tc: &mut Tc<'_>,
+    el: &a::expr::ExtendedLam,
+    t: Type,
+) -> TCM<TermId> {
+    // `mod <- currentModality`.
+    let modality = tc.env.cold.modality.clone();
+
+    // `when (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased`,
+    // and then the part that would need hard compile-time mode.
+    if common::is_erased(&el.erased) {
+        return Err(TCErr::NotImplemented(
+            "erased pattern-matching lambda \
+             (Rules/Term.hs setModeUnlessInHardCompileTimeMode)",
+        ));
+    }
+    if !matches!(modality.relevance, common::Relevance::Relevant(_)) {
+        return Err(TCErr::NotImplemented(
+            "pattern-matching lambda in an irrelevant or shape-irrelevant position \
+             (Rules/Def.hs applyModalityToContextFunBody)",
+        ));
+    }
+    crate::rules::def::refuse_unsupported_def_info(&el.def_info)?;
+
+    // `t <- instantiateFull t`.
+    let t = crate::generalize::instantiate_full_ty(tc, t)?;
+
+    // `args <- getContextArgs`, and `cxt` is the telescope those args range
+    // over.  Both are read *before* `check_fun_def_s`, which does not change
+    // the ambient context but does allocate in the scratch tier.
+    let cxt = tc.context_telescope();
+    let args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &cxt);
+
+    // `checkFunDef' t info (Just $ ExtLamInfo lamMod False empty) di qname $
+    //  List1.toList cs`.
+    //
+    // Borrowed, not cloned: upstream's `List1.toList` is free and this port's
+    // `List1` derefs to a slice, so the clause list — a user-sized tree whose
+    // derived `Clone` and `Drop` are both structural recursion — never gets a
+    // second copy.  `check_fun_def_s` makes the one flat `Vec` it needs, of
+    // spine clauses, and says why there.
+    let qid = tc.st.terms.intern_qname(el.name.clone());
+    crate::rules::def::check_fun_def_s(
+        tc,
+        &el.def_info,
+        &el.name,
+        qid,
+        &cxt,
+        t,
+        &modality,
+        None,
+        el.clauses.as_slice(),
+    )?;
+
+    // `return $! Def qname $! map' Apply args`.
+    Ok(tc.st.terms.def(Tier::Scratch, qid, &args))
 }
 
 /* -------------------------------------------------------------------------- */

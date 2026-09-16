@@ -59,6 +59,34 @@
 #     left-hand sides were parenthesised: without that, `just y` inside the
 #     pattern lambda reads as two arguments rather than one applied
 #     constructor.
+#   * `RejDoRefutableNoWhere` -- the same bind with the `where` block REMOVED.
+#     Agda has no `MonadFail` path and `DoNotation.hs` has nothing resembling
+#     one: `matchingBind` builds a pattern lambda out of the bind's pattern
+#     plus the `where` clauses, and with none supplied the lambda does not
+#     cover `nothing`.  `agda` 2.9.0 answers `[CoverageIssue]` naming
+#     `.extendedlambda0` (measured), so the obligation is discharged by the
+#     ordinary coverage check on the generated definition and by nothing else.
+#     A port that desugared this to anything total -- a default, a catch-all
+#     clause, a `MonadFail` -- accepts it.
+#   * `RejDoShadowWrongType` -- the shadow with the WRONG TYPE.  A usable
+#     `_>>=_` at the top level, and a `let` that shadows it with a plain `Tag`
+#     -- not a function at all.  `RejDoWhichBind` catches a port that picks
+#     the wrong one of two *usable* binds; this row catches one that ignores
+#     an *unusable* shadow, which is what falling back on a builtin table
+#     looks like from the outside.
+#   * `AccDoQualified` / `RejDoQualified` -- the pair for a QUALIFIED block,
+#     `M.do`.  `desugarDoNotation` scopes both operators to `M`, and
+#     `qualifiedExpression` then wraps the result in `A.Qualified`.  A
+#     `let`-bound unqualified `_>>=_` shadows at the use site and yields the
+#     other value, so a port that drops the qualifier accepts the `Rej` half.
+#     (Measured: this port refused the qualified case outright, on a comment
+#     saying it had no `A.Qualified` constructor.  It has had one all along --
+#     `rules::term::scoped_expr` already strips it -- so the refusal was a
+#     built-and-not-wired, not a gap.)
+#   * `RejDoQualifiedNoBind` -- `M.do` with no `M._>>=_`, but a perfectly good
+#     unqualified `_>>=_` in scope.  `ensureInScope` must look up the
+#     *qualified* name; a port that checked or fell back to the unqualified
+#     one accepts this and then desugars with the wrong operator.
 #   * `AccDoLet`, `AccDoBasic` -- the baselines.  Read every `Rej*` row above
 #     with `AccDoBasic` or not at all: a port that refuses every `do` block
 #     passes all of them.
@@ -94,29 +122,60 @@
 #     second one's value (9, not 0) says the generated definition's telescope
 #     holds the enclosing clause's variable at the right index; both readings
 #     are `Nat`, so only the value tells them apart.
+#   * `AccExtLamUnderParams` / `RejExtLamUnderParams` -- the pair for the
+#     deviation `checkExtendedLambda` rests on.  Inside a section, the
+#     generated definition's type is abstracted over the section's parameters
+#     PLUS the enclosing clause's pattern variables -- more than a
+#     user-written definition is allowed (`Rules/Def.hs`'s `checkFunDef`
+#     refuses that outright) -- and the one use site supplies all of them as
+#     `getContextArgs`.  An off-by-|section| error there reads the WRONG
+#     VARIABLE rather than failing, so only the value tells the two apart.
+#
+#     The lambda goes through a helper `ap : (Tag → Tag) → Tag → Tag` rather
+#     than being applied directly.  Applied directly its type is a
+#     metavariable and `agda` 2.9.0 itself gives up with
+#     `[UnsolvedConstraints]` (measured) -- that is upstream's `ifBlocked t`
+#     postponement case, which this port refuses outright, and it is not the
+#     question these rows ask.
+#   * `AccExtLamNested` / `RejExtLamNested` -- the same question at TWO levels
+#     of nesting, which is where an off-by-one in the telescope shows up that
+#     one level cannot: the inner lambda's definition is created in a context
+#     that already holds the outer lambda's pattern variable, and it must land
+#     in the same mutual block.
 #
 # # The rows that are expected NOT to say PASS today
 #
-# Every extended-lambda row and most pattern-`let` rows are `OVER-REJECT` in
-# this build, and the suite does not fail on an over-rejection -- it is the
-# sound direction.  They are here so that the day the refusal lifts, the
-# must-fails are already in place to catch a wrong accept rather than being
-# written afterwards by whoever lifted it.  Concretely:
+# The remaining pattern-`let` rows are `OVER-REJECT` in this build, and the
+# suite does not fail on an over-rejection -- it is the sound direction.  They
+# are here so that the day the refusal lifts, the must-fails are already in
+# place to catch a wrong accept rather than being written afterwards by
+# whoever lifted it.  Concretely:
 #
-#   * `Acc*ExtLam*` -- `rules/term.rs`'s `A.Expr::ExtendedLam` arm is
-#     `NotImplemented`.  The SCOPE CHECKER already desugars an extended lambda
-#     into a generated private definition with the lambda's clauses (see
-#     `concrete_to_abstract::scope_check_extended_lam`); what is missing is
-#     the type checker checking that definition.  When it lands, it must route
-#     through `rules/decl.rs`'s `check_decls`, which raises rather than
-#     skipping -- `RejExtLamPartial` and `RejExtLamNonTerminating` are what
-#     say whether it did.
-#   * `AccLetPatRecord` and friends -- `rules/term.rs`'s
-#     `a::LetBinding::LetPatBind` arm is `NotImplemented`.  The scope checker
-#     produces the binding; the type checker refuses it.
+#   * `AccLetPatRecord` -- `rules/term.rs`'s `a::LetBinding::LetPatBind` arm
+#     is `NotImplemented`; it needs `checkLeftHandSide` with `LetLHS` (this
+#     port's `rules::lhs::check_left_hand_side` requires a `QNameId`, which a
+#     `let` pattern has not got) plus `recordPatternToProjections`, which is
+#     unported.  `RejLetPatRefutable` is therefore still a rejection for the
+#     wrong reason (86, not 42) and stays a must-fail for whoever lands it.
+#   * `AccLetFunArgs` -- `let f x = swap x` with no signature.  Not a refusal
+#     at all: the binding's type meta is left unsolved and the post-pass audit
+#     reports `checkSolvedMetas`.  A `let`-bound function whose type must be
+#     inferred from its use is an inference gap, not a missing feature.
 #
-# Neither file is owned by the agent that wrote this suite, which is why the
-# gap is pinned here rather than closed.
+# The `Acc*ExtLam*` rows used to be in this list.  They are not any more:
+# `rules/term.rs`'s `A.Expr::ExtendedLam` arm now runs
+# `check_extended_lambda`, which routes the generated definition through
+# `rules/def.rs`'s `check_fun_def_s` (coverage) and files it under the ambient
+# mutual block (termination).  `RejExtLamPartial` and
+# `RejExtLamNonTerminating` went from 86 to 42 -- `[CoverageIssue]` and
+# `[TerminationIssue]`, `agda`'s own error names -- which is what says the
+# obligations are discharged rather than merely dodged.  Both were verified as
+# must-fails by stubbing: skip the coverage check and `RejExtLamPartial`
+# becomes `WRONG-ACCEPT`.
+#
+# The `Acc*DoQualified*` rows were verified the same way: hand
+# `desugar_do_notation` a `None` qualifier and `RejDoQualified` and
+# `RejDoQualifiedNoBind` both become `WRONG-ACCEPT`.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/do-let-oracle/cases"

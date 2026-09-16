@@ -328,7 +328,7 @@ fn is_alias(
 /// (see `Rules/Decl.hs`'s note on `checkMaybeAbstractly`), so recording
 /// `IsAbstract` on the `FunctionData` and otherwise ignoring it is the same
 /// omission already made for `data` and `record`.
-fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
+pub(crate) fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
     if i.is_macro == IsMacro::MacroDef {
         // `when ismacro $ checkMacroType t`, which needs `primAgdaTerm` and
         // `primAgdaTCM`.
@@ -373,7 +373,7 @@ fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
 /// [`crate::rules::lhs`] cannot produce (`_lhsPartialSplit` is not ported), so
 /// `isSystem` is constantly false here rather than being computed and ignored.
 #[allow(clippy::too_many_arguments)]
-fn check_fun_def_s(
+pub(crate) fn check_fun_def_s(
     tc: &mut Tc<'_>,
     i: &a::DefInfo,
     name: &a::name::QName,
