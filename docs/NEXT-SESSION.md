@@ -22,7 +22,7 @@ scripts/score.sh                               # THE metric — see below
   interaction    14 /  523   <-- 89% never gets past Cmd_load; see
                              scripts/interaction-protocol-census.sh
   workspace tests            2755 passing, 0 failing
-  oracle suites              25 in scripts/*-oracle.sh
+  oracle suites              28 in scripts/*-oracle.sh
 ```
 
 ### The `Fail` exit-0 invariant is a SUBSET, not a count

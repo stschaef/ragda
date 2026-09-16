@@ -68,13 +68,19 @@
 //! Haskell's `Pretty Literal` instance *is* ported (see below); it is what
 //! the concrete-syntax pretty-printer uses, so it is the one whose output is
 //! compared against golden files. [`std::fmt::Display`] is kept alongside it
-//! for diagnostics that have no `Doc` to hand. Both reproduce the same
-//! escaping rules (`showText`/`showChar'`/`showLitChar`) for `LitString` and
-//! `LitChar`, with one acknowledged simplification: upstream inserts an extra
-//! `\&` escape between two adjacent renderings that would otherwise be
-//! mis-parsed when read back (e.g. `\SO` immediately followed by a literal
-//! `H`, which would read back as `\SOH`). These renderings are never
-//! re-parsed, so that disambiguation is omitted.
+//! for diagnostics that have no `Doc` to hand. Both reproduce the escaping
+//! rules (`showText`/`showChar'`/`showLitChar`) for `LitString` and
+//! `LitChar`.
+//!
+//! This paragraph used to end "upstream inserts an extra `\&` escape between
+//! two adjacent renderings that would otherwise be mis-parsed when read back
+//! … These renderings are never re-parsed, so that disambiguation is
+//! omitted." **Both halves of that were false.** `protectEsc` *is* ported —
+//! [`protect_esc`], called from [`render_lit_char`] — and these renderings are
+//! not only diagnostics: [`show_text`] and [`show_lit_char_quoted`] are
+//! `primShowString` and `primShowChar`, whose results are `String` values a
+//! program computes with and the conversion checker believes. The sentence was
+//! describing a simplification that had already been undone.
 //!
 //! Haskell's `NFData Literal` instance (`rnf`) has no counterpart: Rust has
 //! no lazy evaluation to force, so every field here is already in normal
@@ -420,13 +426,14 @@ fn render_string_body(s: &str) -> String {
     let mut pieces: Vec<String> = Vec::new();
     let mut next_first: Option<char> = None;
     for c in s.chars().rev() {
-        let piece = if c == '"' {
-            "\\\"".to_string()
-        } else {
-            // A `&str` cannot contain a surrogate, so `c as u32` is always a
-            // scalar value `render_lit_char` can turn back into a `char`.
-            render_lit_char(c as u32, next_first)
-        };
+        // A `&str` cannot contain a surrogate, so `c as u32` is always a
+        // scalar value `render_lit_char` can turn back into a `char`.
+        //
+        // The `"` case used to be spelled out here rather than called: it is
+        // `show_char_prime`'s first clause, and having that clause in one
+        // place and not the other is exactly how `pretty (LitChar '"')` came
+        // to disagree with this function.
+        let piece = show_char_prime(c as u32, next_first);
         next_first = piece.chars().next();
         pieces.push(piece);
     }
