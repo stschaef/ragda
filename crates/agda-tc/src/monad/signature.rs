@@ -76,8 +76,8 @@ use crate::monad::state::{
     Defn, Definition, FunctionData, FunctionFlags, IsAbstract, IsOpaque, Language,
 };
 use crate::syntax_internal::{
-    Clause, ClauseRecursive, DBPatVar, Elim, Pattern, PatternInfoId, QNameId, Tele, Telescope,
-    TermId, Tier, Type,
+    Abs, Clause, ClauseRecursive, DBPatVar, Elim, Pattern, PatternInfoId, QNameId, Tele, Telescope,
+    Term, TermId, Tier, Type,
 };
 
 /// An argument vector: upstream's `Args = [Arg Term]`.
@@ -436,10 +436,226 @@ fn copy_def_(
                 ts.len(),
             )?
         }
+        // `ts'` reaches or passes `projIndex`: the module parameters have
+        // swallowed the record value itself, so the copy is not a projection
+        // any more (`new_proj` is `None`) — but *upstream's body still is*.
+        //
+        // The dispatch above used to be on `(old_proj, new_proj)` both being
+        // `Some`, where upstream (`Monad/Signature.hs:783`) dispatches on the
+        // **original**:
+        //
+        // ```haskell
+        // clauseBody = Just $ dropArgs pars $ case oldDef of
+        //     Function{funProjection = Right p} -> projDropParsApply p ProjSystem rel ts'
+        //     _ -> Def x $ map Apply ts'
+        //   where pars = max 0 $ either (const 0) (pred . projIndex) proj
+        // ```
+        //
+        // So with the record value among `ts'` upstream emits the projection
+        // and this port emitted `Def x ts'` — which is *stuck*, because this
+        // port's field projections have no clauses (they are consumed by the
+        // `Proj` elimination path, exactly as the deviation note above says).
+        // Measured against `agda` 2.9.0:
+        //
+        // ```agda
+        // record R (A : Set) : Set where
+        //   constructor mkR
+        //   field p : A
+        // module M = R {Bool} (mkR true)
+        // w : T M.p        -- T true = Unit, T false = Empty
+        // w = unit
+        // ```
+        //
+        // `agda` exits 0; this port exited 42 with `[UnequalTypes]`, and the
+        // swapped sibling (`mkR false`) is rejected by both.  That pair is
+        // `scripts/cert-oracle.sh`'s `AccCopyProjApplied` / `RejCopyProjApplied`.
+        //
+        // # `dropCommon`, which is the whole of the transcription
+        //
+        // ```haskell
+        // projDropParsApply (Projection prop d r _ lams) o rel args =
+        //   case initLast $ getProjLams lams of
+        //     Nothing -> if proper then Def d $ map' Apply args else __IMPOSSIBLE__
+        //     Just (pars, Arg i y) ->
+        //       let core | proper && not irr = Lam i $ Abs y $ Var 0 [Proj o d]
+        //                | otherwise         = Lam i $ Abs y $ Def d [Apply $ Var 0 [] <$ r]
+        //           (pars', args') = dropCommon pars args
+        //       in List.foldr (\ (Arg ai x) -> Lam ai . NoAbs x) (core `apply` args') pars'
+        // ```
+        //
+        // `dropCommon xs ys` drops elements pairwise and returns *both*
+        // leftovers.  `pars` is `init lams`, i.e. `projIndex - 1` entries;
+        // `args` is `ts'`, and this arm is reached exactly when
+        // `|ts'| >= projIndex`.  So `pars'` is **empty** — there is nothing
+        // left to abstract, and the `foldr` is the identity — and `args'` is
+        // `drop (projIndex - 1) ts'`, which has at least one element: the
+        // record value, followed by whatever came after it.
+        //
+        // `pars` is `max 0 (either (const 0) (pred . projIndex) proj)` over the
+        // *new* projection, which is `Left` here, so the enclosing `dropArgs
+        // pars` is `dropArgs 0` and does nothing.  There is no third leftover
+        // to account for.
+        //
+        // The result is therefore `core` applied to `args'`, and
+        // [`crate::substitute::apply_elims`] is upstream's `apply`: it beta-
+        // reduces the one `Lam` against the record value and contracts the
+        // projection redex if that value is a constructor.  `Con`/`Var`/`Def`/
+        // `MetaV` are the only heads a record value can have, and the guard
+        // below refuses the rest rather than letting `apply_elims` panic on
+        // upstream's `__IMPOSSIBLE__`.
+        (Some(p), None) => {
+            let Some(orig) = p.orig else {
+                // `projProper = Nothing`: a projection-*like* function.
+                // `ProjectionLike.hs` is not ported, so nothing creates one;
+                // refuse rather than guess which arguments to drop.
+                return Err(TCErr::NotImplemented(
+                    "a copied projection-like function (TypeChecking/ProjectionLike.hs)",
+                ));
+            };
+            let n = p.index as usize;
+            // `initLast … -> Nothing`: no lambdas at all.  `proper` holds, so
+            // upstream is `Def d (map Apply args)` — with `projOrig`, not with
+            // the name being copied.
+            if n == 0 {
+                let spine: Vec<Elim> = ts.iter().map(|(i, v)| Elim::Apply(*i, *v)).collect();
+                tc.st.terms.def(Tier::Scratch, orig, &spine)
+            } else {
+                // `new_proj` is `None` exactly when `!(k < p.index)`, so
+                // `n <= ts.len()` here and `args'` is non-empty.
+                debug_assert!(n <= ts.len());
+                let Some((self_info, self_val)) = ts.get(n - 1).copied() else {
+                    return impossible();
+                };
+                // `applyE` panics on a head that can neither carry a spine nor
+                // be a redex; upstream reaches `__IMPOSSIBLE__` on the same
+                // ones.  A record value is a `Con`, a neutral, or a meta, so
+                // this is a refusal that should never fire — but it is a
+                // refusal, not a panic, because the term comes from source.
+                match tc.st.terms.term(self_val) {
+                    Term::Con(..) | Term::Var(..) | Term::Def(..) | Term::MetaV(..) => {}
+                    // Upstream would reach `__IMPOSSIBLE__` inside `applyE`.
+                    _ => {
+                        return Err(TCErr::NotImplemented(
+                            "a module application that supplies a non-neutral, \
+                             non-constructor record value to a record module \
+                             (Monad/Signature.hs copyDef', projDropParsApply)",
+                        ))
+                    }
+                }
+                // `core`.  `irr` is `isIrrelevant rel` with
+                // `rel = getRelevance (defArgInfo d)`, as in the `Some`/`Some`
+                // arm above; the `Var 0 []`'s `ArgInfo` comes from
+                // `projFromType`, which this port does not store and which
+                // `Rules/Record.hs` builds as `defaultArg`.
+                let irr = common::is_irrelevant(&d.modality);
+                let inner = if !irr {
+                    tc.st.terms.var(
+                        Tier::Scratch,
+                        0,
+                        &[Elim::Proj(common::ProjOrigin::ProjSystem, orig)],
+                    )
+                } else {
+                    let x = tc.st.terms.var(Tier::Scratch, 0, &[]);
+                    let i = tc.st.terms.intern_arg_info(common::default_arg_info());
+                    tc.st.terms.def(Tier::Scratch, orig, &[Elim::Apply(i, x)])
+                };
+                // Upstream's binder is `Arg i y` from `projLams`, whose name
+                // and `ArgInfo` this port does not store.  Both are consumed
+                // on the next line — `apply_elims` beta-reduces this lambda
+                // against `args'[0]` immediately — so neither can be observed;
+                // the record argument's own info is the closest thing to hand.
+                let core = tc.st.terms.lam(
+                    Tier::Scratch,
+                    self_info,
+                    Abs::abs(agda_utils::Symbol::from("r"), inner),
+                );
+                // `core `apply` args'`, with `args' = drop (n - 1) ts'`.
+                let args: Vec<Elim> = ts[n - 1..]
+                    .iter()
+                    .map(|(i, v)| Elim::Apply(*i, *v))
+                    .collect();
+                crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, core, &args)
+            }
+        }
         _ => {
             let spine: Vec<Elim> = ts.iter().map(|(i, v)| Elim::Apply(*i, *v)).collect();
             tc.st.terms.def(Tier::Scratch, x_id, &spine)
         }
+    };
+
+    // `clauseRecursive = NotRecursive -- definitely not recursive`
+    // (`Monad/Signature.hs:787`), and why this port does not write that as a
+    // literal.
+    //
+    // # What upstream is asserting, and what licenses it
+    //
+    // Upstream really does stamp both `clauseRecursive = NotRecursive` and
+    // `_funTerminates = Just True` (`Signature.hs:771`) on a copy without any
+    // analysis having looked at it, and `Termination/TermCheck.hs:110` really
+    // does say `A.Apply {} -> return mempty` — the termination checker never
+    // visits a module application as a declaration.  So upstream *inherits*
+    // here; it does not re-check.
+    //
+    // What licenses that is not the clause on its own.  The copy is added
+    // with the ambient `envMutualBlock` ([`add_constant`] does the same), so
+    // when the module application sits inside an open mutual block the copy
+    // becomes a member of it, and the block's own termination check is what
+    // discharges the obligation: `TermCheck.hs`'s `tryReduceNonRecursiveClause`
+    // *reduces through* the copy's clause, so the calls hiding in `ts'` land
+    // in the block's call graph.  `~/agda/test/Fail/Issue7751` is that case —
+    //
+    // ```agda
+    // module M (X : Set) where
+    //   data X' : Set where
+    // Bad : Set
+    // open M Bad
+    // Bad = X'
+    // ```
+    //
+    // — and `agda` 2.9.0 reports `[TerminationIssue]` with the problematic
+    // call at `Bad` *inside the module application*, i.e. at a call it could
+    // only have found by unfolding the copy's clause.
+    //
+    // # Why the literal is not safe in this port
+    //
+    // `tryReduceNonRecursiveClause` is not ported (see the comment at
+    // `crate::termination::term_check`'s `ExtractCalls Term`), and
+    // `rec_check::mark_recursive` re-stamps only a [`Defn::Function`].  So a
+    // copied `Datatype` or `Record` keeps whatever the copier wrote, for ever,
+    // and `agda-cli`'s `audit::termination_ran` reads exactly that field.  A
+    // literal `NotRecursive` there is an obligation recorded without being
+    // discharged — the `terminates: Some(true)` bug this project has already
+    // had once.
+    //
+    // # The ledger
+    //
+    // `NotRecursive` is written only where it is a *theorem* rather than an
+    // assertion: when the copy is **alone in its mutual block**, which is
+    // exactly `tc.env.cold.mutual_block.is_none()` — the branch on which
+    // [`add_constant`] calls `new_mutual_block()` and the copy is the sole
+    // member.  Then `y`'s body is `x ts'` with `y` freshly created by
+    // `copy_name`, so nothing in it can mention `y`; and no *later* definition
+    // can close a loop through it either, because to get back into `y`'s body
+    // a name must occur in `ts'`, and `ts'` was fixed before that definition
+    // existed.  A name that *was* forward-declared when the copy was made
+    // (`Bad` above) puts the copy in that name's block instead, which is the
+    // other branch.
+    //
+    // Otherwise the copy joins an open mutual block, its clause is a fresh
+    // obligation against names that block has not finished checking, and
+    // `MaybeRecursive` — upstream's own "the analysis has not run yet" — is
+    // what is true.  `rec_check` overwrites it with the real verdict for a
+    // `Function`; for a `Datatype`/`Record` it stands, and the audit reads it
+    // and defers to `acyclic`.
+    //
+    // `funTerminates` is deliberately left at upstream's `Just True`: it is
+    // read by [`crate::reduce`] as *permission to unfold* (`None` means
+    // `UnconfirmedReductions`), so writing `None` here would stop copies
+    // computing.  It is not the evidence the audit reads; the clause stamp is.
+    let recursive = if tc.env.cold.mutual_block.is_none() {
+        ClauseRecursive::NotRecursive
+    } else {
+        ClauseRecursive::MaybeRecursive
     };
 
     let cl = Clause {
@@ -450,7 +666,7 @@ fn copy_def_(
         body: Some(body),
         ty: Some(Arg::new(common::default_arg_info(), t)),
         catchall: Catchall::NoCatchall,
-        recursive: ClauseRecursive::NotRecursive,
+        recursive,
         unreachable: Some(false),
         ellipsis: ExpandedEllipsis::NoEllipsis,
         where_module: None,
