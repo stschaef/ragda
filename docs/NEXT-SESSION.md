@@ -60,13 +60,25 @@ name**:
 `Agda.Builtin` now loads: `Bool`, `List`, `Unit`, `Maybe`, `Equality`.
 Still blocked, each with its single reason:
 
+**This table said "all five blocked on `primitiveFunctions`" and that was
+wrong.** `primitiveFunctions` was the *first* blocker on each, not the only
+one. The 21 `mkPrimFunN` rows are now ported (`primitive/scalar.rs`), and
+measured one file at a time this is what is left:
+
 | module | blocker |
 |---|---|
-| `Char` `String` `Float` `Word` `Reflection` | **all five**: `TypeChecking/Primitive.hs`'s `primitiveFunctions` — *not* the builtin table |
+| `Char`, `Word` | `Agda.Builtin.Nat`'s `_+_` termination — the *same* blocker as `Nat`, reached by importing it. Nothing primitive-shaped is left in either. |
+| `String` | `{-# BUILTIN SIGMA #-}` (unported), twice over: `Agda.Builtin.Sigma` is skipped, and `primStringUncons`' own type needs `getSigmaKit`. Every other row of `String` is ported. |
+| `Float` | `BUILTIN SIGMA` **and** `BUILTIN INTEGER` (via `Agda.Builtin.Int`), **and** the `primFloat*` family, which is deliberately withheld — IEEE-754 NaN / `-0.0` / canonicalisation is `Agda.Utils.Float`'s hand-written logic and a plausible-looking float row is worse than a refused one. |
+| `Reflection` | `BUILTIN SIGMA`, `BUILTIN INTEGER`, the explicit `import Agda.Primitive` refusal, **and** `quote`: its `primQName*`/`primMeta*` rows were left at outcome 2 on purpose, because with reflection unported there is no way to write a `Name` literal and so no way to *evaluate* those primitives in an oracle. A primitive body that no test can exercise is the thing this file must not grow. |
 | `Nat` | termination + coverage on `_+_` |
 | `IO` | `{-# POLARITY #-}` |
 | `Sigma`, `Int` | unported builtin rows (deliberately refused; a test names the list) |
-| `From{Nat,Neg,String}` | module application at a record's instance module |
+| `From{Nat,Neg,String}` | also `_+_`'s termination now, not "module application at a record's instance module" — measured 2026-09-16 |
+
+So the single highest-leverage builtin-module blocker left is **`BUILTIN
+SIGMA`**: it alone gates `Sigma`, `String`, `Float`, `Int`, `FromString` and
+`Reflection`.
 
 `~/cubical` is **not** blocked on `rewrite`, on `COMPILE` pragmas, or on
 `--lossy-unification` — all three measured and refuted today. Seven sampled files
