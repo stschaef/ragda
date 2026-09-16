@@ -33,6 +33,7 @@ for f in "$dir"/*.agda "$dir"/*.lagda "$dir"/*.lagda.*; do
   [[ "$stem" =~ $skip ]] && continue
   base=$(printf '%s' "$f" | sed -E 's/\.l?agda(\.(md|rst|tex|org|tree|typ))?$//')
   ( cd "$agda" && timeout "$timeout_s" "$ragda" \
+      --ignore-interfaces --no-write-interfaces \
       -i "$agda/test" -i "$dir" "$f" $(case_flags "$base") ) >/dev/null 2>&1
   printf '%s\t%s\n' "$?" "$b" >> "$tsv"
 done

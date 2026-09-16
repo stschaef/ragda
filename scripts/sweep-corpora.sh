@@ -77,6 +77,7 @@ sweep() { # $1 = suite dir name, $2 = output tsv
     # helper files `X.flags`, not `X.lagda.flags`.
     base=$(printf '%s' "$f" | sed -E 's/\.l?agda(\.(md|rst|tex|org|tree|typ))?$//')
     ( cd "$agda" && timeout "$timeout_s" "$ragda" \
+        --ignore-interfaces --no-write-interfaces \
         -i "$agda/src/data/lib/prim" -i "$agda/test" -i "$dir" "$f" \
         $(case_flags "$base") ) >/dev/null 2>&1
     printf '%s\t%s\n' "$?" "$b" >> "$tsv"
