@@ -1504,9 +1504,35 @@ pub fn check_axiom(
     // `readdTypedInstance` (`:219`) only *refines* the entry for an alias
     // definition with no type signature, and `Rules/Record.hs`'s two sites
     // (instance fields and an `instance` record constructor) are not reached by
-    // this port's `record.rs`.  Both omissions lose candidates, which turns a
-    // success into `InstanceNoCandidate` rather than into a wrong choice — see
-    // the fail-closed note on `crate::instance_arguments`.
+    // this port's `record.rs`.
+    //
+    // # ~~Both omissions lose candidates, which turns a success into
+    // `InstanceNoCandidate` rather than into a wrong choice.~~  **False.**
+    //
+    // That sentence stood here and it is wrong, and `test/Fail/Issue8215` is
+    // the counterexample.  It has `record B` with `instance a : A X`,
+    // `open B {{…}}`, one unrelated `instance AT : A T`, and asks for an
+    // `A T`.  Upstream has *two* candidates — the field projection
+    // `a : {X} {{r : B X}} → A X` and `AT` — and the first one **stalls**,
+    // because solving it needs a `B T` and there is none.  A stalled candidate
+    // makes `checkCandidates` refuse to commit: the golden is
+    // `[UnsolvedConstraints]`, printing both candidates and "(stuck)".  With
+    // `a` never registered, `AT` is the *unique* candidate, the search
+    // succeeds, and the file is **accepted** — measured at exit 0 on this
+    // build the moment `open R {{…}}` became checkable.
+    //
+    // The general shape, because it is not about instances: **a lost
+    // alternative is not automatically a stricter checker.**  It is stricter
+    // only when the alternative would have been *chosen*; when it would have
+    // *blocked the choice*, losing it converts a refusal into a decision.
+    // "Dropping something can only make us stricter" is the assumption this
+    // file has now been wrong about twice, and this is the case that breaks
+    // it.
+    //
+    // `rules::record::check_record_projections` therefore **refuses** an
+    // `instance` field rather than skipping it, which is what the fail-closed
+    // note on `crate::instance_arguments` (the `private instance` hole) argues
+    // for and what this comment used to claim was unnecessary.
     if *is_instance != common::IsInstance::NotInstanceDef {
         let qid = tc.st.terms.intern_qname(x.clone());
         let Some(d) = tc.st.def_id(qid) else {
