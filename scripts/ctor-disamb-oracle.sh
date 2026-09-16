@@ -120,6 +120,35 @@
 #     reused the `data` arm's `take n_pars` split hands
 #     `disambiguateConstructor` a short parameter list and `piApply` then fails
 #     to strip the constructor's binders.
+# # What the `Acc*` record rows cannot yet show, and how it was shown instead
+#
+# The four record `Acc` rows read OVER-REJECT because
+# `crates/agda-tc/src/coverage/split.rs` still answers
+# `Defn::Record(_) => "splitting a record type"`, so the coverage verdict is
+# `CannotDecide` and nothing reaches exit 0 through a record split.  That means
+# `AccRecordSplitWhich` cannot yet *witness* that the split bound the fields in
+# the right order — it is refused either way.  Measured instead, by hand, with a
+# record whose two fields have **different types**, so the binding is visible in
+# the right-hand side's type and the right-hand side is checked *before*
+# coverage runs:
+#
+#   record P where constructor mk; field one : Bool; two : Nat
+#   f : P -> Bool
+#   f (mk a b) = a   -- agda 0 ; ragda 86, and the 86 is the *coverage* refusal
+#   f (mk a b) = b   -- agda 42; ragda 42 [UnequalTypes]
+#
+# The first line is the load-bearing one: had the split bound the fields the
+# other way round, `a` would be a `Nat` and the answer would be 42
+# `[UnequalTypes]` instead of the coverage 86.  The second says the right-hand
+# side really was checked against the field's type rather than skipped.
+#
+# `checkMatchingAllowed` was likewise checked by reading the message and not
+# only the exit code, since every row here refuses with 86 either way:
+# `RejCoinductiveSplit` refuses with the coinductive guard's own text,
+# `RejNoEtaSplit` with the no-eta guard's, and `AccNoEtaPatternSplit` gets past
+# both and reaches the coverage refusal.  That is what makes the `pattern`-
+# keyword twin discriminate rather than merely agree.
+#
 # # The five `Succeed` cases that moved 86 -> 42 when this landed
 #
 # Porting stage 2 let 22 `Succeed` cases reach exit 0 and moved five others from
@@ -137,6 +166,21 @@
 #   Issue408      [UnequalTerms]         twin: Fin's and Vec's constructors renamed
 #   Issue4704     [UnequalTerms]         twin: InitLast's [] and _∷ʳ′_ renamed
 #   Issue585      [NotStrictlyPositive]  twin: the `data Ty` declaration alone
+#
+# Letting `splitCon` reach a record type moved three more the same way —
+# `Issue2968` `[UnequalTypes]`, `Issue4408b` and `Issue959` `[UnequalTerms]`.
+# All three now get *past* the split and fail on a definitional equation
+# (`refl` against a `Σ`/`×` pattern, and `Issue959`'s copattern `map-id`), which
+# is the same standing gap the `RecOrder` probe above is careful to step around:
+# the split itself binds correctly, and what these three want is a reduction
+# this port does not yet perform.  Over-rejections, in the safe direction.
+#
+# One case went the other way and reached exit 0: `Issue2894`, whose `no-eta`
+# record constructor `tt` appears as a *data index*.  It is not a record split
+# at all — `updateProblemEqs` decomposes the equation and discharges it, which
+# is why `checkMatchingAllowed` is not consulted and `agda` accepts it too.
+# That is upstream's own order: `updateLHSState` decomposes before `checkLHS`
+# chooses something to split on.
 #
 # The twins are not carried as rows here: three of them need `-i ~/agda/test`
 # for `Common.Prelude`, which this harness deliberately does not put on the
