@@ -1,0 +1,8 @@
+-- SIGMA has no `coreBuiltins` entry ported.  It must stay refused: the point
+-- of the table being partial is that an unported builtin is an honest exit
+-- 86, not a silent accept.  `agda` rejects this too -- the record is not the
+-- one SIGMA's type describes -- so the row is `Rej` for both binaries.
+record Sigma (A : Set) : Set where
+  field fst : A
+
+{-# BUILTIN SIGMA Sigma #-}

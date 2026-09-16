@@ -1,0 +1,3 @@
+-- `addForeignCode` has no name to resolve and no check whatsoever; an
+-- unrecognised backend is accepted in silence by `agda` too.
+{-# FOREIGN ThereIsNoSuchBackend any code at all #-}

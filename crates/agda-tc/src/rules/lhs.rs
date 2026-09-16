@@ -1253,6 +1253,51 @@ fn split_arg(tc: &mut Tc<'_>, st: &LHSState, k: usize) -> TCM<LHSState> {
     match strip_as(&eq.pat) {
         a::Pattern::LitP(lp) => {
             let lit = lp.literal.clone();
+            // `expandLitPattern` (`TypeChecking/Patterns/Abstract.hs:33`),
+            // which `checkLeftHandSide` runs over every pattern *before* it
+            // splits:
+            //
+            // ```haskell
+            // A.LitP info (LitNat n)
+            //   | n < 0  -> typeError NegativeLiteralInPattern
+            //   | n > 20 -> typeError LiteralTooBig
+            //   | otherwise -> <the suc/zero tower>
+            // ```
+            //
+            // This port splits on the literal directly rather than expanding
+            // it, so neither guard had anywhere to fire and
+            // `~/agda/test/Fail/LiteralTooBig` — `test 42 = Nat` and nothing
+            // else — **exited 0**.  It was masked until this commit, because
+            // the file opens `import Agda.Builtin.Nat` and that import did not
+            // certify while the `COMPILE` pragma was refused.
+            //
+            // The two guards are ported; the expansion is not, and does not
+            // need to be — what it buys upstream is that a literal and a
+            // constructor pattern for the same number are the same split, and
+            // `split_lit` already is that split.
+            //
+            // `GenericError` rather than a `TypeError` constructor, so this is
+            // exit 86 where `agda` gives 42 `[LiteralTooBig]`: the shared
+            // `TypeError` enum has no variant for either name and widening it
+            // is not this function's to do.  Over-rejecting with upstream's own
+            // prose is the honest shape.
+            if let agda_syntax::literal::Literal::LitNat(n) = &lit {
+                use num_bigint::BigInt;
+                if *n < BigInt::from(0) {
+                    return crate::rules::generic_error(
+                        tc,
+                        "NegativeLiteralInPattern: Negative literals are not supported in patterns",
+                    );
+                }
+                if *n > BigInt::from(20) {
+                    return crate::rules::generic_error(
+                        tc,
+                        "LiteralTooBig: Matching on natural number literals is done by \
+                         expanding the literal to the corresponding constructor pattern, \
+                         so you probably don't want to do it this way",
+                    );
+                }
+            }
             split_lit(tc, st, &delta1, dom, &delta2, &lit)
         }
         a::Pattern::ConP(cp) => {

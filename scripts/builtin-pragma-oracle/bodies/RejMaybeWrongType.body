@@ -1,0 +1,7 @@
+-- MAYBE at `Set` rather than `Set → Set`: the arity pin, as `RejIOWrongType`
+-- is for the postulate rows.
+data Maybe : Set where
+  just    : Nat → Maybe
+  nothing : Maybe
+
+{-# BUILTIN MAYBE Maybe #-}

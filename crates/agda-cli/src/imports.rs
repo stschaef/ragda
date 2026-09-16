@@ -560,7 +560,7 @@ impl FileImports {
         // `self` is the resolver for the nested check too, so `A` importing
         // `B` importing `C` works and shares one cache.  The borrow ends with
         // `sm`, before `loading` is popped.
-        let (checked, warnings) = {
+        let (checked, warnings, holes) = {
             let mut sm = ScopeM::new(self);
             sm.supply = NameIdSupply::new(hash);
             // The same five `ScopeOptions` `crate::pipeline::scope_check` sets
@@ -579,7 +579,7 @@ impl FileImports {
             sm.options.import_sorts = front.import_sorts;
             let r = scope_check_module(&mut sm, &m);
             let w = std::mem::take(&mut sm.warnings);
-            (r, w)
+            (r, w, sm.interaction_points.len())
         };
         self.loading.pop();
         if let Some(ctx) = self.certify.as_deref_mut() {
@@ -602,6 +602,48 @@ impl FileImports {
                     fatal.len()
                 ));
             }
+        }
+        // `tcWarningsToError` (`Pretty/Warning.hs:932`):
+        //
+        // ```haskell
+        // case (unsolvedHoles, otherWarnings) of
+        //   (_unsolvedHoles@(_:_), []) -> typeError $ SolvedButOpenHoles x
+        // ```
+        //
+        // with upstream's own comment on the partition: "filter out unsolved
+        // interaction points for imported module so that we get the right
+        // error message (see test case Fail/Issue1296)".
+        //
+        // A `?` or `{! !}` in a module is an *interaction point*, and an
+        // imported module may not have one: `agda` 2.9.0 rejects
+        // `test/Fail/Issue1296` with `[SolvedButOpenHoles]` even though the
+        // hole's metavariable is solved by the `refl` beside it — which is
+        // exactly what the error name says.
+        //
+        // The count comes from the scope checker, so it is the number of holes
+        // *written*, not the number the elaborator reached; that is the same
+        // source `typecheck::audit`'s `checkSolvedMetas` row uses for the file
+        // being checked, and for the same reason (a `?` in a declaration this
+        // build skipped still makes the answer a lie).
+        //
+        // **This is a wrong accept that was masked until this commit.**
+        // `Fail/Issue1296` imports `Issue1296.SolvedMeta`, which imports
+        // `Agda.Builtin.Nat`; while the `COMPILE` pragma was refused the
+        // importer never got far enough for the hole to matter, and the case
+        // exited 86 for the wrong reason.  Measured after opening that arm and
+        // before this check: exit 0.
+        //
+        // `--allow-unsolved-metas` in the *imported* module's own options
+        // removes `UnsolvedInteractionMetas_` from its warning set
+        // (`conformWarningsToOption unsolvedWarnings`), so there is no warning
+        // for `tcWarningsToError` to turn into this error.  That is the same
+        // conjunct `typecheck::audit` applies to this file's own holes.
+        if front.refusal.is_none() && holes > 0 && !front.options.allow_unsolved {
+            front.refusal = Some(format!(
+                "it has {holes} interaction point(s) — holes — of its own and \
+                 does not use --allow-unsolved-metas; `agda` reports \
+                 [SolvedButOpenHoles] for an import in that state"
+            ));
         }
 
         let info = checked.map_err(|e: ScopeError| e.to_string())?;

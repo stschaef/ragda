@@ -1,0 +1,5 @@
+-- `NotFirstArg`'s sibling down the other `Bool` branch, so that the two
+-- together say the eta branch was built in *both* subtrees of the outer split
+-- and not merely in the first one the translation happened to visit.
+neutral : (p : P) -> fsel false p == two p
+neutral p = refl

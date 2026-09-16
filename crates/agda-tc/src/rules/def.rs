@@ -21,8 +21,10 @@
 //! | `checkClause` / `checkLeftHandSide` | [`crate::rules::lhs`], within its own documented subset |
 //! | `checkRHS`'s `ordinaryRHS` / `noRHS` | [`check_rhs`] |
 //! | `checkRHS`'s `withRHS`, `checkWithRHS`, `checkWithFunction` | **runs** — [`check_with_rhs`] and [`check_with_function`], on top of [`crate::rules::with`] |
-//! | `checkRHS`'s `rewriteEqnsRHS` (`rewrite`, `using`, `with … in`) | refused |
-//! | `checkWhere` | refused when the `where` block is non-empty |
+//! | `checkRHS`'s `rewriteEqnsRHS`, `rewrite` arm | **runs** — [`rewrite_eqn_rhs`] |
+//! | `checkRHS`'s `rewriteEqnsRHS`, `using` (`LeftLet`) arm | refused: `checkLetBinding' A.LetPatBind` is not ported |
+//! | `checkRHS`'s `rewriteEqnsRHS`, `with … in` (`Invert`) arm | refused: `piAbstract` for `IdiomType` is not ported |
+//! | `checkWhere` | **runs** — [`crate::rules::decl::check_where`], both from [`check_clause`] and from `rewriteEqnsRHS`'s `[]` base case |
 //! | `Coverage.hs` (via `compileClauses`) | **runs** — [`crate::compiled_clause::compile_clauses`], from `compile_definition` below |
 //! | `Termination/TermCheck.hs` | **runs** — per *mutual block*, from [`crate::rules::decl::check_termination`], not here |
 //! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`, which now also runs the coverage half in the row above |
@@ -174,9 +176,8 @@ use crate::monad::state::{
 use crate::rules::lhs::{self, LHSResult};
 use crate::rules::{term, type_error};
 use crate::syntax_internal::{
-    Sort,
-    Clause, ClauseRecursive, DeBruijnPattern, Elim, Pattern, QNameId, Telescope, Term, TermId,
-    Tier, Type,
+    Clause, ClauseRecursive, DeBruijnPattern, Pattern, QNameId, Telescope, Term, TermId, Tier,
+    Type,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -662,7 +663,7 @@ fn is_alias(
 /// (see `Rules/Decl.hs`'s note on `checkMaybeAbstractly`), so recording
 /// `IsAbstract` on the `FunctionData` and otherwise ignoring it is the same
 /// omission already made for `data` and `record`.
-fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
+pub(crate) fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
     if i.is_macro == IsMacro::MacroDef {
         // `when ismacro $ checkMacroType t`, which needs `primAgdaTerm` and
         // `primAgdaTCM`.
@@ -707,7 +708,7 @@ fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
 /// [`crate::rules::lhs`] cannot produce (`_lhsPartialSplit` is not ported), so
 /// `isSystem` is constantly false here rather than being computed and ignored.
 #[allow(clippy::too_many_arguments)]
-fn check_fun_def_s(
+pub(crate) fn check_fun_def_s(
     tc: &mut Tc<'_>,
     i: &a::DefInfo,
     name: &a::name::QName,
@@ -1144,7 +1145,7 @@ fn check_clause(
         // See [`crate::rules::decl::check_where`].
         let (body, with) = lhs::bind_as_patterns(tc, &r.as_bindings, |tc| {
             crate::rules::decl::check_where(tc, &c.where_decls, |tc| {
-                check_rhs(tc, cc, r, &c.rhs, is_alias)
+                check_rhs(tc, cc, r, &aps, &c.lhs.info, &c.rhs, is_alias)
             })
         })?;
 
@@ -1301,7 +1302,16 @@ fn build_clause(
         // `clauseUnreachable = Nothing -- we don't know yet`.
         unreachable: None,
         ellipsis,
-        // `A.whereModule wh`: a clause with a `where` block is refused.
+        // `A.whereModule wh`.
+        //
+        // Left `None` even when the clause *has* a `where` block — which it
+        // now can, since `checkWhere` is ported.  The field's only readers in
+        // this port are `serialise::defs`, which round-trips it, and its own
+        // tests; upstream's readers are interactive case splitting and
+        // `Rules/Decl.hs`'s abstract-mode handling, neither of which is
+        // ported.  Recorded here rather than silently written, because a
+        // field with no producer is this project's signature defect and this
+        // one is deliberate.
         where_module: None,
     })
 }
@@ -1395,6 +1405,8 @@ fn check_rhs(
     tc: &mut Tc<'_>,
     cc: &ClauseCtx<'_>,
     r: &LHSResult,
+    aps: &[NamedArg<a::Pattern>],
+    lhs_info: &agda_syntax::info::LHSInfo,
     rhs: &a::RHS,
     is_alias: bool,
 ) -> TCM<(Option<TermId>, Option<WithFunctionProblem>)> {
@@ -1448,10 +1460,414 @@ fn check_rhs(
             let p = check_with_rhs(tc, cc, r, w)?;
             return Ok((None, Some(p)));
         }
-        a::RHS::RewriteRHS(_) => Err(TCErr::NotImplemented(
-            "rewrite/using clause (Rules/Def.hs rewriteEqnsRHS)",
-        )),
+
+        // `A.RewriteRHS eqs ps rhs wh -> rewriteEqnsRHS eqs ps rhs wh`.
+        a::RHS::RewriteRHS(w) => {
+            return rewrite_eqns_rhs(
+                tc,
+                cc,
+                r,
+                aps,
+                lhs_info,
+                &w.eqns,
+                &w.stripped_pats,
+                &w.rhs,
+                &w.where_decls,
+                is_alias,
+            );
+        }
     })
+}
+
+/* -------------------------------------------------------------------------- */
+/* rewriteEqnsRHS: `rewrite`, `using`, `with … in`                            */
+/* -------------------------------------------------------------------------- */
+
+/// `rewriteEqnsRHS eqs strippedPats rhs wh` (`Rules/Def.hs:912`).
+///
+/// ```haskell
+/// rewriteEqnsRHS [] strippedPats rhs wh = checkWhere wh $ handleRHS rhs
+/// rewriteEqnsRHS (r:rs) strippedPats rhs wh = case r of
+///   Rewrite ((qname, eq) :| qes) ->
+///     rewriteEqnRHS qname eq $ List1.ifNull qes rs $ \ qes -> Rewrite qes : rs
+///   Invert qname pes -> invertEqnRHS qname pes rs
+///   LeftLet pes      -> usingEqnRHS pes rs
+/// ```
+///
+/// Note the shape of the recursion: only the `LeftLet` arm actually recurses
+/// on `rs` (through `checkLetBindings'`).  `Rewrite` and `Invert` hand the
+/// *remaining* equations to `checkWithRHS` inside a freshly built
+/// `A.RewriteRHS`, so the next round happens one level down, while the
+/// generated with-function is being checked.  That is why this function is a
+/// `match` and not a loop.
+///
+/// # Which of the three surface features runs here
+///
+/// | surface syntax | `A.RewriteEqn` | here |
+/// |---|---|---|
+/// | `f xs rewrite e = …` | `Rewrite` | **runs** — [`rewrite_eqn_rhs`] |
+/// | `f xs using p ← e = …` | `LeftLet` | refused: needs `checkLetBinding' A.LetPatBind`, which [`crate::rules::term::check_let_binding`] refuses |
+/// | `f xs with p ← e in q = …` | `Invert` | refused: needs `piAbstract` for `IdiomType`, i.e. `getRefl` and a meta-filled `_≡_` telescope |
+///
+/// The two refusals are deliberate and are *not* approximated: both need a
+/// piece of machinery that does not exist yet, and guessing at either is the
+/// wrong-accept direction.
+#[allow(clippy::too_many_arguments)]
+fn rewrite_eqns_rhs(
+    tc: &mut Tc<'_>,
+    cc: &ClauseCtx<'_>,
+    r: &LHSResult,
+    aps: &[NamedArg<a::Pattern>],
+    lhs_info: &agda_syntax::info::LHSInfo,
+    eqns: &[a::RewriteEqn],
+    stripped_pats: &[a::ProblemEq],
+    rhs: &a::RHS,
+    wh: &a::WhereDeclarations,
+    is_alias: bool,
+) -> TCM<(Option<TermId>, Option<WithFunctionProblem>)> {
+    use agda_syntax::common::RewriteEqn as RE;
+
+    let Some((eqn, rest)) = eqns.split_first() else {
+        // `rewriteEqnsRHS [] strippedPats rhs wh = checkWhere wh $ handleRHS rhs`.
+        //
+        // "Andreas, 2014-01-17, Issue 1402: if the rewrites are discarded
+        // since lhs=rhs, then we can actually have where clauses."
+        return crate::rules::decl::check_where(tc, wh, |tc| {
+            check_rhs(tc, cc, r, aps, lhs_info, rhs, is_alias)
+        });
+    };
+
+    match eqn {
+        RE::Rewrite(qes) => {
+            let (qname, eq) = qes.head();
+            let more = qes.tail();
+            // `List1.ifNull qes {-then-} rs {-else-} $ \ qes -> Rewrite qes : rs`
+            let mut rs: Vec<a::RewriteEqn> = Vec::with_capacity(rest.len() + 1);
+            if let Some(more) = agda_utils::List1::from_vec(more.to_vec()) {
+                rs.push(RE::Rewrite(more));
+            }
+            rs.extend_from_slice(rest);
+            rewrite_eqn_rhs(
+                tc,
+                cc,
+                r,
+                aps,
+                lhs_info,
+                qname,
+                eq,
+                &rs,
+                stripped_pats,
+                rhs,
+                wh,
+            )
+        }
+        RE::Invert(..) => Err(TCErr::NotImplemented(
+            "`with … in eq` on a left-hand side (Rules/Def.hs invertEqnRHS; needs \
+             piAbstract for IdiomType)",
+        )),
+        RE::LeftLet(..) => Err(TCErr::NotImplemented(
+            "`using` clause (Rules/Def.hs usingEqnRHS; needs checkLetBinding' for \
+             A.LetPatBind)",
+        )),
+    }
+}
+
+/// `getReflPattern` (`Rules/Def.hs:822`): the abstract pattern for `refl`.
+///
+/// ```haskell
+/// Con reflCon _ [] <- primRefl
+/// reflInfo <- fmap (setOrigin Inserted) <$> getReflArgInfo reflCon
+/// let patInfo = ConPatInfo ConOCon patNoRange ConPatEager
+/// let reflArg = maybeToList $ fmap (\ ai -> Arg ai $ unnamed $ A.WildP patNoRange) reflInfo
+/// pure $ A.ConP patInfo (unambiguous $ conName reflCon) reflArg
+/// ```
+///
+/// The `reflArg` is the point: `BUILTIN REFL` may be `refl : x ≡ x` *or*
+/// `refl : {x : A} → x ≡ x`, and only in the second case does the pattern take
+/// an argument.  `bindBuiltinEquality` has already checked that it is one of
+/// those two (see [`crate::rules::builtin`]), so `getReflArgInfo` amounts to
+/// "the first explicit-or-implicit domain after the parameters, if any".
+fn get_refl_pattern(tc: &mut Tc<'_>) -> TCM<a::Pattern> {
+    let refl = crate::monad::builtin::get_builtin_(
+        &*tc.st,
+        agda_syntax::builtin::BuiltinId::BuiltinRefl,
+    )?;
+    let Term::Con(ch, _, _) = tc.st.terms.term(refl) else {
+        return crate::monad::base::impossible();
+    };
+    if !tc.st.terms.spine(refl).is_empty() {
+        return crate::monad::base::impossible();
+    }
+    let q = tc.st.terms.con_head(ch).name;
+
+    // `getReflArgInfo`: `listToMaybe $ drop (conPars $ theDef def) $ telToList reflTel`.
+    let Some(did) = tc.st.def_id(q) else {
+        return crate::monad::base::impossible();
+    };
+    let Some(def) = tc.st.definition(did) else {
+        return crate::monad::base::impossible();
+    };
+    let Defn::Constructor(cd) = &def.the_def else {
+        return crate::monad::base::impossible();
+    };
+    let npars = cd.n_pars as usize;
+    let ty = def.ty.get();
+    let (tel, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+    let refl_arg: Vec<NamedArg<a::Pattern>> = match tel.entries.get(npars) {
+        None => Vec::new(),
+        Some(e) => {
+            // `fmap (setOrigin Inserted) <$> …`
+            let mut info: ArgInfo = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+            info.origin = common::Origin::Inserted;
+            vec![Arg::new(
+                info,
+                common::unnamed(a::Pattern::WildP(Box::new(
+                    agda_syntax::info::PatInfo::default(),
+                ))),
+            )]
+        }
+    };
+
+    let qname = tc.st.terms.qname(q).clone();
+    Ok(a::Pattern::ConP(Box::new(a::pat::ConP {
+        info: agda_syntax::info::ConPatInfo::new(
+            common::ConOrigin::ConOCon,
+            agda_syntax::info::PatInfo::default(),
+            agda_syntax::info::ConPatLazy::ConPatEager,
+        ),
+        name: a::name::AmbiguousQName::unambiguous(qname),
+        args: refl_arg.into_boxed_slice(),
+    })))
+}
+
+/// `insertPatternsLHSCore pats` (`Rules/Def.hs:546`): insert with-patterns
+/// *before* the trailing with-patterns, or append them if there are none.
+fn insert_patterns_lhs_core(
+    pats: agda_utils::List1<Arg<a::Pattern>>,
+    core: a::LHSCore,
+) -> a::LHSCore {
+    match core {
+        a::LHSCore::LHSWith {
+            head,
+            with_patterns,
+            pats: ps,
+        } if ps.is_empty() => {
+            let mut v = pats.into_vec();
+            v.extend(with_patterns.into_vec());
+            a::LHSCore::LHSWith {
+                head,
+                // `pats <> wps` is non-empty because `pats` is.
+                with_patterns: agda_utils::List1::from_vec(v)
+                    .expect("pats is a List1"),
+                pats: ps,
+            }
+        }
+        core => a::LHSCore::LHSWith {
+            head: Box::new(core),
+            with_patterns: pats,
+            pats: Vec::new(),
+        },
+    }
+}
+
+/// `insertPatterns pats = mapLHSCores (insertPatternsLHSCore pats)`
+/// (`Rules/Def.hs:541`), specialised to `A.RHS`.
+///
+/// Iterative rather than recursive, and in place: the `WithRHS`/`RewriteRHS`
+/// nesting follows the user's source text, which is user-sized data.  This is
+/// the mutable twin of [`rhs_carries_stripped_pats`], which is iterative for
+/// the same reason.
+fn insert_patterns(pats: &agda_utils::List1<Arg<a::Pattern>>, rhs: &mut a::RHS) {
+    let mut work: Vec<&mut a::RHS> = vec![rhs];
+    while let Some(r) = work.pop() {
+        match r {
+            a::RHS::RHS(_) | a::RHS::AbsurdRHS => {}
+            a::RHS::WithRHS(w) => {
+                for c in w.clauses.iter_mut() {
+                    // `mapLHSCores f (A.LHS info core) = A.LHS info (f core)`.
+                    // The clone is of the *core* only; the alternative is a
+                    // placeholder to `mem::replace` with, and an `LHSCore` has
+                    // no cheap one (every variant carries a name).
+                    c.lhs.core = insert_patterns_lhs_core(pats.clone(), c.lhs.core.clone());
+                    work.push(&mut c.rhs);
+                }
+            }
+            a::RHS::RewriteRHS(w) => work.push(&mut w.rhs),
+        }
+    }
+}
+
+/// `rewriteEqnRHS qname eq rs` (`Rules/Def.hs:974`): one `rewrite e`.
+///
+/// ```haskell
+/// (proof, eqt) <- inferExpr eq
+/// solveAwakeConstraints
+/// solveSizeConstraints DefaultToInfty
+/// t' <- reduce =<< instantiateFull eqt
+/// (eqt, rewriteType, rewriteFrom, rewriteTo) <- equalityView (getRange eq) t' >>= \case
+///   eqt@(EqualityType _ _ _ _ (Arg _ dom) a b) -> do s <- sortOf dom; …
+///   _ -> typeError $ CannotRewriteByNonEquation t'
+/// reflPat <- getReflPattern
+/// let isReflexive = tryConversion $ dontAssignMetas $ equalTerm rewriteType rewriteFrom rewriteTo
+/// (pats', withExpr, withType) <- ifM isReflexive
+///   (return (reflPat :| [],                      proof, OtherType t'))
+///   (return (A.WildP patNoRange <| reflPat :| [], proof, eqt))
+/// …
+/// checkWithRHS x qname t lhsResult (singleton $ defaultArg (withExpr, withType)) $ singleton cl
+/// ```
+///
+/// # `isReflexive` is a soundness step, not an optimisation
+///
+/// Agda issue #1740: after the fix of #520 a `rewrite` by an equation whose
+/// two sides are *already* convertible has to be desugared as a match against
+/// `refl` alone, with **no** `_` with-pattern and with the proof used at its
+/// own type.  Taking the general path there would abstract the left-hand side
+/// out of a goal it is convertible with, and then demand that the clause prove
+/// the abstracted goal for an arbitrary `lhs`, which is strictly stronger than
+/// what the user wrote.  Upstream's own note calls the general path a wrong
+/// answer in that case, and five `test/Succeed` cases turn on it.
+///
+/// `dontAssignMetas` is what keeps the *test* from having side effects: a
+/// speculative conversion that solved a meta would make the two sides equal by
+/// fiat.  [`crate::conversion::try_conversion`] rolls back the journal on
+/// failure, but a solved meta on *success* would survive, so the flag is set
+/// as well as the rollback.
+#[allow(clippy::too_many_arguments)]
+fn rewrite_eqn_rhs(
+    tc: &mut Tc<'_>,
+    cc: &ClauseCtx<'_>,
+    r: &LHSResult,
+    aps: &[NamedArg<a::Pattern>],
+    lhs_info: &agda_syntax::info::LHSInfo,
+    qname: &a::name::QName,
+    eq: &a::Expr,
+    rs: &[a::RewriteEqn],
+    stripped_pats: &[a::ProblemEq],
+    rhs: &a::RHS,
+    wh: &a::WhereDeclarations,
+) -> TCM<(Option<TermId>, Option<WithFunctionProblem>)> {
+    // `(proof, eqt) <- inferExpr eq`.
+    let (proof, eqt) = term::infer_expr(tc, eq)?;
+
+    // "#7150: trigger instance search to resolve instances in
+    // rewrite-expression": `solveAwakeConstraints`.  `solveSizeConstraints` is
+    // the sized-types module and is not ported.
+    crate::constraints::solve_awake_constraints(tc, false)?;
+
+    // `t' <- reduce =<< instantiateFull eqt`.
+    let t_ = crate::generalize::instantiate_full_ty(tc, eqt)?;
+    let t_ = Type {
+        sort: t_.sort,
+        term: crate::reduce::reduce(tc, t_.term)?,
+    };
+
+    // `equalityView (getRange eq) t'`.
+    let eq_range = tc.st.side.intern_range(eq.range());
+    let view = crate::monad::builtin::equality_view(tc, eq_range, t_)?;
+    let crate::monad::builtin::EqualityView::EqualityType(d) = view else {
+        // `OtherType{} -> typeError $ CannotRewriteByNonEquation t'`
+        // `IdiomType{} -> typeError $ CannotRewriteByNonEquation t'`
+        return type_error(
+            tc,
+            crate::monad::base::TypeError::CannotRewriteByNonEquation,
+        );
+    };
+
+    // `s <- sortOf dom; return (eqt, El s dom, unArg a, unArg b)`.
+    //
+    // "Note: the sort _s of the equality need not be the sort of the type
+    // @dom@!" — so the sort is recomputed rather than reused from the view.
+    let dom = d.ty.1;
+    let s = crate::check_internal::sort_of(tc, dom)?;
+    let rewrite_type = Type { sort: s, term: dom };
+    let rewrite_from = d.lhs.1;
+    let rewrite_to = d.rhs.1;
+
+    let refl_pat = get_refl_pattern(tc)?;
+
+    // `ifM isReflexive`, with `dontAssignMetas`.
+    let is_reflexive = tc.scoped(
+        |env| env.flags.set_assign_metas(false),
+        |tc| {
+            TCM::Ok(crate::conversion::try_conversion(tc, |tc| {
+                crate::conversion::equal_term(tc, rewrite_type, rewrite_from, rewrite_to)
+            }))
+        },
+    )?;
+
+    let (pats, with_type) = if is_reflexive {
+        (
+            vec![Arg::new(
+                common::default_arg_info(),
+                refl_pat,
+            )],
+            crate::monad::builtin::EqualityView::OtherType(t_),
+        )
+    } else {
+        (
+            vec![
+                Arg::new(
+                    common::default_arg_info(),
+                    a::Pattern::WildP(Box::new(agda_syntax::info::PatInfo::default())),
+                ),
+                Arg::new(common::default_arg_info(), refl_pat),
+            ],
+            crate::monad::builtin::EqualityView::EqualityType(d),
+        )
+    };
+    let pats = agda_utils::List1::from_vec(pats).expect("one or two patterns");
+
+    // ```haskell
+    // let rhs' = insertPatterns pats rhs
+    //     (rhs'', outerWhere)
+    //       | null rs   = (rhs', wh)
+    //       | otherwise = (A.RewriteRHS rs strippedPats rhs' wh, A.noWhereDecls)
+    //     cl = A.Clause (A.LHS i $ insertPatternsLHSCore pats $ A.LHSHead x $ killRange aps)
+    //            strippedPats rhs'' outerWhere empty
+    // ```
+    //
+    // "the where clauses should go on the inner-most with".
+    let mut rhs_ = rhs.clone();
+    insert_patterns(&pats, &mut rhs_);
+    let (rhs__, outer_where) = if rs.is_empty() {
+        (rhs_, wh.clone())
+    } else {
+        (
+            a::RHS::RewriteRHS(Box::new(a::rhs::RewriteRHS {
+                eqns: rs.to_vec().into_boxed_slice(),
+                stripped_pats: stripped_pats.to_vec().into_boxed_slice(),
+                rhs: rhs_,
+                where_decls: wh.clone(),
+            })),
+            a::no_where_decls(),
+        )
+    };
+
+    // "Andreas, 2014-03-05 kill range of copied patterns since they really do
+    // not have a source location."
+    let head = a::LHSCore::LHSHead {
+        def_name: cc.name.clone(),
+        pats: aps
+            .iter()
+            .cloned()
+            .map(agda_syntax::position::KillRange::kill_range)
+            .collect(),
+    };
+    let cl = a::Clause {
+        lhs: a::LHS {
+            info: lhs_info.clone(),
+            core: insert_patterns_lhs_core(pats, head),
+        },
+        stripped_pats: stripped_pats.to_vec().into_boxed_slice(),
+        rhs: rhs__,
+        where_decls: outer_where,
+        catchall: Catchall::NoCatchall,
+    };
+
+    // `checkWithRHS x qname t lhsResult (singleton $ defaultArg (withExpr, withType)) $ singleton cl`
+    let vtys = vec![Arg::new(common::default_arg_info(), (proof, with_type))];
+    let p = check_with_rhs_(tc, cc, r, qname, vtys, vec![cl])?;
+    Ok((None, Some(p)))
 }
 
 
@@ -1488,10 +1904,16 @@ pub struct ClauseCtx<'a> {
     /// parent's stripped patterns into the with-function's own context.
     /// `None` is upstream's `NoWithFunction`.
     ///
-    /// The `lets` component is not carried: `installInheritedLets` is about
-    /// `let`-bindings inherited from the parent, and a `where`/`let` on a
-    /// clause is refused outright by [`check_clause`], so there is never one
-    /// to inherit.
+    /// The `lets` component is not carried.  `installInheritedLets` is about
+    /// `let`-bindings the parent clause introduced; this port does not carry
+    /// them into the with-function, so a with-clause whose body mentions one
+    /// is a *scope error* — a rejection, not an acceptance.
+    ///
+    /// A `where` block is a different matter and is **not** affected: it
+    /// becomes a module, `checkWhere` opens it inside the with-function, and
+    /// `scripts/rewrite-oracle/bodies/AccWhere.body` pins that.  (This comment
+    /// used to say a `where` on a clause was refused outright; it has not been
+    /// since `check_where` landed.)
     pub with_sub: Option<crate::syntax_internal::SubstId>,
 }
 
@@ -1694,7 +2116,24 @@ fn check_with_rhs(
             (v, crate::monad::builtin::EqualityView::OtherType(ty)),
         ));
     }
+    let cs: Vec<a::Clause> = w.clauses.iter().cloned().collect();
+    check_with_rhs_(tc, cc, r, &w.name, vtys, cs)
+}
 
+/// The body of `checkWithRHS`, after the with-expressions have been inferred.
+///
+/// Split out because `rewriteEqnsRHS` reaches the same function with `vtys`
+/// and clauses it *built* rather than inferred: a `rewrite` contributes one
+/// `EqualityType` and one generated clause, where a `with` contributes one
+/// `OtherType` per user expression and the user's own clauses.
+fn check_with_rhs_(
+    tc: &mut Tc<'_>,
+    cc: &ClauseCtx<'_>,
+    r: &LHSResult,
+    aux: &a::name::QName,
+    vtys: Vec<Arg<(TermId, crate::monad::builtin::EqualityView)>>,
+    clauses: Vec<a::Clause>,
+) -> TCM<WithFunctionProblem> {
     // Γ.Δ and the parent's patterns in it.  `check_left_hand_side` leaves Γ
     // ambient, so the two halves are concatenated here exactly as
     // [`build_clause`] concatenates them.
@@ -1730,13 +2169,7 @@ fn check_with_rhs(
     let mut norm = Vec::with_capacity(vtys.len());
     for vt in &vtys {
         let v = crate::reduce::normalise(tc, vt.thing.0)?;
-        let e = match vt.thing.1 {
-            crate::monad::builtin::EqualityView::OtherType(t) => {
-                let term = crate::reduce::normalise(tc, t.term)?;
-                crate::monad::builtin::EqualityView::OtherType(Type { sort: t.sort, term })
-            }
-            ref other => other.clone(),
-        };
+        let e = crate::rules::with::normalise_equality_view(tc, &vt.thing.1)?;
         norm.push(Arg::new(vt.info.clone(), (v, e)));
     }
     let vtys = norm;
@@ -1780,7 +2213,7 @@ fn check_with_rhs(
     }
 
     Ok(WithFunctionProblem {
-        aux: w.name.clone(),
+        aux: aux.clone(),
         cxt_names,
         parent_type: cc.full_type,
         delta,
@@ -1792,7 +2225,7 @@ fn check_with_rhs(
         npars: cc.cxt.len(),
         perm_split,
         perm_final,
-        clauses: w.clauses.iter().cloned().collect(),
+        clauses,
         call_subst,
     })
 }

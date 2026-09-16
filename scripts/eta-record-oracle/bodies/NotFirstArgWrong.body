@@ -1,0 +1,2 @@
+neutral : (p : P) -> fsel true p == two p
+neutral p = refl

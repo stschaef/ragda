@@ -1,0 +1,5 @@
+-- The record split is not at position 0: `fsel` splits a `Bool` first.  The
+-- eta branch therefore has to be built at an inner `Case`, and the reducer's
+-- `splice` has to put the projections at the right offset in the spine.
+neutral : (p : P) -> fsel true p == one p
+neutral p = refl

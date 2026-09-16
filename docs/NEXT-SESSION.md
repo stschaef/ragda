@@ -28,12 +28,21 @@ scripts/score.sh                               # THE metric — see below
                              see scripts/interaction-protocol-census.sh
   workspace tests            2737 passing, 0 failing
   oracle suites              23 in scripts/*-oracle.sh
-  exit-0 on Fail             2 of 1849 -- Issue4723 and Issue2723. BOTH are
-                             files real agda 2.9.0 also exits 0 on; both
-                             goldens are AGDA_UNEXPECTED_SUCCESS with
-                             "ret > ExitSuccess", and Issue2723 was verified
-                             against the reference binary on 2026-09-16.
-                             Neither is a wrong accept.
+  exit-0 on Fail             2 of 1849 -- Issue2723 and Issue4723.
+                             THE INVARIANT IS NOT "exactly 1".  test/Fail has
+                             exactly THREE goldens whose content is
+                             AGDA_UNEXPECTED_SUCCESS -- Issue2723, Issue4723
+                             and Issue5929 -- and real agda 2.9.0 exits 0 on
+                             all three (measured 2026-09-16 against the
+                             reference binary).  Upstream itself records them
+                             as cases that unexpectedly succeed.  So:
+                               exit-0 must be a SUBSET of
+                               {Issue2723, Issue4723, Issue5929}
+                             Anything outside that set is a wrong accept and
+                             must be chased immediately.  Going 1 -> 2 was
+                             PROGRESS, not a regression.  We still exit 86 on
+                             Issue5929, which is the safe direction; reaching
+                             3 would be full parity on this row.
 ```
 
 ### The `ExtractCalls Term: MetaV` gate fell, and the interaction row did not move
@@ -1163,3 +1172,118 @@ check a nine-line module and 33 MB for `--version`; `ragda` lexes the whole
 checker — but it is the floor being defended. Three declared ceilings make a
 decent scoreboard: stdlib `-M4.0G`, ccl `-M16G`, cubical `-M32G`. "Checks
 cubical under 4 GB" would be a headline.
+
+## The `Agda.Builtin.*` wall came down, and four wrong accepts were behind it
+
+Landed 2026-09-16. `{-# COMPILE #-}` and `{-# FOREIGN #-}` are backend
+pragmas; this build has no backend, and neither does `agda` when it is
+typechecking without one. **Measured first, because it settles the design**:
+`agda` 2.9.0 with no backend loaded exits 0 *in silence* on `COMPILE JS`,
+`COMPILE GHC`, `COMPILE NoSuchBackend` and `FOREIGN NoSuchBackend`. An
+unrecognised backend is neither an error nor a warning. Only an unresolvable
+*name* is remarked on, as a benign `NotInScope` warning, still exit 0.
+`addPragma` is `modifySignature . addCompilerPragma` and validates nothing.
+
+So `certifiable_decl`'s `D::Pragma` arm now lets both through, the scope
+checker emits `A.CompilePragma`/`A.ForeignPragma` (running upstream's
+`unambiguousConOrDef`), and `check_pragma` ports the `isInModule` guard.
+`addPragma`/`addForeignCode` are deliberately not ported: their only readers
+are backends.
+
+`find_builtin_info` also gained the seven `builtinPostulate` rows — `WORD64`,
+`FLOAT`, `CHAR`, `STRING`, `QNAME`, `AGDAMETA`, `IO` — and the three `MAYBE`
+rows. `rules::term::lit_type` now asks the builtin table instead of scanning
+the `QName` table for the path `Agda.Builtin.Char.Char`, which is what makes
+`{-# BUILTIN CHAR #-}` mean anything.
+
+### The numbers
+
+Baseline and after on the same tip, same binaries, `scripts/sweep-corpora.sh`:
+
+```
+  Succeed exit-0   323 -> 363   (+40, none lost)
+  Fail    exit-0     2 ->   2   (Issue4723, Issue2723; both agda-parity)
+  Fail    exit-42  881 -> 888
+  score          1111 -> 1157  (+46 gained, 0 lost)
+```
+
+The two blocker buckets this was aimed at, re-measured over Succeed+Fail
+(3843 cases) before the change — the brief's figures were about right for
+first-fire and an order of magnitude low for the cone:
+
+```
+  first-fire "a pragma other than BUILTIN"     41
+  first-fire "BUILTIN ... has no entry ported" 38
+  cone (mentions it anywhere)                 447 / 350 / 615 (either)
+```
+
+### What now loads, one file at a time
+
+`./target/release/ragda -i ~/agda/src/data/lib/prim <file>`:
+
+```
+  Agda.Builtin.Bool      exit 0
+  Agda.Builtin.List      exit 0
+  Agda.Builtin.Unit      exit 0
+  Agda.Builtin.Maybe     exit 0
+  Agda.Builtin.Equality  exit 0   (already did)
+  Agda.Builtin.Nat       86  termination + coverage on `_+_` (post-passes, not builtins)
+  Agda.Builtin.Char      86  primIsLower           -- TypeChecking/Primitive.hs
+  Agda.Builtin.String    86  primStringUncons      -- TypeChecking/Primitive.hs
+  Agda.Builtin.Float     86  primFloatInequality   -- TypeChecking/Primitive.hs
+  Agda.Builtin.Word      86  primWord64ToNat       -- TypeChecking/Primitive.hs
+  Agda.Builtin.Reflection 86 primQNameEquality     -- TypeChecking/Primitive.hs
+  Agda.Builtin.IO        86  {-# POLARITY #-}, dropped by `definitions::nice_pragma`
+  Agda.Builtin.Sigma     86  BUILTIN SIGMA, still unported (needs runNamesT's type)
+  Agda.Builtin.Int       86  BUILTIN INTEGER/INTEGERPOS/INTEGERNEGSUC, still unported
+  Agda.Builtin.From{Nat,Neg,String} 86  module application at a record's instance module
+```
+
+**The next wall for `Char`, `String`, `Float`, `Word` and `Reflection` is one
+thing: `TypeChecking/Primitive.hs`'s `primitiveFunctions` table.** Not the
+builtin table, not pragmas. That is the measured follow-up.
+
+`~/cubical` did **not** move. Eight files probed one at a time
+(`Core/Primitives`, `Foundations/Prelude`, `Data/{Bool,Nat,Empty,Unit,Maybe,Sigma}/Base`)
+have byte-identical blockers before and after: cubical `Partial` patterns,
+path-typed targets in `pi_view`, generalisable variables, and names whose
+definitions the cone skipped. Nothing in that library is waiting on a
+`COMPILE` pragma.
+
+### Four wrong accepts were hiding behind the refusal
+
+Every one is a *pre-existing* defect that reproduces on the unmodified
+baseline binary; the pragma refusal was keeping the corpus cases that would
+have exposed them at exit 86. This is exactly the failure mode
+`scripts/with-oracle.sh`'s header warns about, and the sweep caught all four
+within one run of opening the arm.
+
+1. `Fail/Issue4631AsPatternShadowsConstructor` — `concrete_to_abstract`'s
+   `C.AsP` arm bound the `@`-variable unconditionally, i.e. the pre-#4631
+   behaviour. `test true@_ = true` therefore had a *variable* of type `Set` on
+   the right where `agda` has the constructor and reports `[UnequalTypes]`.
+2. `Fail/Issue2580` — **two** bugs, and `both_absurd`'s own doc comment
+   asserted the false one ("a function whose only clause has no body is an
+   absurd lambda whatever it is called").
+   - `conversion::atom::both_absurd` had dropped upstream's
+     `isAbsurdLambdaName` guard, so every user-written absurd match took the
+     "all absurd lambdas are equal" arm and `Def f es == Def f es'` returned
+     `Ok(())` **without comparing the spines at all**.
+   - `positivity`'s `add_clause_arg_matches` saw no match in an absurd clause,
+     because `rules::lhs` does not split on an absurd pattern and leaves a
+     `VarP`. The argument read `Unused`, hence `Nonvariant`, hence skipped by
+     `compare_elims`. `agda -v tc.polarity.set:20` gives `[_, *]` where this
+     build gave `[_, _]`.
+   A/B tested: fixing either alone still accepts the repro.
+3. `Fail/LiteralTooBig` — `expandLitPattern`'s `n > 20` and `n < 0` guards had
+   nowhere to fire, because this port splits on the literal instead of
+   expanding it into a `suc`/`zero` tower. Ported into `split_arg`'s `LitP`
+   arm.
+4. `Fail/Issue1296` — an imported module with an interaction point is
+   `[SolvedButOpenHoles]` upstream (`tcWarningsToError`), and nothing here
+   asked. `imports::load` now refuses one, gated on that module's own
+   `--allow-unsolved-metas` exactly as the audit gates this file's holes.
+
+`scripts/builtin-pragma-oracle.sh` (29 rows) pins the new behaviour, reports
+`AGDA-MISMATCH` ahead of `OVER-REJECT`/`WRONG-ACCEPT`, and was verified as a
+must-fail by stubbing: 9 rows go `OVER-REJECT` and two go `WRONG-ACCEPT`.

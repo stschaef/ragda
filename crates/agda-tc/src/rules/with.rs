@@ -36,7 +36,7 @@
 //! | `stripWithClausePatterns` | [`strip_with_clause_patterns`] |
 //! | `withDisplayForm` | **not ported**: display forms are printing only |
 //! | `piAbstract` for `IdiomType` (`with … in eq`) | refused |
-//! | `piAbstract` for `EqualityType` (`rewrite`) | refused — `A.RewriteRHS` is refused anyway |
+//! | `piAbstract` for `EqualityType` (`rewrite`) | [`pi_abstract_equality`] |
 //! | `telePiPath_`'s boundary (cubical `IApplyP`) | refused |
 //! | `abstractTerm`'s *typed* abstraction for a constructor with-expression | see [`abs_term`] |
 //!
@@ -571,8 +571,13 @@ fn free_var_set_vtys(terms: &Terms, vtys: &[Arg<(TermId, EqualityView)>]) -> BTr
         for (i, _) in crate::free::free_var_map(terms, &vt.thing.0).iter() {
             out.insert(*i);
         }
-        for t in equality_view_types(&vt.thing.1) {
+        for t in equality_view_free_terms(&vt.thing.1) {
             for (i, _) in crate::free::free_var_map(terms, &t).iter() {
+                out.insert(*i);
+            }
+        }
+        for s in equality_view_free_sorts(&vt.thing.1) {
+            for (i, _) in crate::free::free_var_map(terms, &s).iter() {
                 out.insert(*i);
             }
         }
@@ -580,16 +585,42 @@ fn free_var_set_vtys(terms: &Terms, vtys: &[Arg<(TermId, EqualityView)>]) -> BTr
     out
 }
 
-/// The [`Type`]s an [`EqualityView`] is built from, for the free-variable and
-/// substitution traversals.
+/// Every [`TermId`] an [`EqualityView`] is built from, for the free-variable
+/// traversal.
 ///
-/// Only [`EqualityView::OtherType`] is ever reached: [`pi_abstract`] refuses
-/// the other two, and [`crate::rules::def`] refuses the syntax that builds
-/// them before this module is entered.
-fn equality_view_types(e: &EqualityView) -> Vec<Type> {
+/// This is upstream's `instance Free EqualityView`
+/// (`TypeChecking/Free/Generic.hs:285`):
+///
+/// ```haskell
+/// OtherType t                   -> freeVars t
+/// IdiomType t                   -> freeVars t
+/// EqualityType _r s _eq l t a b -> freeVars (s, l, (t, a, b))
+/// ```
+///
+/// The `EqualityType` arm is **not** optional bookkeeping: `splitTelForWith`
+/// decides which entries of Δ go into Δ₁ from exactly this set, so a
+/// `rewrite` whose equation mentions a pattern variable would otherwise be
+/// abstracted in a telescope that does not bind it.
+fn equality_view_free_terms(e: &EqualityView) -> Vec<TermId> {
     match e {
-        EqualityView::OtherType(t) | EqualityView::IdiomType(t) => vec![*t],
-        EqualityView::EqualityType(_) => Vec::new(),
+        EqualityView::OtherType(t) | EqualityView::IdiomType(t) => vec![t.term],
+        EqualityView::EqualityType(d) => {
+            let mut out = Vec::with_capacity(d.params.len() + 3);
+            out.extend(d.params.iter().map(|(_, t)| *t));
+            out.push(d.ty.1);
+            out.push(d.lhs.1);
+            out.push(d.rhs.1);
+            out
+        }
+    }
+}
+
+/// The [`SortId`]s an [`EqualityView`] is built from; the other half of
+/// [`equality_view_free_terms`].
+fn equality_view_free_sorts(e: &EqualityView) -> Vec<SortId> {
+    match e {
+        EqualityView::OtherType(t) | EqualityView::IdiomType(t) => vec![t.sort],
+        EqualityView::EqualityType(d) => vec![d.sort],
     }
 }
 
@@ -608,11 +639,44 @@ fn apply_subst_vtys(
                 EqualityView::IdiomType(t) => {
                     EqualityView::IdiomType(apply_subst_type(terms, Tier::Scratch, rho, *t))
                 }
-                other => other.clone(),
+                // `instance Subst EqualityTypeData`: everything but the range
+                // and the name of `_≡_` travels.  Leaving this as the identity
+                // — as it was while `rewrite` was refused — would silently keep
+                // a parent-context term inside a with-function's type.
+                EqualityView::EqualityType(d) => {
+                    EqualityView::EqualityType(Box::new(apply_subst_eqt(terms, rho, d)))
+                }
             };
             Arg::new(vt.info.clone(), (v, e))
         })
         .collect()
+}
+
+/// `applySubst` on an [`EqualityTypeData`]
+/// (`TypeChecking/Substitute.hs:1316`).
+fn apply_subst_eqt(
+    terms: &mut Terms,
+    rho: crate::syntax_internal::SubstId,
+    d: &crate::monad::builtin::EqualityTypeData,
+) -> crate::monad::builtin::EqualityTypeData {
+    let sort = crate::substitute::apply_subst_sort(terms, Tier::Scratch, rho, d.sort);
+    let params = d
+        .params
+        .iter()
+        .map(|(i, t)| (*i, apply_subst_term(terms, Tier::Scratch, rho, *t)))
+        .collect();
+    let ty = (d.ty.0, apply_subst_term(terms, Tier::Scratch, rho, d.ty.1));
+    let lhs = (d.lhs.0, apply_subst_term(terms, Tier::Scratch, rho, d.lhs.1));
+    let rhs = (d.rhs.0, apply_subst_term(terms, Tier::Scratch, rho, d.rhs.1));
+    crate::monad::builtin::EqualityTypeData {
+        range: d.range,
+        sort,
+        name: d.name,
+        params,
+        ty,
+        lhs,
+        rhs,
+    }
 }
 
 /// `splitTelForWith` (`TypeChecking/With.hs:101`).
@@ -719,14 +783,49 @@ pub fn with_arguments(vtys: &[Arg<(TermId, EqualityView)>]) -> TCM<Vec<Arg<TermI
                      needs getRefl)",
                 ))
             }
-            EqualityView::EqualityType(_) => {
-                return Err(TCErr::NotImplemented(
-                    "`rewrite` (TypeChecking/With.hs withArguments)",
-                ))
+            // `(prf, EqualityType _ _ _ _ _ v _) -> unArg v :| prf : []`
+            //
+            // The order is load-bearing and is the direction of the whole
+            // feature: the *left*-hand side of the equation is the
+            // with-expression that gets abstracted, and the proof follows it.
+            // Swapping the two abstracts by the proof and leaves the term
+            // alone, which is a wrong accept whenever the goal happens to stay
+            // well-typed.
+            EqualityView::EqualityType(ref d) => {
+                out.push(Arg::new(vt.info.clone(), d.lhs.1));
+                out.push(Arg::new(vt.info.clone(), vt.thing.0));
             }
         }
     }
     Ok(out)
+}
+
+/// `normalise` on an [`EqualityView`].
+///
+/// The `EqualityType` arm used to be the identity, which was harmless only
+/// while `rewrite` was refused: `withFunctionType` normalises `vtys` so that
+/// `absTerm`'s *syntactic* occurrence check has a chance of firing, and an
+/// un-normalised equation would abstract nothing.
+pub fn normalise_equality_view(tc: &mut Tc<'_>, e: &EqualityView) -> TCM<EqualityView> {
+    Ok(match e {
+        EqualityView::OtherType(t) => EqualityView::OtherType(normalise_ty(tc, *t)?),
+        EqualityView::IdiomType(t) => EqualityView::IdiomType(normalise_ty(tc, *t)?),
+        EqualityView::EqualityType(d) => {
+            let mut params = Vec::with_capacity(d.params.len());
+            for (i, t) in &d.params {
+                params.push((*i, crate::reduce::normalise(tc, *t)?));
+            }
+            EqualityView::EqualityType(Box::new(crate::monad::builtin::EqualityTypeData {
+                range: d.range,
+                sort: d.sort,
+                name: d.name,
+                params,
+                ty: (d.ty.0, crate::reduce::normalise(tc, d.ty.1)?),
+                lhs: (d.lhs.0, crate::reduce::normalise(tc, d.lhs.1)?),
+                rhs: (d.rhs.0, crate::reduce::normalise(tc, d.rhs.1)?),
+            }))
+        }
+    })
 }
 
 /// `normalise` on a [`Type`].
@@ -760,7 +859,17 @@ fn pi_abstract_term(
     ))
 }
 
-/// `piAbstract` (`TypeChecking/Abstract.hs:79`), for the one `EqualityView`
+/// `swap01` (`TypeChecking/Abstract.hs:299`):
+/// `applySubst (var 1 :# liftS 1 (raiseS 1))`, i.e. exchange de Bruijn 0 and 1.
+fn swap01(terms: &mut Terms, t: Type) -> Type {
+    let v1 = terms.var(Tier::Scratch, 1, &[]);
+    let r1 = raise_s(terms, 1);
+    let lifted = crate::substitute::lift_s(terms, 1, r1);
+    let rho = crate::substitute::cons_s(terms, v1, lifted);
+    apply_subst_type(terms, Tier::Scratch, rho, t)
+}
+
+/// `piAbstract` (`TypeChecking/Abstract.hs:79`), for the two `EqualityView`s
 /// this port elaborates.
 fn pi_abstract(tc: &mut Tc<'_>, vty: &Arg<(TermId, EqualityView)>, b: Type) -> TCM<Type> {
     match vty.thing.1 {
@@ -768,10 +877,104 @@ fn pi_abstract(tc: &mut Tc<'_>, vty: &Arg<(TermId, EqualityView)>, b: Type) -> T
         EqualityView::IdiomType(_) => Err(TCErr::NotImplemented(
             "`with … in eq` (the inspect idiom; TypeChecking/Abstract.hs piAbstract)",
         )),
-        EqualityView::EqualityType(_) => Err(TCErr::NotImplemented(
-            "`rewrite` (TypeChecking/Abstract.hs piAbstract)",
-        )),
+        EqualityView::EqualityType(ref d) => {
+            let d = d.clone();
+            pi_abstract_equality(tc, vty, &d, b)
+        }
     }
+}
+
+/// The `EqualityViewType` arm of `piAbstract` — what a `rewrite` clause
+/// desugars to:
+///
+/// `piAbstract (prf, Eq a v v') b[v,prf] = (w : a) (w' : Eq a w v') → b[w, w']`
+///
+/// Upstream (`TypeChecking/Abstract.hs:112`):
+///
+/// ```text
+/// s <- sortOf a
+/// let prfTy = equalityUnview eqt ; vTy = El s a
+/// b <- abstractType empty prfTy prf b
+/// b <- addContext ("w", prfTy) $ abstractType r (raise 1 vTy) (unArg $ raise 1 v) b
+/// return . funType "lhs" vTy . funType "equality" eqTy' . swap01 $ b
+///   where eqTy' = equalityUnview (raise 1 eqt){ _eqtLhs = _eqtLhs (raise 1 eqt) $> var 0 }
+/// ```
+///
+/// # The two abstractions, and why the order is the whole feature
+///
+/// The proof is abstracted **first** and the equation's *left*-hand side
+/// second, so that after `swap01` the binders come out as
+/// `(lhs : A) (equality : lhs ≡ v')`.  The generated with-clause matches `_`
+/// and `refl` against those two, and unifying `refl : lhs ≡ v'` forces
+/// `lhs := v'` — which is what turns the goal's occurrences of `v` into `v'`.
+///
+/// Abstracting `_eqtRhs` here instead would rewrite in the opposite direction
+/// and *still* produce a well-typed with-function, so a plain type error does
+/// not distinguish the two; `scripts/rewrite-oracle`'s `RejBackwards` and
+/// `AccDirection` rows are the must-fail for exactly that.
+///
+/// # Deviation: the range is `_eqtRange`, not an argument
+///
+/// Upstream threads the `rewrite` expression's range through
+/// `EqualityTypeData`'s own `_eqtRange` field, and so does this: the field had
+/// no reader in this port before `rewrite` landed.
+fn pi_abstract_equality(
+    tc: &mut Tc<'_>,
+    vty: &Arg<(TermId, EqualityView)>,
+    d: &crate::monad::builtin::EqualityTypeData,
+    b: Type,
+) -> TCM<Type> {
+    let prf = vty.thing.0;
+    let a = d.ty.1;
+    // `s <- sortOf a`.  This port's `sortOf` refuses where upstream's is
+    // `__IMPOSSIBLE__`; see its doc comment.
+    let s = crate::check_internal::sort_of(tc, a)?;
+    let v_ty = Type { sort: s, term: a };
+
+    // `b <- abstractType empty prfTy prf b`.  `empty` is upstream's "do not
+    // warn": failing to abstract the *proof* is not what "the rewrite did not
+    // fire" means.
+    let b = abs_type(&mut tc.st.terms, 0, prf, b);
+
+    // `addContext ("w", prfTy) $ abstractType r (raise 1 vTy) (raise 1 v) b`.
+    // The `addContext` is only needed for the report and for `sortOf`, both of
+    // which have already run; what is load-bearing is that `v` is raised over
+    // the binder the previous line introduced.
+    let lhs1 = raise(&mut tc.st.terms, Tier::Scratch, 1, d.lhs.1);
+    let b = abs_type(&mut tc.st.terms, 0, lhs1, b);
+
+    // `unless (null r || 0 `freeIn` c) $ warning RewritesNothing` (issue #7973).
+    if d.range != crate::monad::base::RangeId::NONE
+        && !crate::free::free_in(&tc.st.terms, 0, &b.term)
+    {
+        tc.st.warn(crate::monad::state::TCWarning {
+            range: d.range,
+            message: "'rewrite' did not apply".into(),
+        });
+    }
+
+    // `eqTy' = equalityUnview (raise 1 eqt){ _eqtLhs = … $> var 0 }`.
+    let rho1 = raise_s(&mut tc.st.terms, 1);
+    let mut eqt1 = apply_subst_eqt(&mut tc.st.terms, rho1, d);
+    eqt1.lhs = (eqt1.lhs.0, tc.st.terms.var(Tier::Scratch, 0, &[]));
+    let eq_ty = crate::monad::builtin::equality_unview(
+        tc,
+        &EqualityView::EqualityType(Box::new(eqt1)),
+    );
+
+    // `funType "lhs" vTy . funType "equality" eqTy' . swap01 $ b`.
+    let b = swap01(&mut tc.st.terms, b);
+    let dom_lhs = crate::rules::term::mk_dom(tc, &vty.info, v_ty);
+    let dom_eq = crate::rules::term::mk_dom(tc, &vty.info, eq_ty);
+    let mut tel = Tele::empty();
+    tel.extend(agda_utils::intern("lhs"), dom_lhs);
+    tel.extend(agda_utils::intern("equality"), dom_eq);
+    Ok(crate::telescope::tele_pi(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        &tel,
+        b,
+    ))
 }
 
 /// `withFunctionType Δ₁ vtys Δ₂ b` (`TypeChecking/With.hs:138`):
@@ -802,11 +1005,7 @@ pub fn with_function_type(
         let mut norm: Vec<Arg<(TermId, EqualityView)>> = Vec::with_capacity(vtys_owned.len());
         for vt in &vtys_owned {
             let v = crate::reduce::normalise(tc, vt.thing.0)?;
-            let e = match vt.thing.1 {
-                EqualityView::OtherType(t) => EqualityView::OtherType(normalise_ty(tc, t)?),
-                EqualityView::IdiomType(t) => EqualityView::IdiomType(normalise_ty(tc, t)?),
-                ref other => other.clone(),
-            };
+            let e = normalise_equality_view(tc, &vt.thing.1)?;
             norm.push(Arg::new(vt.info.clone(), (v, e)));
         }
 

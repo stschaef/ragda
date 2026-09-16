@@ -1,0 +1,21 @@
+# case                 eta   no-eta
+# Each row is one `bodies/<case>.body` compiled twice: once after
+# `records-eta.inc`, once after `records-noeta.inc`.  `ok` means exit 0 is
+# required from both binaries, `no` means non-zero is required from both.
+# The second column is the soundness column: a `no` there is a program that
+# `agda` refuses and that an implementation ignoring `no-eta-equality` accepts.
+Neutral                  ok    no
+NeutralWrongField        no    no
+NeutralSecond            ok    no
+NeutralSecondWrong       no    no
+NeutralT                 ok    no
+NeutralS                 no    no
+Direct                   ok    ok
+DirectWrong              no    no
+Param                    ok    no
+Nested                   ok    no
+NotFirstArg              ok    no
+NotFirstArgSecond        ok    no
+NotFirstArgWrong         no    no
+Catchall                 ok    no
+CatchallWrong            no    no

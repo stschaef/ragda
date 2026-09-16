@@ -1,0 +1,14 @@
+-- The must-fail sibling of `AccProof`: same goal, same clause, and the only
+-- difference is that the equation used is `bad : b == false`.  Rewriting by it
+-- turns `T b` into `T false = Empty`, which `unit` does not inhabit.
+--
+-- This is the row that catches "rewrote by an equality whose endpoints were
+-- never actually checked": if the desugaring did not really substitute the
+-- right-hand side into the goal, this file would be accepted.
+postulate
+  b    : Bool
+  good : b == true
+  bad  : b == false
+
+f : T b
+f rewrite bad = unit

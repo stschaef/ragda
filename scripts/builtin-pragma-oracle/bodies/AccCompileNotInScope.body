@@ -1,0 +1,4 @@
+-- A COMPILE pragma naming nothing.  Upstream `notInScopeWarning`s and drops
+-- it; the warning is benign, so the file still exits 0.  Measured against
+-- `agda` 2.9.0, which prints `warning: -W[no]NotInScope` and exits 0.
+{-# COMPILE ThereIsNoSuchBackend thereIsNoSuchName = whatever #-}

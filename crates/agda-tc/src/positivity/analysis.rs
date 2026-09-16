@@ -734,11 +734,51 @@ impl<'a> Analyser<'a> {
     /// [`PositivityPolicy::matched_args`]: `Mixed` for Agda, `StrictPos` for
     /// Mikan (`21fcc92e44`).  Everything else about the function is identical
     /// between the dialects.
-    fn add_clause_arg_matches(&mut self, pats: &[Pattern<crate::syntax_internal::DBPatVar>], ctx: Ctx) {
+    /// # `absurd`: the deviation this port has to compensate for here
+    ///
+    /// Upstream's `checkLHS` **splits** on an absurd pattern, so the clause
+    /// arrives with a properly-matching pattern in that position and
+    /// `properlyMatching` says `True`.  This port does not split: `rules::lhs`
+    /// "binds a telescope slot named `()` and records the emptiness
+    /// obligation" (see `rules::def`'s header), so `f ()` arrives as a plain
+    /// `VarP` — and `properly_matching(VarP) == false`.
+    ///
+    /// That is a **wrong accept**, and a measured one.  With
+    ///
+    /// ```agda
+    /// abort : (A : Set) {_ : ⊥} → A
+    /// abort A {}
+    /// test : (x y : ⊥) → abort Bool {x} ≡ abort Bool {y}
+    /// test x y = refl
+    /// ```
+    ///
+    /// (`~/agda/test/Fail/Issue2580`), the `⊥` argument was `Unused`, hence
+    /// `Nonvariant`, hence **skipped by `conversion::compare_elims`**, so the
+    /// two sides compared equal and `refl` checked.  `agda` 2.9.0 rejects it
+    /// `[UnequalTerms]`, and `-v tc.polarity.set:20` shows why: it gets
+    /// `Polarity of abort from positivity: [_, *]` — the second argument is
+    /// `Invariant` precisely because the absurd clause matched on it.
+    ///
+    /// The name the slot gets is not usable as the test: `use_names_from_pattern`
+    /// only writes `()` for a **visible** absurd pattern, and Issue2580's is
+    /// hidden.  What is always true of an absurd clause is that it has **no
+    /// body**, so that is the test.
+    ///
+    /// It is an over-approximation: upstream would mark only the absurd
+    /// position, this marks every top-level argument of that clause.  The
+    /// error is in the direction of *more* `Invariant`, hence more arguments
+    /// compared, hence more rejection — the direction this build is allowed to
+    /// be wrong in.  It goes away when `rules::lhs` splits on absurd patterns.
+    fn add_clause_arg_matches(
+        &mut self,
+        pats: &[Pattern<crate::syntax_internal::DBPatVar>],
+        absurd: bool,
+        ctx: Ctx,
+    ) {
         let occ = self.policy.matched_args;
         let ctx = self.under_path_set_occ(ctx, Step::Matched, occ);
         for (i, p) in pats.iter().enumerate() {
-            if properly_matching(p) {
+            if absurd || properly_matching(p) {
                 let iu = u32::try_from(i).unwrap_or(u32::MAX);
                 self.add_edge(Range::default(), Node::ArgNode(ctx.top_def, iu), ctx);
             }
@@ -781,7 +821,7 @@ impl<'a> Analyser<'a> {
             return;
         }
 
-        self.add_clause_arg_matches(pats, base);
+        self.add_clause_arg_matches(pats, body.is_none(), base);
 
         // `collectArgs`: map each pattern variable's de Bruijn index to the
         // top-level argument it was bound in.

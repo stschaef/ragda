@@ -835,17 +835,81 @@ fn pi_types_compare_domain_and_codomain() {
     assert!(super::equal_type(&mut tc, aa, ab).is_err());
 }
 
+/// A name for `both_absurd`'s guard to read, interned so that `Terms::qname`
+/// can find it.  `QNameId` is the index into that table, so the returned
+/// handle is what the rest of the fixture must use.
+fn intern_named(fx: &mut Fix, s: &str) -> QNameId {
+    use agda_syntax::abstract_syntax::name::{ModuleName, Name, NameId, QName};
+    use agda_syntax::concrete::name::{Name as CName, NameInScope, NamePart};
+    use agda_syntax::fixity::Fixity_;
+    use agda_syntax::position::Range;
+    use agda_syntax::top_level_module_name::boot::ModuleNameHash;
+    use agda_utils::{intern, List1};
+    let cn = |t: &str| CName::Name {
+        range: Range::None,
+        in_scope: NameInScope::InScope,
+        parts: List1::from_vec(vec![NamePart::Id(intern(t))]).unwrap(),
+    };
+    let mk = |t: &str, id: u64| Name {
+        id: NameId(id, ModuleNameHash(7)),
+        concrete: cn(t),
+        canonical: cn(t),
+        binding_site: Range::None,
+        fixity: Fixity_::default(),
+        is_record_name: false,
+    };
+    let n = fx.st.terms.qnames().len() as u64;
+    fx.st.terms.intern_qname(QName::new(
+        ModuleName::from_list(vec![mk("M", 1000 + n)]),
+        mk(s, n),
+    ))
+}
+
+/// `bothAbsurd` is about the **generated** `.absurdlambda`, not about any
+/// function with a bodiless clause.
+///
+/// This test used to assert the opposite — that two bodiless functions with
+/// arbitrary names compare equal — which is what made
+/// `~/agda/test/Fail/Issue2580` exit 0: `abort A {}` is bodiless, so
+/// `abort Bool {x}` and `abort Bool {y}` took this arm and were never
+/// compared at all.  `agda` 2.9.0 reports `[UnequalTerms]`.
+#[test]
+fn both_absurd_needs_the_generated_name_not_just_a_missing_body() {
+    let mut fx = fix();
+    let a = fx.postulate_type(1);
+    // Two bodiless functions the *user* could have written.
+    let f = intern_named(&mut fx, "abort");
+    let g = intern_named(&mut fx, "abort2");
+    fx.absurd_fun(f.0, a);
+    fx.absurd_fun(g.0, a);
+    assert!(
+        !both_absurd(&fx.tc(), f, g),
+        "a user-written absurd match is not an absurd lambda"
+    );
+    let ft = fx.st.terms.def(Tier::Persistent, f, &[]);
+    let gt = fx.st.terms.def(Tier::Persistent, g, &[]);
+    let mut tc = fx.tc();
+    assert!(
+        super::equal_term(&mut tc, a, ft, gt).is_err(),
+        "two distinct heads must not compare equal"
+    );
+}
+
+/// The other half: the generated name *does* take the arm, provided the
+/// double check upstream also makes (a single clause with no body) passes.
 #[test]
 fn both_absurd_lambdas_are_equal() {
     let mut fx = fix();
     let a = fx.postulate_type(1);
-    fx.absurd_fun(5, a);
-    fx.absurd_fun(6, a);
-    assert!(both_absurd(&fx.tc(), QNameId(5), QNameId(6)));
-    let f = fx.st.terms.def(Tier::Persistent, QNameId(5), &[]);
-    let g = fx.st.terms.def(Tier::Persistent, QNameId(6), &[]);
+    let f = intern_named(&mut fx, ".absurdlambda");
+    let g = intern_named(&mut fx, ".absurdlambda");
+    fx.absurd_fun(f.0, a);
+    fx.absurd_fun(g.0, a);
+    assert!(both_absurd(&fx.tc(), f, g));
+    let ft = fx.st.terms.def(Tier::Persistent, f, &[]);
+    let gt = fx.st.terms.def(Tier::Persistent, g, &[]);
     let mut tc = fx.tc();
-    assert!(super::equal_term(&mut tc, a, f, g).is_ok());
+    assert!(super::equal_term(&mut tc, a, ft, gt).is_ok());
 }
 
 /* -------------------------------------------------------------------------- */

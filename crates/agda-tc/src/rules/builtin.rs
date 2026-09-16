@@ -106,10 +106,16 @@
 //!   gate on `optCubical`, which `agda-tc` does not see.  Binding them without
 //!   the gate would accept cubical programs under `--without-K`, so they are
 //!   refused.
-//! * **`verifyPath`, `builtinSizeHook`, `builtinPathPHook`,
-//!   `addHaskellPragma`, `setConstTranspAxiom`.**  The first three belong to
-//!   builtins this table does not carry; the last two only affect compilation,
-//!   which this build does not do.  (`inductiveCheck`, `checkBuiltinBool` and
+//! * **`verifyPath`, `builtinPathPHook`, `addHaskellPragma`,
+//!   `setConstTranspAxiom`, `builtinSizeHook`.**  The first two belong to
+//!   builtins this table does not carry.  `addHaskellPragma` only affects
+//!   compilation, which this build does not do.  `setConstTranspAxiom` writes
+//!   `Axiom{ axiomConstTransp = True }`, a field that **nothing in Agda 2.9.0
+//!   reads** — the only occurrences of `axiomConstTransp` in `src/full/` are
+//!   its declaration, the `pattern Axiom` synonym naming it, and the five
+//!   writers in `Rules/Builtin.hs` — so there is no observable behaviour to
+//!   port.  `builtinSizeHook` is a no-op off `sizeBuiltins`, and no builtin
+//!   this table carries is in that list.  (`inductiveCheck`, `checkBuiltinBool` and
 //!   the seven `verify*` hooks *are* ported — they guard builtins that are
 //!   carried, and a carried builtin without its guard is the wrong accept this
 //!   module exists to prevent.)
@@ -264,7 +270,10 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         // `(builtinLevel |-> builtinPostulate tLevelUniv)`.
         //
         // Upstream additionally runs `setConstTranspAxiom` and
-        // `addHaskellPragma q "= type ()"`; both are compilation-only.
+        // `addHaskellPragma q "= type ()"`.  The second is compilation-only;
+        // the first is not, but the `axiomConstTransp` field it writes has no
+        // reader anywhere in Agda 2.9.0 — see the seven-postulate block below,
+        // which measured that rather than assuming it.
         B::BuiltinLevel => D::Postulate(common::relevant(), t_level_univ),
         // `(builtinLevelZero |-> BuiltinPrim PrimLevelZero (const $ return ()))`
         // and its two siblings.  The types are `Primitive.hs`'s
@@ -278,6 +287,68 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
             t_level_to_level_to_level,
             verify_nothing,
         ),
+
+        // ---- the seven opaque base types ----------------------------------
+        //
+        // Every one of these is `builtinPostulate tset` upstream, verbatim,
+        // except `IO` which is `builtinPostulate (tset --> tset)`:
+        //
+        //     (builtinWord64   |-> builtinPostulate tset)
+        //     (builtinFloat    |-> builtinPostulate tset)
+        //     (builtinChar     |-> builtinPostulate tset)
+        //     (builtinString   |-> builtinPostulate tset)
+        //     (builtinQName    |-> builtinPostulate tset)
+        //     (builtinAgdaMeta |-> builtinPostulate tset)
+        //     (builtinIO       |-> builtinPostulate (tset --> tset))
+        //
+        // There is no verification hook to withhold and no type to get wrong:
+        // the whole content of the descriptor is "a postulate of type `Set`",
+        // and [`bind_builtin_info`]'s `Postulate` arm already runs upstream's
+        // two checks in full — `checkExpr e tset`, then `Axiom{} <- theDef`,
+        // else `BuiltinMustBePostulate`.  That is why these seven go in as a
+        // block while `SIGMA`, `INTEGER` and the reflection groups do not:
+        // those need a type builder or a `bind*` hook that is not here yet.
+        //
+        // # What upstream does that this does not
+        //
+        // `bindBuiltinInfo`'s `Postulate` arm runs, for five of these seven:
+        //
+        // ```haskell
+        // when (s == builtinChar)   $ setConstTranspAxiom q >> addHaskellPragma q "= type Char"
+        // when (s == builtinString) $ setConstTranspAxiom q >> addHaskellPragma q "= type Data.Text.Text"
+        // when (s == builtinFloat)  $ setConstTranspAxiom q >> addHaskellPragma q "= type Double"
+        // when (s == builtinWord64) $ setConstTranspAxiom q >> addHaskellPragma q "= type MAlonzo.RTE.Word64"
+        // ```
+        //
+        // `addHaskellPragma` is compilation only.  `setConstTranspAxiom` sets
+        // `Axiom{ axiomConstTransp = True }` — and in Agda 2.9.0 that field is
+        // **write-only**: `grep -rn 'axiomConstTransp\|constTranspAxiom'
+        // src/full/` finds the record field, the `pattern Axiom` synonym that
+        // names it, and these five writers, and no reader anywhere.  So the
+        // port drops it rather than adding a field nothing consults, which is
+        // the same conclusion (though for a different reason) that the
+        // `BuiltinLevel` row above already recorded; its note said
+        // "compilation-only", which was wrong about `setConstTranspAxiom` and
+        // is corrected here.
+        //
+        // `builtinSizeHook` is also skipped for all seven: it is a no-op for
+        // every builtin that is not in `sizeBuiltins`, and none of these is.
+        //
+        // # Dialect
+        //
+        // `WORD64` and `IO` are Agda-only (`agda_syntax::builtin`'s header
+        // lists the fork); Mikan's `coreBuiltins` has neither.  They go in
+        // here with the rest of the Agda table, which is what every other row
+        // of this function already does — the Mikan set is to be expressed as
+        // a filter over this one when the dialect flag lands, not as a second
+        // copy.
+        B::BuiltinWord64
+        | B::BuiltinFloat
+        | B::BuiltinChar
+        | B::BuiltinString
+        | B::BuiltinQName
+        | B::BuiltinAgdaMeta => D::Postulate(common::relevant(), t_set),
+        B::BuiltinIO => D::Postulate(common::relevant(), t_set_to_set),
 
         // ---- the four `Agda.Builtin` data types with no verification hook --
         //
@@ -338,6 +409,25 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         B::BuiltinList => D::Data(t_set_to_set, &[B::BuiltinNil, B::BuiltinCons]),
         B::BuiltinNil => D::DataCons(t_nil),
         B::BuiltinCons => D::DataCons(t_cons),
+
+        // ---- `Agda.Builtin.Maybe` ------------------------------------------
+        //
+        // ```haskell
+        // (builtinMaybe   |-> BuiltinData (tset --> tset) [builtinNothing, builtinJust])
+        // (builtinNothing |-> BuiltinDataCons (hPi "A" tset (el (tMaybe v0))))
+        // (builtinJust    |-> BuiltinDataCons (hPi "A" tset (tv0 --> el (tMaybe v0))))
+        // ```
+        //
+        // Structurally `LIST` with one constructor's argument dropped, and it
+        // goes in for the same reason that block did: `bindBuiltinData` checks
+        // the source `just : {a} {A : Set a} → A → Maybe A` against the
+        // monomorphic `{A : Set} → A → Maybe A`, which needs the implicit
+        // insertion and the `absBody` fix that `LIST` already proved out —
+        // `Agda/Builtin/List.agda` is the same `{a} (A : Set a)` shape and
+        // checks to exit 0 on this build.
+        B::BuiltinMaybe => D::Data(t_set_to_set, &[B::BuiltinNothing, B::BuiltinJust]),
+        B::BuiltinNothing => D::DataCons(t_nothing),
+        B::BuiltinJust => D::DataCons(t_just),
 
         // ---- Agda.Primitive.Cubical ---------------------------------------
         //
@@ -583,17 +673,28 @@ fn h_pi_set(tc: &mut Tc<'_>, name: &str, body: Type) -> TCM<Type> {
 /// Applying the stored term carries the solved parameters with it, whatever
 /// they are, which is what `<@>` does.
 fn t_list_v0(tc: &mut Tc<'_>) -> TCM<Type> {
-    let list = get_builtin(tc, BuiltinId::BuiltinList).ok_or_else(|| {
-        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
-            BuiltinId::BuiltinList,
-        ))
+    t_builtin_at_v0(tc, BuiltinId::BuiltinList)
+}
+
+/// `el (tMaybe v0)`: the `MAYBE` counterpart of [`t_list_v0`], and every word
+/// of that function's note applies here for the same reason —
+/// `Agda/Builtin/Maybe.agda` is `data Maybe {a} (A : Set a)`, so the stored
+/// term already carries the solved `{lzero}`.
+fn t_maybe_v0(tc: &mut Tc<'_>) -> TCM<Type> {
+    t_builtin_at_v0(tc, BuiltinId::BuiltinMaybe)
+}
+
+/// The shared body of [`t_list_v0`] and [`t_maybe_v0`]: `el (b <@> v0)`.
+fn t_builtin_at_v0(tc: &mut Tc<'_>, b: BuiltinId) -> TCM<Type> {
+    let f = get_builtin(tc, b).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(b))
     })?;
     let v0 = tc.st.terms.var(Tier::Scratch, 0, &[]);
     let info = tc.st.terms.intern_arg_info(default_arg_info());
     let term = crate::substitute::apply_elims(
         &mut tc.st.terms,
         Tier::Scratch,
-        list,
+        f,
         &[crate::syntax_internal::Elim::Apply(info, v0)],
     );
     let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
@@ -947,6 +1048,20 @@ fn t_cons(tc: &mut Tc<'_>) -> TCM<Type> {
     let out = t_list_v0(tc)?;
     let inner = arrow(tc, tail, out);
     let body = arrow(tc, head, inner);
+    h_pi_set(tc, "A", body)
+}
+
+/// `(builtinNothing |-> BuiltinDataCons (hPi "A" tset (el (tMaybe v0))))`.
+fn t_nothing(tc: &mut Tc<'_>) -> TCM<Type> {
+    let body = t_maybe_v0(tc)?;
+    h_pi_set(tc, "A", body)
+}
+
+/// `(builtinJust |-> BuiltinDataCons (hPi "A" tset (tv0 --> el (tMaybe v0))))`.
+fn t_just(tc: &mut Tc<'_>) -> TCM<Type> {
+    let head = t_v0(tc)?;
+    let out = t_maybe_v0(tc)?;
+    let body = arrow(tc, head, out);
     h_pi_set(tc, "A", body)
 }
 
@@ -1930,7 +2045,11 @@ fn bind_builtin_info(
                 BuiltinId::BuiltinUnit => bind_builtin_unit(tc, v),
                 // `bindBuiltinData`: the only datatypes whose constructors are
                 // bound *by the type's own pragma*, ordered by arity.
-                BuiltinId::BuiltinNat | BuiltinId::BuiltinList => bind_builtin_data(tc, b, cs, v),
+                // `| s == builtinList -> bindBuiltinData s v`
+                // `| s == builtinMaybe -> bindBuiltinData s v`
+                BuiltinId::BuiltinNat | BuiltinId::BuiltinList | BuiltinId::BuiltinMaybe => {
+                    bind_builtin_data(tc, b, cs, v)
+                }
                 _ => bind_builtin_name(tc, b, v),
             }
         }
@@ -2540,6 +2659,84 @@ mod tests {
                 "{b:?} should be a BuiltinSort"
             );
             assert_eq!(builtin_kind_of_name(b), Some(KindOfName::PrimName));
+        }
+    }
+
+    /// The seven `builtinPostulate` rows, transcribed from `coreBuiltins`
+    /// lines 104-113.  The *kind* matters as much as the presence: a
+    /// `BuiltinPostulate` is `AxiomName`, and `builtinKindOfName` is what the
+    /// scope checker consults, so a row typed as `Data` by mistake would bind
+    /// the name at the wrong `KindOfName` and never be noticed by the type
+    /// check that follows.
+    #[test]
+    fn the_seven_opaque_base_types_are_postulates() {
+        use BuiltinId as B;
+        for b in [
+            B::BuiltinWord64,
+            B::BuiltinFloat,
+            B::BuiltinChar,
+            B::BuiltinString,
+            B::BuiltinQName,
+            B::BuiltinAgdaMeta,
+            B::BuiltinIO,
+        ] {
+            assert!(
+                matches!(
+                    find_builtin_info(b),
+                    Some(BuiltinDescriptor::Postulate(Relevance::Relevant(_), _))
+                ),
+                "{b:?} should be a BuiltinPostulate"
+            );
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::AxiomName));
+        }
+    }
+
+    /// `MAYBE` is a `BuiltinData` with exactly the two constructors upstream
+    /// lists, in upstream's order.  The *list* is what `bindBuiltinData` pairs
+    /// against the datatype's own constructors by arity, so a row naming them
+    /// in the wrong set is a mis-binding this test catches and a type check
+    /// cannot.
+    #[test]
+    fn maybe_is_data_with_nothing_and_just() {
+        use BuiltinId as B;
+        match find_builtin_info(B::BuiltinMaybe) {
+            Some(BuiltinDescriptor::Data(_, cs)) => {
+                assert_eq!(cs, &[B::BuiltinNothing, B::BuiltinJust]);
+            }
+            _ => panic!("MAYBE should be a BuiltinData"),
+        }
+        assert_eq!(builtin_kind_of_name(B::BuiltinMaybe), Some(KindOfName::DataName));
+        for c in [B::BuiltinNothing, B::BuiltinJust] {
+            assert!(matches!(
+                find_builtin_info(c),
+                Some(BuiltinDescriptor::DataCons(_))
+            ));
+            assert_eq!(builtin_kind_of_name(c), Some(KindOfName::ConName));
+        }
+    }
+
+    /// The table is *partial on purpose*: an entry that is not transcribed
+    /// must stay `None` so that `bind_builtin` refuses rather than binding
+    /// something it has not checked.  These are the ones this wave left out
+    /// and the next wave should pick up, so the test is also the list.
+    #[test]
+    fn the_withheld_rows_are_still_withheld() {
+        use BuiltinId as B;
+        for b in [
+            B::BuiltinSigma,
+            B::BuiltinInteger,
+            B::BuiltinIntegerPos,
+            B::BuiltinIntegerNegSuc,
+            B::BuiltinArg,
+            B::BuiltinAbs,
+            B::BuiltinArgInfo,
+            B::BuiltinAgdaLiteral,
+            B::BuiltinAgdaPattern,
+        ] {
+            assert!(
+                find_builtin_info(b).is_none(),
+                "{b:?} has no transcribed check yet; it must stay refused"
+            );
         }
     }
 
