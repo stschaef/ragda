@@ -81,6 +81,31 @@
 # -- a visible binder is not supplied either -- which is the point of pairing
 # them.  Re-instating it turns the seven back green.
 #
+# # What this feature is worth, measured at `port/parser-reconciliation`
+# # 8e34fa2
+#
+# Baseline built from that tip's `crates/` into a private `CARGO_TARGET_DIR`;
+# the change is three commits on top of it.  `scripts/score.sh`, cold:
+#
+#   Succeed  350 -> 355     Fail  795 -> 802     TOTAL  1159 -> 1171
+#
+# **+12 gained, 0 lost**, by name.  `scripts/sweep-corpora.sh`:
+#
+#   Fail     exit 0    2 ->   2   (Issue2723, Issue4723 — both agda-parity)
+#            exit 42 890 -> 900
+#   Succeed  exit 0  365 -> 370
+#            exit 42 223 -> 239
+#
+# 22 `Succeed` cases move, 5 to exit 0 and 17 from 86 to 42.  Exactly one moves
+# the other way, `Issue1915` 42 -> 86, and that is the `instance`-record-field
+# refusal: a rejection either way, now the honest kind.  Nothing anywhere moves
+# from exit 0 to non-zero.
+#
+# `Agda/Builtin/From{Nat,Neg,String}.agda` were blocked on precisely this
+# refusal and are no longer: all three now stop at the *termination* post-pass
+# (`Agda.Builtin.Nat._+_` calls itself and `Agda.Termination.TermCheck` is
+# unported), which is a different and pre-existing gap.
+#
 # # The `-i` asymmetry, which has cost measurements before
 #
 # `ragda` needs `-i $AGDA_REFERENCE_REPO/src/data/lib/prim`; real `agda` must
