@@ -88,6 +88,20 @@ byte-identical. The brief that asked for it said *"almost nothing in the corpus,
 
 What it *was* worth is soundness. See the next block.
 
+**The next measured step on this route is `termination_ran`'s `d.copy` gate.**
+It is `if d.copy { return None; }` over the whole signature: one copied
+definition anywhere and the entire `Ran` route declines, for every definition in
+the file. That is a bigger hammer than the *coverage* audit uses on the same
+hazard (which excludes copies one definition at a time), and it is what all four
+remaining `Nat._+_` cases now stop at — verified individually. Narrowing it is
+not a free win: `monad::signature::copy_def_` stamps a copy's synthesised clause
+`ClauseRecursive::NotRecursive` as a **literal**, which is the `terminates:
+Some(true)` bug in another costume, and `scripts/cert-oracle.sh`'s `RejCopyTerm`
+and `RejCopyTermFun` are there because a module application *can* be recursive.
+Whoever takes it needs the `PrimitiveData::terminates` construction applied to
+`copy_def_` — an honest ledger at the one place the copy is made — not a
+narrower `if`.
+
 #### The audit was answering `Ran` over definitions it had never looked at
 
 `termination_ran` recognised a footprint on a `Defn::Function` and on a
@@ -127,7 +141,7 @@ The brief's figures (~48 and ~58) were wrong in **both** directions, and the
 |---|---|
 | `the termination checker could not extract the whole call graph` | **18** (brief said ~48) |
 | `the coverage checker met a definition it cannot analyse` | **69** (brief said ~58) |
-| `the call graph has a cycle` | **28**, of which 4 are `Nat._+_` |
+| `the call graph has a cycle` | **28**, of which 4 are `Nat._+_`; the other 24 are the user's own recursion, and all but four of those name a *type* rather than a function (`_.R`, `_.Stream`, `Issue907.Glob`, `TerminationInfiniteRecord.Empty`, …) — unverified whether each is a record, but that is where to look first |
 | `but the post-pass audit could not discharge Termination.TermCheck` | **29** |
 | `Termination.TermCheck` **anywhere** in the message | **152** — but **101** of those are the `--sized-types` refusal, which only *mentions* `Termination/TermCheck.hs`'s `compareVarVar` |
 
