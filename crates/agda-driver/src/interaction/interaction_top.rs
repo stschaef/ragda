@@ -147,6 +147,31 @@ pub enum LoadResult {
     Undecided { detail: String },
 }
 
+/// `cmd_load'`'s continuation, as far as a successful load can act on it.
+///
+/// Upstream `cmd_load'` takes a `CheckResult -> CommandM ()`.  Its three
+/// callers pass three different things, and the difference is visible in the
+/// transcript:
+///
+/// | caller | continuation | what a clean load prints |
+/// |---|---|---|
+/// | `Cmd_load` | `interpret $ Cmd_metas AsIs` | `*All Goals*` (or `*All Done*`) |
+/// | `Cmd_load_no_metas` | `raiseNonFatalErrors` + an assertion | nothing |
+/// | `Cmd_compile` | the backend | not ported |
+///
+/// This is an enum rather than a closure because those are the only two
+/// shapes this crate can produce: the third needs a backend, and a closure
+/// parameter would suggest there is a fourth.  The variants are consumed in
+/// [`Session::cmd_load`]'s `LoadResult::Checked` arm and nowhere else — a
+/// failing load runs no continuation upstream either.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AfterLoad {
+    /// `Cmd_load`: `interpret $ Cmd_metas AsIs`.
+    ShowGoals,
+    /// `Cmd_load_no_metas`: nothing an unsupported-free path can observe.
+    Nothing,
+}
+
 /// How a [`Interaction::Cmd_load`] reaches the front end.
 ///
 /// # Deviation from the Haskell original
@@ -464,10 +489,18 @@ impl Session {
     /// [`Unimplemented`], which the frontends render as an error in the
     /// `*Error*` buffer — never a `"Checked"` status and never an empty goal
     /// list.
+    ///
+    /// `after` is `cmd_load'`'s continuation argument, the one thing that
+    /// differs between its two callers here.  It matters: the continuation is
+    /// the *only* place a successful load emits anything beyond the status
+    /// line, and giving `Cmd_load_no_metas` `Cmd_load`'s continuation would
+    /// make a clean load answer with an `*All Goals*` buffer upstream never
+    /// sends.  See [`AfterLoad`].
     fn cmd_load(
         &mut self,
         file: &str,
         argv: &[String],
+        after: AfterLoad,
         loader: &mut dyn FileLoader,
     ) -> Vec<Response> {
         self.state.interaction_points.clear();
@@ -520,12 +553,22 @@ impl Session {
                 // `test/interaction/Issue1036`'s comment ("There should not be
                 // a (Checked) status for this module!") is about.
                 self.state.checked = warnings.is_empty();
-                // `cmd_load' ... $ \_ -> interpret $ Cmd_metas AsIs`, whose
-                // body is `display_info . Info_AllGoalsWarnings ms =<<
-                // getWarningsAndNonFatalErrors`.
-                out.extend(self.display_info(DisplayInfo::Info_AllGoalsWarnings(
-                    AllGoalsWarnings::no_goals(warnings, Vec::new()),
-                )));
+                match after {
+                    // `cmd_load' ... $ \_ -> interpret $ Cmd_metas AsIs`,
+                    // whose body is `display_info . Info_AllGoalsWarnings ms
+                    // =<< getWarningsAndNonFatalErrors`.
+                    AfterLoad::ShowGoals => {
+                        out.extend(self.display_info(DisplayInfo::Info_AllGoalsWarnings(
+                            AllGoalsWarnings::no_goals(warnings, Vec::new()),
+                        )));
+                    }
+                    // `\ result -> Imp.raiseNonFatalErrors result;
+                    // unlessM (null <$> getOpenMetas) __IMPOSSIBLE__` — a
+                    // raise that cannot fire on this path and an assertion.
+                    // No `display_info` at all: `Cmd_load_no_metas` answers a
+                    // clean load with the status line and nothing else.
+                    AfterLoad::Nothing => {}
+                }
                 return out;
             }
             LoadResult::Rejected { message, jump_to } => (message, jump_to),
@@ -648,11 +691,24 @@ impl Session {
             // `cmd_load' m argv True TypeCheck $ \_ -> interpret (Cmd_metas AsIs)`.
             // The continuation only runs on success, which cannot happen
             // here, so it is not reachable and not written.
-            Cmd_load(m, argv) => Ok(self.cmd_load(m, argv, loader)),
-            // `cmd_load' m [] False TypeCheck`: same load, but unsolved metas
-            // are an error.  Nothing downstream of the load can distinguish
-            // the two yet, since neither reaches the meta store.
-            Cmd_load_no_metas(m) => Ok(self.cmd_load(m, &[], loader)),
+            Cmd_load(m, argv) => Ok(self.cmd_load(m, argv, AfterLoad::ShowGoals, loader)),
+            // `cmd_load' m [] allowMetas TypeCheck $ \ result ->
+            //    Imp.raiseNonFatalErrors result
+            //    unlessM (null <$> getOpenMetas) __IMPOSSIBLE__`
+            // with `allowMetas = False`.
+            //
+            // Two differences from `Cmd_load`, and both are real:
+            //
+            // * the continuation displays *nothing*, so a clean load ends at
+            //   the status line.  Sending `Cmd_load`'s `*All Goals*` here
+            //   would be a response upstream does not send.
+            // * `allowMetas = False` clears `optAllowUnsolved` for the load.
+            //   This port has no `--allow-unsolved-metas`: a load whose
+            //   certificate has an unsolved interaction point is refused
+            //   either way, which is at least as strict as the flag makes
+            //   `agda`, so the stricter setting needs nothing here.  It would
+            //   need something the day `--allow-unsolved-metas` is honoured.
+            Cmd_load_no_metas(m) => Ok(self.cmd_load(m, &[], AfterLoad::Nothing, loader)),
 
             Cmd_metas(..)
             | Cmd_constraints(..)
@@ -716,7 +772,11 @@ impl Session {
         if !independent(cmd) && !self.is_current_file(&iotcm.current_file) {
             // `when (Just currentAbs /= (currentFilePath <$> cf)) $
             //    cmd_load' current [] True mode $ \_ -> return ()`.
-            out = self.cmd_load(&iotcm.current_file, &[], loader);
+            //
+            // The continuation is `return ()`, not `Cmd_metas`: an implicit
+            // load is the *prologue* to some other command, and upstream does
+            // not interleave a goal list into that command's transcript.
+            out = self.cmd_load(&iotcm.current_file, &[], AfterLoad::Nothing, loader);
             // `cf <- fromMaybe __IMPOSSIBLE__ <$> gets theCurrentFile`: the
             // load either set the current file or threw, and a throw means
             // `handleCommand` never reaches `interpret cmd`.  So a load that
@@ -978,6 +1038,87 @@ mod tests {
         assert!(matches!(rs[6], Response::Resp_Status(_)));
         assert_eq!(rs.len(), 7);
         assert!(!s.status().checked);
+    }
+
+    /// A loader that accepts everything, so that the success arm of
+    /// [`Session::cmd_load`] is exercised.  It is *not* a licence to say a
+    /// module is correct: nothing outside `#[cfg(test)]` can construct it,
+    /// and the real loader (`agda-cli`'s `PipelineLoader`) can only build
+    /// `LoadResult::Checked` from a `Verdict::Checked` certificate.
+    struct AcceptAll;
+
+    impl FileLoader for AcceptAll {
+        fn load(&mut self, _file: &str, _argv: &[String]) -> LoadResult {
+            LoadResult::Checked {
+                warnings: Vec::new(),
+                module: None,
+            }
+        }
+    }
+
+    /// The `DisplayInfo`s of a transcript, in order.
+    fn infos(rs: &[Response]) -> Vec<&DisplayInfo> {
+        rs.iter()
+            .filter_map(|r| match r {
+                Response::Resp_DisplayInfo(i) => Some(i),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `cmd_load'`'s continuation is the *only* thing that differs between
+    /// `Cmd_load` and `Cmd_load_no_metas`, and it is visible in the
+    /// transcript: `Cmd_load` runs `interpret $ Cmd_metas AsIs` and prints an
+    /// `Info_AllGoalsWarnings`; `Cmd_load_no_metas` runs
+    /// `raiseNonFatalErrors` plus an assertion and prints nothing.
+    #[test]
+    fn cmd_load_no_metas_does_not_answer_with_a_goal_list() {
+        let mut s = session();
+        let with_goals = s
+            .interpret(
+                &Interaction::Cmd_load("F.agda".into(), vec![]),
+                &mut AcceptAll,
+            )
+            .unwrap();
+        assert!(
+            infos(&with_goals)
+                .iter()
+                .any(|i| matches!(i, DisplayInfo::Info_AllGoalsWarnings(..))),
+            "Cmd_load runs `interpret $ Cmd_metas AsIs`"
+        );
+
+        let mut s = session();
+        let quiet = s
+            .interpret(&Interaction::Cmd_load_no_metas("F.agda".into()), &mut AcceptAll)
+            .unwrap();
+        assert!(
+            infos(&quiet).is_empty(),
+            "Cmd_load_no_metas displays nothing on a clean load, got {:?}",
+            infos(&quiet)
+        );
+        // It is still a load: the status line says so, and the file is now
+        // the current one.
+        assert!(s.status().checked);
+    }
+
+    /// The implicit load `runInteraction` does for a non-independent command
+    /// in an unloaded file is `cmd_load' ... $ \_ -> return ()`, so it does
+    /// not splice a goal list into the other command's transcript either.
+    #[test]
+    fn an_implicit_load_does_not_splice_in_a_goal_list() {
+        let mut s = session();
+        let rs = s
+            .run_interaction(
+                &iotcm(r#"IOTCM "F.agda" None Indirect (Cmd_goal_type AsIs 0 noRange "")"#),
+                &mut AcceptAll,
+            )
+            .unwrap_or_else(|e| e.into_responses(Status::default()));
+        assert!(
+            !infos(&rs)
+                .iter()
+                .any(|i| matches!(i, DisplayInfo::Info_AllGoalsWarnings(..))),
+            "the implicit load's continuation is `return ()`"
+        );
     }
 
     #[test]

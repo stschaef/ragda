@@ -20,11 +20,14 @@
 #   (agda2-info-action "*All Done*" ...)   -- there is nothing outstanding
 #   ((last . 1) . (agda2-goals-action '()))-- this file has no holes
 #
-# The port can get the first right and the third catastrophically wrong: it
-# does not register interaction points at all (`setInteractionPoint` is
-# unported), so a goal list taken from the type checker would be empty because
-# nothing looked, not because there is nothing there.  An editor would show a
-# user "no holes" for a file full of them.
+# The port can get the first right and the third catastrophically wrong.  The
+# original way was that it registered no interaction points at all, so a goal
+# list taken from the type checker would be empty because nothing looked, not
+# because there is nothing there; `setInteractionPoint` is ported now (see the
+# section on `RejHoleAtKnownType` below) and that particular way is closed.
+# The general hazard is not: an empty goal list is a *claim about the file*,
+# and it stays a lie whenever the thing that produced it did not look at the
+# file.  An editor would show a user "no holes" for a file full of them.
 #
 # So the property checked here is an *implication*, in the safe direction, for
 # every case in the suite:

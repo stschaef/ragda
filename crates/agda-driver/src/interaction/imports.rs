@@ -137,8 +137,9 @@ pub fn interface_path(build_root: Option<&Path>, source: &Path) -> PathBuf {
 ///
 /// `agda-cli`'s `typecheck::check` runs exactly this sequence and then
 /// **drops** the `TCState`, returning only a verdict.  That is the right shape
-/// for a front end that has no success arm yet, and the wrong shape for
-/// writing an interface, which is precisely an act of keeping the signature.
+/// for a front end whose answer is a verdict — the state is the evidence, not
+/// a licence — and the wrong shape for writing an interface, which is
+/// precisely an act of keeping the signature.
 /// Upstream has no such split: `createInterface` is an
 /// `Agda.Interaction.Imports` function that checks *and* serialises, which is
 /// this module.  So the sequence lives here, where the serialiser can reach
