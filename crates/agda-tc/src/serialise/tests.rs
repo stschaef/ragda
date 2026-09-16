@@ -1771,6 +1771,69 @@ fn a_definition_whose_case_tree_is_installed_gets_a_live_cc_id() {
 }
 
 #[test]
+fn installing_an_instance_restores_the_instance_index() {
+    // The soundness-relevant half of `install_into`, and the reason the
+    // container's `INSTANCES` section stays unwritten: `Signature::instances`
+    // is a *derived* index over `defInstance`, which is already in
+    // `DEFINITION_BLOB`.  An install that adds the definition and not the
+    // index gives a module a strictly smaller candidate set than the one it
+    // was checked with -- an `InstanceNoCandidate` where `agda` succeeds, or a
+    // unique candidate where `agda` reports an ambiguity.  Neither is a crash.
+    use crate::monad::state::TCState;
+
+    let mut fx = f();
+    let class = fx.q("Eq", 1);
+    let inst = fx.q("eqNat", 2);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, inst, ty);
+    d.instance = Some(class);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut st = TCState::new();
+    let decoded = decode_module(&bs, &mut st.terms).unwrap();
+    // The class QName has to be the one *this* state interned, not the one the
+    // fixture did: `decode_module` re-interns every QName through
+    // `Terms::intern_qname`, and an index that keyed off the writer's handle
+    // would look right here and miss at search time.
+    let class_here = st.terms.intern_qname(a_qname("Eq", 1));
+    assert!(
+        st.instances(class_here).is_empty(),
+        "the fixture state must start with no instances"
+    );
+    assert_eq!(decoded.install_into(&mut st).unwrap(), 1);
+
+    let inst_here = st.terms.intern_qname(a_qname("eqNat", 2));
+    let found = st.instances(class_here).to_vec();
+    assert_eq!(found.len(), 1, "the instance did not reach `_sigInstances`");
+    let def = st.definition(found[0]).expect("the indexed definition");
+    assert_eq!(def.name, inst_here, "the index points at the wrong definition");
+    assert_eq!(def.instance, Some(class_here));
+}
+
+#[test]
+fn installing_a_non_instance_adds_nothing_to_the_instance_index() {
+    // The other direction: `defInstance = None` must not manufacture a
+    // candidate.  An over-full instance table turns a program `agda` accepts
+    // into an ambiguity error, which is a wrong reject rather than a wrong
+    // accept -- but it is still a divergence, and it is the failure mode a
+    // "rebuild the index from the definitions" scheme gets wrong first.
+    use crate::monad::state::TCState;
+
+    let mut fx = f();
+    let q = fx.q("plain", 3);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    assert_eq!(d.instance, None);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut st = TCState::new();
+    let decoded = decode_module(&bs, &mut st.terms).unwrap();
+    let qh = st.terms.intern_qname(a_qname("plain", 3));
+    assert_eq!(decoded.install_into(&mut st).unwrap(), 1);
+    assert!(st.instances(qh).is_empty());
+}
+
+#[test]
 fn a_scratch_handle_is_refused() {
     // §8 risk 1 with the longest possible fuse: an image written from
     // reduction garbage would be read back as a wrong term on the next run.

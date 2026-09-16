@@ -62,9 +62,12 @@
 //!   difference from being silently absorbed.
 //! * **A separate `NameId` space per module.**  Each loaded module gets its
 //!   own `ModuleNameHash`, so its names cannot collide with the importer's.
-//!   Upstream derives the hash from the top-level module name; ours is a
-//!   counter, so the *values* differ from Agda's while the distinctness that
-//!   matters here does not.
+//!   As upstream, the hash is a pure function of the dotted module name
+//!   (`hashRawTopLevelModuleName`); only the hash *function* differs — FNV-1a
+//!   rather than Murmur64 — so the values are not Agda's while every property
+//!   that depends on them is.  It used to be a load-order counter, which had
+//!   the distinctness but not the stability: see the note at its assignment in
+//!   [`FileImports::load`] for what that cost.
 //! * **Sorts are not shared when there is no `Agda.Primitive` to share.**  A
 //!   module scope-checked here synthesises its own `Agda.Primitive` when the
 //!   real one is not on the roots, so its `Set` is a different `QName` from
@@ -83,7 +86,7 @@ use agda_syntax::concrete::name::QName as CQName;
 use agda_syntax::scope::monad::{
     ImportResolver, ImportedScope, ScopeError, ScopeM, ScopeResult,
 };
-use agda_syntax::top_level_module_name::boot::ModuleNameHash;
+use agda_syntax::top_level_module_name::hash_dotted_module_name;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -175,10 +178,6 @@ pub struct FileImports {
     /// Every answer so far, `None` for "could not be loaded".  Keyed by the
     /// printed module name, which is what an `import` names it by.
     cache: HashMap<String, Option<ImportedScope>>,
-    /// The next `ModuleNameHash`, so that two loaded modules cannot mint the
-    /// same `NameId`.  Starts at 1: 0 is `ModuleNameHash::NONE`, which is the
-    /// importing file's own.
-    next_hash: u64,
     /// Names an `import` asked for that could not be loaded, with the reason.
     /// Reported by `--dump-ast`; `ScopeM` keeps its own list of the names.
     pub failures: Vec<(String, String)>,
@@ -281,7 +280,6 @@ impl FileImports {
             roots,
             loading: Vec::new(),
             cache: HashMap::new(),
-            next_hash: 1,
             failures: Vec::new(),
             imported: Vec::new(),
             certify: None,
@@ -460,8 +458,40 @@ impl FileImports {
         // check branches on the options it produces.
         let mut front = self.front_end(path, &m);
 
-        let hash = ModuleNameHash(self.next_hash);
-        self.next_hash += 1;
+        // `hashRawTopLevelModuleName`: a module's identity is a pure function
+        // of its dotted name, not of when this run happened to reach it.
+        //
+        // This used to be a load-order counter (`ModuleNameHash(next_hash)`,
+        // `next_hash += 1`), which gave two loaded modules distinct hashes and
+        // so satisfied the only property stated for it -- but made every
+        // `NameId` a function of the *command line*.  `Name`'s `PartialEq` is
+        // `self.id == other.id`, and `QName`'s is its last `Name`'s, so under
+        // the counter "the name `A.zero`" meant one thing when `A` was the file
+        // being checked (the top-level supply is `ModuleNameHash::NONE`) and
+        // another when `A` was reached through an `import` (1, or 2, or 7,
+        // depending on the shape of the graph). Two consequences, and the
+        // second is the one that bites:
+        //
+        //  * an interface written for `A` records its definitions under the
+        //    first identity and an importing run looks them up under the
+        //    second, so `A.agdai` can never be believed by anything but a run
+        //    that checks `A` itself. That is why `Decoded::install_into` has
+        //    no cross-module caller, and it is not a missing call site.
+        //  * worse, the *importing* file's own names are minted from
+        //    `ModuleNameHash::NONE` too, so `A`'s counter-0 name and the
+        //    importer's counter-0 name are equal. `Signature::by_name` is a
+        //    map keyed on exactly that, so installing `A` into a run checking
+        //    `B` would silently overwrite one of `B`'s definitions.
+        //
+        // `agda_syntax::top_level_module_name::hash_raw_top_level_module_name`
+        // has existed, documented and unit-tested, with no caller in the
+        // workspace; this is its caller. `hash_dotted_module_name` is the same
+        // function taking the dotted string, which is what is in hand here.
+        //
+        // Collisions are upstream's risk too (`unsafeTopLevelModuleName` is
+        // "unsafe" for this reason) and are 64-bit; the counter traded a
+        // 2^-64 collision for a certainty of divergence.
+        let hash = hash_dotted_module_name(&x.to_string());
         self.loading.push(x.to_string());
         // This module is the `current` side of `checkOptionsCompatible` for
         // every import *it* makes, and those are resolved inside the scope

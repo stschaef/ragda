@@ -1292,6 +1292,25 @@ fn scope_check(
         importer_options,
     );
     let mut sm = ScopeM::new(&mut imports);
+    // The file on the command line mints its names under **its own module's**
+    // hash, exactly as `crate::imports::FileImports::load` does for a module
+    // reached through an `import`.
+    //
+    // `ScopeM::new` defaults the supply to `ModuleNameHash::NONE`, which was
+    // this build's only assignment for the top-level file, and that default is
+    // what made a `NameId` depend on the command line: the same module got
+    // `NONE` when it was checked and a different hash when it was imported, so
+    // no interface written for it could ever be believed by an importing run —
+    // and worse, `NONE` was shared with every *import's* names under the old
+    // load-order counter, which starts its counters at 0 too.  See the note at
+    // the hash's assignment in `crate::imports::FileImports::load`.
+    //
+    // `m.name` is the module name as the file declares it, which is the same
+    // string an `import` of this module would spell and the same string
+    // `FileImports::load` hashes.
+    sm.supply = agda_syntax::abstract_syntax::name::NameIdSupply::new(
+        agda_syntax::top_level_module_name::hash_dotted_module_name(&m.name.to_string()),
+    );
     // `optSafe`, from the command line or from this file's own
     // `{-# OPTIONS --safe #-}`.  This is what makes the nicifier raise
     // `SafeFlagTerminating` and the rest of `unsafeDeclarationWarning`;

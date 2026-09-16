@@ -176,7 +176,33 @@ fn fnv1a_64(s: &str) -> u64 {
 /// Zero is reserved for `noModuleNameHash` ([`ModuleNameHash::NONE`]), so a
 /// name that hashed to zero is given 1 instead.
 pub fn hash_raw_top_level_module_name(m: &RawTopLevelModuleName) -> ModuleNameHash {
-    let h = fnv1a_64(&m.to_string());
+    hash_dotted_module_name(&m.to_string())
+}
+
+/// [`hash_raw_top_level_module_name`], given the dotted name directly.
+///
+/// `rawTopLevelModuleNameToString` is the only thing the hash depends on, and
+/// the two callers that have to agree with each other — the file on the command
+/// line (`agda_cli::pipeline::scope_check`) and a module reached through an
+/// `import` (`agda_cli::imports::FileImports::load`) — both hold the dotted
+/// string and neither holds a `RawTopLevelModuleName`.  Interning the parts
+/// only to join them again would be the only work either of them did.
+///
+/// # Why this matters more than it looks
+///
+/// A `ModuleNameHash` is the module half of every [`NameId`] the scope check
+/// mints, and a `NameId` is the identity of an `A.QName` — `Name`'s `PartialEq`
+/// is `self.id == other.id` and nothing else.  So this function decides whether
+/// "the name `A.zero`" means the same thing in two different runs.  Anything
+/// that assigns the hash from *load order* instead makes a name's identity a
+/// function of which file was on the command line, which is precisely what an
+/// interface file cannot survive: the definitions in `A.agdai` would be keyed
+/// under one identity when `A` is checked and another when `A` is imported.
+///
+/// [`NameId`]: crate::abstract_syntax::name::NameId
+#[must_use]
+pub fn hash_dotted_module_name(dotted: &str) -> ModuleNameHash {
+    let h = fnv1a_64(dotted);
     ModuleNameHash(if h == 0 { 1 } else { h })
 }
 

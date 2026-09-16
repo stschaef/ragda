@@ -1004,7 +1004,33 @@ impl Decoded {
                 Defn::Primitive(p) => remap(&mut p.compiled)?,
                 _ => {}
             }
-            st.add_definition(d);
+            // **`_sigInstances` is rebuilt here, not read from a section.**
+            //
+            // `Signature::instances` is a `QNameId -> [DefId]` index keyed by
+            // the *class* — the head of the instance's type — and a `DefId` is
+            // a position in the signature being installed into, so an image
+            // cannot name one.  What an image *can* name is `defInstance`,
+            // which is that same class `QName` and already travels in
+            // `DEFINITION_BLOB`; the index is a derived view of it.
+            //
+            // So the section the container reserved (`INSTANCES`) stays
+            // unwritten on purpose: a second copy of this fact on disk could
+            // disagree with the definitions beside it, and an instance table
+            // that disagrees with the signature is exactly the wrong accept
+            // this must not have.  `monad::signature::copy_def_` rebuilds it
+            // the same way when it copies a definition, and for the same
+            // reason.
+            //
+            // Getting this wrong is not a crash.  A module installed with an
+            // empty instance table resolves instance search differently from
+            // one that was checked: fewer candidates, so an
+            // `InstanceNoCandidate` where `agda` succeeds, or a *unique*
+            // candidate where `agda` reports an ambiguity.  Both are silent.
+            let class = d.instance;
+            let id = st.add_definition(d);
+            if let Some(c) = class {
+                st.add_instance(c, id);
+            }
         }
         Ok(n)
     }
