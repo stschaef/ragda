@@ -163,13 +163,28 @@ done
 # When the refusal below is lifted, delete the entries; the section will then
 # say PASS and the list will be empty, which is the end state.
 #
-#   OverlapLam, WhichBranchLam -- the pattern-matching-lambda spelling.  Its
-#   interval variables are lifted into the *ambient* context by
-#   `check_extended_lambda`, and `rules/lhs/partial.rs`'s `split_partial`
-#   refuses a face constraint on a variable outside the clause telescope,
-#   because this port keeps Γ ambient where upstream flattens it into the
-#   problem.  Both halves of each twin hit that one refusal.
-blind=" OverlapLam WhichBranchLam "
+# The list is EMPTY, and keeping it that way is the point.  It used to hold
+#
+#   OverlapLam, WhichBranchLam -- the pattern-matching-lambda spelling,
+#
+# whose interval variables `check_extended_lambda` lifts into the *ambient*
+# context, so that `rules/lhs/partial.rs`'s `split_partial` refused them and
+# both halves of each twin hit that one refusal.  `check_extended_lambda` now
+# flattens Γ into the problem for a lambda whose clauses carry a face
+# constraint (`def.rs`'s `flatten_gamma`), and the two twins discriminate.
+#
+# Measured in both directions, which is why the entries are gone rather than
+# merely unused:
+#
+#   * stub `check_system_coverage` to `Ok(())` and `RejOverlapLam` stops
+#     rejecting -- so the row is really carried by that check and not by some
+#     incidental type error on the way;
+#   * take the *cheap* fix instead -- have `split_partial` silently drop a face
+#     constraint on an ambient variable rather than refuse it -- and both
+#     halves of both twins come out at 42, INDISTINGUISHABLE.  With these two
+#     names still on `blind` the suite exited **0** on that build.  An empty
+#     list is what makes the cheap fix fail this suite.
+blind=" "
 echo
 lines=()
 for stem in "${!rcode[@]}"; do
