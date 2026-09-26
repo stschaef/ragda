@@ -240,6 +240,11 @@ pub enum DefnPatch {
     /// `positivity_checked` on a `Datatype` or a `Record`: `true` only where
     /// `decide_positivity` returned `StrictlyPositive`, i.e. actually decided.
     PositivityChecked(bool),
+    /// `funInline`, written by `checkPragma`'s `markInline` (`Rules/Decl.hs:845`).
+    FunInline(bool),
+    /// `conInline`, written by `checkPragma`'s `InlinePragma` arm for a
+    /// constructor of a record that allows copattern matching (`Rules/Decl.hs:846`).
+    ConInline(bool),
     /// `recTerminates`, written by `setTerminates` for a `Record`.
     ///
     /// The `Defn::Function` half of `setTerminates` has had a variant here
@@ -974,6 +979,9 @@ pub struct RecordData {
 #[derive(Clone, Debug)]
 pub struct ConstructorData {
     pub n_pars: u32,
+    /// `conInline`: `{-# INLINE c #-}` on a record constructor. Read by
+    /// [`crate::rules::def::record_rhs_to_copatterns`].
+    pub inline: bool,
     pub arity: u32,
     pub src_con: crate::syntax_internal::ConHeadId,
     pub data_name: QNameId,
@@ -2768,6 +2776,10 @@ impl TCState {
             (DefnPatch::PositivityChecked(_), Defn::Record(r)) => {
                 DefnPatch::PositivityChecked(r.positivity_checked)
             }
+            (DefnPatch::FunInline(_), Defn::Function(f)) => {
+                DefnPatch::FunInline(f.flags.has(FunctionFlags::INLINE))
+            }
+            (DefnPatch::ConInline(_), Defn::Constructor(c)) => DefnPatch::ConInline(c.inline),
             (DefnPatch::RecTerminates(_), Defn::Record(r)) => {
                 DefnPatch::RecTerminates(r.terminates)
             }
@@ -2801,6 +2813,14 @@ impl TCState {
             (DefnPatch::RecMutual(v), Defn::Record(r)) => r.mutual = v,
             (DefnPatch::PositivityChecked(v), Defn::Datatype(dt)) => dt.positivity_checked = v,
             (DefnPatch::PositivityChecked(v), Defn::Record(r)) => r.positivity_checked = v,
+            (DefnPatch::FunInline(v), Defn::Function(f)) => {
+                f.flags = if v {
+                    FunctionFlags(f.flags.0 | FunctionFlags::INLINE)
+                } else {
+                    FunctionFlags(f.flags.0 & !FunctionFlags::INLINE)
+                };
+            }
+            (DefnPatch::ConInline(v), Defn::Constructor(c)) => c.inline = v,
             (DefnPatch::RecTerminates(v), Defn::Record(r)) => r.terminates = v,
             (DefnPatch::RecEta(v), Defn::Record(r)) => r.eta_equality = v,
             (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,

@@ -165,6 +165,7 @@ positivity_checked: true,
             QNameId(c),
             cty,
             Defn::Constructor(Box::new(crate::monad::state::ConstructorData {
+inline: false,
                 n_pars: 0,
                 arity: 1,
                 src_con: ch,

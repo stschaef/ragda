@@ -5618,6 +5618,57 @@ fn scope_check_pragma(
             ))),
         }))]);
     }
+    // `ConcreteToAbstract.hs:3124`:
+    //
+    // ```haskell
+    // toAbstract pragma@(C.InlinePragma _ b x) = do
+    //     caseMaybeM (toAbstract $ MaybeOldQName $ OldQName x Nothing) notInScope \case
+    //       A.Con c                        -> concatMapM ret $ List1.toList $ getAmbiguous c
+    //       A.Def x                        -> ret x
+    //       A.Proj _ p
+    //         | Just x <- getUnambiguous p -> ret x
+    //         | otherwise                  -> uselessPragma pragma …
+    //       _ -> uselessPragma pragma $ "Target of " ++ sINLINE ++ " pragma should be …"
+    //   where
+    //     notInScope = [] <$ notInScopeWarning x
+    //     ret y      = return [ A.InlinePragma b y ]
+    // ```
+    //
+    // Until this arm existed the concrete pragma was dropped here, silently:
+    // `rules::decl`'s `InlinePragma` arm was unreachable, and `{-# INLINE f #-}`
+    // meant nothing. Same resolution-by-`ResolvedName` deviation as the
+    // `COMPILE` arm above.
+    if let c::Pragma::InlinePragma(_, b, x) = p {
+        let b = *b;
+        let q = sm.resolve_name(x)?;
+        let ys: Vec<_> = match &q {
+            // `A.Con c -> concatMapM ret (getAmbiguous c)`: every candidate.
+            ResolvedName::ConstructorName(_, xs) => xs.iter().map(|x| x.name.clone()).collect(),
+            // `A.Def x`, i.e. `A.Def' x NoSuffix`.
+            ResolvedName::DefinedName(_, d, crate::abstract_syntax::Suffix::NoSuffix) => {
+                vec![d.name.clone()]
+            }
+            // `A.Proj _ p | Just x <- getUnambiguous p`.
+            ResolvedName::FieldName(xs) if xs.len() == 1 => vec![xs.head().name.clone()],
+            ResolvedName::UnknownName => {
+                sm.warn(ScopeWarning::Useless(r, "NotInScope"));
+                return Ok(Vec::new());
+            }
+            _ => {
+                sm.warn(ScopeWarning::Useless(r, "UselessPragma"));
+                return Ok(Vec::new());
+            }
+        };
+        return Ok(ys
+            .into_iter()
+            .map(|y| {
+                a::Declaration::Pragma(Box::new(a::decl::Pragma {
+                    range: r.clone(),
+                    pragma: a::Pragma::InlinePragma(b, Box::new(y)),
+                }))
+            })
+            .collect());
+    }
     let c::Pragma::BuiltinPragma(_, rb, qx) = p else {
         return Ok(Vec::new());
     };

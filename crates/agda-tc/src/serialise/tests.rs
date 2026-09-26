@@ -1249,6 +1249,7 @@ positivity_checked: true,
             comp: Some(other),
         })),
         Defn::Constructor(Box::new(ConstructorData {
+inline: false,
             n_pars: 2,
             arity: 3,
             src_con: ch,

@@ -2801,6 +2801,7 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                 q,
                 t,
                 Defn::Constructor(Box::new(crate::monad::state::ConstructorData {
+inline: false,
                     n_pars: 0,
                     arity: 0,
                     src_con: ch,

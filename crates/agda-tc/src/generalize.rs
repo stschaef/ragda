@@ -1099,6 +1099,7 @@ fn create_gen_record_type(
         ty,
         common::default_modality(),
         Defn::Constructor(Box::new(ConstructorData {
+inline: false,
             // `instance Abstract Defn`: `Constructor{conPars = np} -> conPars = np + size tel`.
             n_pars: cxt_len,
             arity: fields.len() as u32,

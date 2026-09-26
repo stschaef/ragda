@@ -1594,32 +1594,33 @@ within one run of opening the arm.
 `AGDA-MISMATCH` ahead of `OVER-REJECT`/`WRONG-ACCEPT`, and was verified as a
 must-fail by stubbing: 9 rows go `OVER-REJECT` and two go `WRONG-ACCEPT`.
 
-## Paused 2026-09-26 — next item was `INLINE`, researched but not started
+## `INLINE` — done 2026-09-26, and what still blocks its constructor half
 
-Measured: `INLINE` gates 5 `Succeed` files and 4 more fail `[TerminationIssue]`
-(`Issue4702`, `Issue6660-greet`, `-greet-inline-scoping`, `-Stream`); agda
-accepts all. Two upstream mechanisms, both needed:
+Ported: the scope-checker arm (`ConcreteToAbstract.hs:3124` — until now the
+concrete pragma was **silently dropped** there, so the typechecker's arm was
+unreachable), `checkPragma`'s `InlinePragma` (`Rules/Decl.hs:842`, writing
+`FunctionFlags::INLINE` / new `ConstructorData::inline`), `unfoldInlined`
+(`Reduce.hs:926`, called from `check_expr_cmp` as upstream's `checkExpr'`
+does, with a new `ColdEnv::working_on_types`), and `recordRHSToCopatterns`
+(`RecordPatterns.hs:249`) plus a clause-level `etaExpandClause`. Serialise
+format 7 -> 8.
 
-1. **`unfoldInlined`** (`Reduce.hs:926`) runs on the result of every
-   `checkExpr'` (`Rules/Term.hs:1500`) and checked application
-   (`Application.hs:272/276/440`) — NOT in `instantiateFull`. It unfolds a
-   `Def f es` once when `f` is a `Function` whose compiled clauses are a bare
-   `Done`, it is `defCopy` or `funInline`, it is not irrelevant, and we are not
-   `eWorkingOnTypes`. Copies keep unfolding. In ragda: `whnf` scoped to
-   `ReduceDefs::OnlyReduceDefs({f})` is exactly one step. Needs a new
-   `ColdEnv::working_on_types` set by `work_on_types` (both dialect branches) —
-   `rules/modality.rs:52` already lists its absence as a deviation.
-2. **`recordRHSToCopatterns`** (`RecordPatterns.hs:249`, called at
-   `Rules/Def.hs:367` unless the function itself is `INLINE`): a clause whose
-   body is a fully applied `INLINE` record constructor becomes one clause per
-   field (`ps ++ [ProjP f]`, body `v_i`, type via `projectTyped`), iterated,
-   after `etaExpandClause` (`Functions.hs:40`) — ragda's positivity copy of it
-   does not extend the clause telescope, so a clause-level version is needed.
-   Needs `ConstructorData::inline` (serialised; format 7 -> 8) and
-   `checkPragma`'s `InlinePragma` arm (`Rules/Decl.hs:842`), currently refused
-   at `crates/agda-tc/src/rules/decl.rs:710`.
+`test/Succeed/Issue4702` now passes. `scripts/inline-oracle.sh` has 6 rows,
+must-fail verified both ways (stub either mechanism and it fails).
 
-`rules/def.rs:31` wrongly files `recordRHSToCopatterns` under "optimisations,
-none is a rejection" — it changes the termination verdict. Fix that comment
-with the port. Oracle needs a `Rej` twin with the constructor NOT marked
-`INLINE`, which must stay `[TerminationIssue]`.
+**The constructor half cannot yet produce an exit 0.** Every `INLINE`
+constructor is on a coinductive record, and the post-pass audit's
+`Defn::Record` arm (`agda-cli/src/typecheck.rs`, in `termination_ran`)
+refuses any recursive record whose `recTerminates` is not `Some(true)`. A
+plain coinductive copattern definition with no `INLINE` at all is refused the
+same way (`record S … tl : S`, `tl ones = ones`: agda 0, ragda 86). That gate
+is deliberate — its comment says the strict test catches positivity and eta
+gaps — so it was left alone. Closing it is the next step for all of
+`Issue6660-*` and for coinductive records generally.
+
+Also open: `Issue6660-Stream` declares `coinductive; pattern`. Upstream warns
+and **discards** `pattern` on a coinductive record, so the constructor is
+copattern-matchable and `INLINE` applies. This port keeps `pattern`, so the
+`INLINE` arm refuses it as "not a copattern-matchable record constructor".
+`Issue6660-greet` is additionally blocked in its import cone by
+`Agda.Builtin.String` (`primStringFromList` unported).

@@ -1726,6 +1726,7 @@ positivity_checked: true,
 
         fn con_defn(data: u32, ch: crate::syntax_internal::ConHeadId) -> Defn {
             Defn::Constructor(Box::new(ConstructorData {
+inline: false,
                 n_pars: 0,
                 arity: 2,
                 src_con: ch,

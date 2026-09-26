@@ -204,6 +204,7 @@ positivity_checked: true,
             c,
             ty,
             Defn::Constructor(Box::new(ConstructorData {
+inline: false,
                 n_pars: 0,
                 arity,
                 src_con,

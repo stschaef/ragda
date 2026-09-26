@@ -1420,6 +1420,11 @@ pub struct ColdEnv {
     pub abstract_mode: AbstractMode,
     /// `envReduceDefs`.
     pub reduce_defs: ReduceDefs,
+    /// `envWorkingOnTypes`: set by [`crate::rules::modality::work_on_types`].
+    ///
+    /// Read by [`crate::rules::term::unfold_inlined`], which, like upstream,
+    /// does not inline in types "to avoid unfolding of goals".
+    pub working_on_types: bool,
     /// `envInjectivityDepth`.
     pub injectivity_depth: u32,
     /// `envInstanceDepth`: how many nested instance searches deep we are.

@@ -795,6 +795,7 @@ impl Enc<'_> {
                     }
                 }
                 w.bool(c.erasure);
+                w.bool(c.inline);
             }
             Defn::Primitive(p) => {
                 w.u8(8);
@@ -1380,7 +1381,9 @@ impl Dec<'_> {
                     None
                 };
                 let erasure = r.bool()?;
+                let inline = r.bool()?;
                 Defn::Constructor(Box::new(ConstructorData {
+                    inline,
                     n_pars,
                     arity,
                     src_con,

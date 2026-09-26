@@ -707,9 +707,69 @@ fn check_pragma(tc: &mut Tc<'_>, p: &a::Pragma) -> TCM<()> {
         a::Pragma::InjectiveForInferencePragma(_) => Err(TCErr::NotImplemented(
             "INJECTIVE_FOR_INFERENCE pragma (Rules/Decl.hs checkPragma markFirstOrder)",
         )),
-        a::Pragma::InlinePragma(..) => Err(TCErr::NotImplemented(
-            "INLINE/NOINLINE pragma (Rules/Decl.hs checkPragma markInline)",
-        )),
+        // `Rules/Decl.hs:842`:
+        //
+        // ```haskell
+        // A.InlinePragma b x -> do
+        //   def <- ignoreAbstractMode $ getConstInfo x
+        //   case theDef def of
+        //     Function{} -> markInline b x
+        //     d@Constructor{ conSrcCon } | copatternMatchingAllowed conSrcCon
+        //       -> modifyGlobalDefinition x $ set lensTheDef d{ conInline = b }
+        //     _ -> uselessPragma $ … "INLINE directive only works on functions
+        //            or constructors of records that allow copattern matching"
+        // ```
+        //
+        // `b` is `INLINE` (true) versus `NOINLINE` (false); both write the same
+        // flag, so `NOINLINE` after `INLINE` really does turn it off again —
+        // `test/Succeed/Issue6660-greet-inline-scoping.agda` alternates them.
+        //
+        // The `uselessPragma` arm is a benign warning upstream (exit 0). This
+        // port refuses it instead: the scope-checker's `Useless` warning has
+        // no body for this message yet, so accepting would be a silent exit 0
+        // where `agda` prints something, and refusing is the direction this
+        // build may be wrong in.
+        a::Pragma::InlinePragma(b, x) => {
+            let b = *b;
+            let q = tc.st.terms.intern_qname((**x).clone());
+            let Some(did) = tc.st.def_id(q) else {
+                return crate::rules::type_error(tc, crate::monad::base::TypeError::NoSuchName(q));
+            };
+            // `ignoreAbstractMode`: look through an `AbstractDefn` wrapper.
+            let kind = tc.st.definition(did).map(|d| {
+                let mut dd = &d.the_def;
+                while let Defn::AbstractDefn(inner) = dd {
+                    dd = inner;
+                }
+                match dd {
+                    Defn::Function(_) => 1u8,
+                    Defn::Constructor(c) => {
+                        use agda_syntax::common::CopatternMatchingAllowed;
+                        if tc.st.terms.con_head(c.src_con).data_record.copattern_matching_allowed() {
+                            2
+                        } else {
+                            0
+                        }
+                    }
+                    _ => 0,
+                }
+            });
+            match kind {
+                Some(1) => {
+                    tc.st.patch_defn(did, DefnPatch::FunInline(b));
+                    Ok(())
+                }
+                Some(2) => {
+                    tc.st.patch_defn(did, DefnPatch::ConInline(b));
+                    Ok(())
+                }
+                _ => Err(TCErr::NotImplemented(
+                    "INLINE on something other than a function or a copattern-matchable \
+                     record constructor (Rules/Decl.hs checkPragma's uselessPragma arm; \
+                     agda warns and continues, this over-rejects)",
+                )),
+            }
+        }
         a::Pragma::NotProjectionLikePragma(_) => Err(TCErr::NotImplemented(
             "NOT_PROJECTION_LIKE pragma (Rules/Decl.hs checkPragma)",
         )),

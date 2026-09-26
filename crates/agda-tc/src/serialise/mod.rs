@@ -176,7 +176,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -204,6 +204,8 @@ pub const SHAPE_STRING: &str = concat!(
     // the field and so could turn a cancelled positivity check into a
     // certificate claiming the check ran.
     "data-record=positivity_checked;",
+    // Added in FORMAT_VERSION 8: `ConstructorData::inline` (`conInline`).
+    "constructor=inline;",
     // Added in FORMAT_VERSION 2 and extended in 3.  The OPTIONS section
     // carries the option
     // fingerprint, the imported-module hashes and the certificate; naming it

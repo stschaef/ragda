@@ -1183,7 +1183,9 @@ pub fn check_expr_cmp(
             sort: t.sort,
             term: t_red.ignore(),
         };
-        try_insert_hidden_lambda(tc, cmp, e, t, t_reduced)
+        // `unfoldInlined =<< …` (`Rules/Term.hs:1500`).
+        let v = try_insert_hidden_lambda(tc, cmp, e, t, t_reduced)?;
+        unfold_inlined(tc, v)
     })
 }
 
@@ -1590,3 +1592,106 @@ pub fn no_such_def<T>(tc: &mut Tc<'_>, q: &a::name::QName) -> TCM<T> {
     type_error(tc, TypeError::NoSuchName(qid))
 }
 
+
+/* -------------------------------------------------------------------------- */
+/* unfoldInlined                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `unfoldInlined` (`Reduce.hs:926`).
+///
+/// ```haskell
+/// unfoldInlined v = do
+///   inTypes <- viewTC eWorkingOnTypes
+///   case v of
+///     _ | inTypes -> return v -- Don't inline in types (to avoid unfolding of goals)
+///     Def f es -> do
+///       ...
+///       case def of -- Only for simple definitions with no pattern matching
+///         Function{ funCompiled = Just Done{} }
+///           | (defCopy info || def ^. funInline), not irr ->
+///             liftReduce $ ignoreBlocking <$> unfoldDefinitionE continue (Def f []) f es
+///         _ -> return v
+///     _ -> return v
+/// ```
+///
+/// Upstream runs it on the result of every `checkExpr'` (`Rules/Term.hs:1500`),
+/// which is where [`check_expr_cmp`] calls it. That placement, not
+/// `instantiateFull`, is why `{-# INLINE f #-}` only affects uses checked
+/// *after* the pragma — the reason `test/Succeed/Issue6660-greet.agda` puts its
+/// pragmas where it does.
+///
+/// # One step, and only of `f`
+///
+/// `unfoldDefinitionE continue` with `continue = return . notBlocked` unfolds
+/// `f` once and does not reduce the result further (copies aside). Here that
+/// is `whnf` scoped to `ReduceDefs::OnlyReduceDefs({f})`: the machine may
+/// unfold `f` and nothing else, so a result headed by another definition, a
+/// constructor, or a primitive stops exactly where upstream's does. It also
+/// inherits `may_unfold`'s checks — an `INLINE` function whose termination is
+/// not yet confirmed is left alone, which is fewer inlinings, never a wrong
+/// one.
+///
+/// Unfolding is a definitional step, so this cannot change what is accepted
+/// except through the *shape* later passes see — the termination checker in
+/// particular, which is the point: `test/Succeed/Issue4702.agda` terminates
+/// only once `case_of_` is inlined into `plus`.
+pub(crate) fn unfold_inlined(tc: &mut Tc<'_>, v: TermId) -> TCM<TermId> {
+    use crate::compiled_clause::CompiledClauses;
+    use crate::monad::state::FunctionFlags;
+
+    if tc.env.cold.working_on_types {
+        return Ok(v);
+    }
+    let mut v = v;
+    // Copies are unfolded repeatedly (`continue = unfoldInlined` for them);
+    // the loop is bounded by the copy chain, and the bound below makes that
+    // explicit rather than trusting it.
+    for _ in 0..64 {
+        let Term::Def(f, _) = tc.st.terms.term(v) else {
+            return Ok(v);
+        };
+        let f = f;
+        let Some(did) = tc.st.def_id(f) else {
+            return Ok(v);
+        };
+        let (eligible, is_copy) = match tc.st.definition(did) {
+            Some(def) => match &def.the_def {
+                Defn::Function(fd) => {
+                    let done = fd.compiled.and_then(|cc| tc.st.cc_tree(cc)).is_some_and(|t| {
+                        matches!(&*t, CompiledClauses::Done(_))
+                    });
+                    let irr = matches!(
+                        def.modality.relevance,
+                        agda_syntax::common::Relevance::Irrelevant(..)
+                    );
+                    let inline = fd.flags.has(FunctionFlags::INLINE);
+                    (done && !irr && (def.copy || inline), def.copy)
+                }
+                _ => (false, false),
+            },
+            None => (false, false),
+        };
+        if !eligible {
+            return Ok(v);
+        }
+        let only: rustc_hash::FxHashSet<crate::syntax_internal::QNameId> = std::iter::once(f).collect();
+        let r = tc.scoped(
+            |e| {
+                std::rc::Rc::make_mut(&mut e.cold).reduce_defs =
+                    crate::monad::base::ReduceDefs::OnlyReduceDefs(std::rc::Rc::new(only))
+            },
+            |tc| crate::reduce::whnf(tc, v),
+        )?;
+        let r = r.ignore();
+        if r == v {
+            // Under-applied, or `may_unfold` declined: upstream's
+            // `NoReduction` — return `v` unchanged.
+            return Ok(v);
+        }
+        v = r;
+        if !is_copy {
+            return Ok(v);
+        }
+    }
+    Ok(v)
+}

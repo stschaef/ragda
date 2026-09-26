@@ -3522,6 +3522,12 @@ fn certifiable_decl_(
             // per-definition footprint `positivity_checked` provides.  Opening
             // them without that is the `terminates: Some(true)` shape again.
             agda_syntax::concrete::Pragma::NoPositivityCheckPragma(..) => Ok(()),
+            // `{-# INLINE f #-}` / `NOINLINE`. Unlike the attached pragmas above it
+            // cancels no post-pass: termination and coverage still run, on the
+            // inlined shape, exactly as upstream's do. So there is no ledger row
+            // it could make lie, and certifying a module carrying one is sound.
+            // `checkPragma`'s arm is `rules::decl`'s `InlinePragma`.
+            agda_syntax::concrete::Pragma::InlinePragma(..) => Ok(()),
             _ => no("a pragma other than BUILTIN, COMPILE or FOREIGN (the scope \
                      checker and the nicifier drop it, so nothing acts on it \
                      and nothing reports that nothing did)"),

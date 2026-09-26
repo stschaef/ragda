@@ -214,8 +214,14 @@ pub fn apply_cohesion_to_context<R>(
 /// never over-acceptance, and the fix is one `if` here once `optExperimental‐
 /// Irrelevance` exists.
 pub fn work_on_types<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
+    // `localTC (set eWorkingOnTypes True)` is unconditional upstream, so it is
+    // set on the Mikan branch too, even though that branch skips the modality
+    // half.
     if !tc.st.policy().modalities {
-        return k(tc);
+        return tc.scoped(
+            |e| Rc::make_mut(&mut e.cold).working_on_types = true,
+            k,
+        );
     }
     let pol = common::with_standard_lock(ModalPolarity::UnusedPolarity);
     let vars = divide_vars_polarity(&tc.env.vars, pol);
@@ -225,6 +231,7 @@ pub fn work_on_types<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R 
                 e.vars = vs;
             }
             let cold = Rc::make_mut(&mut e.cold);
+            cold.working_on_types = true;
             cold.modality.quantity =
                 common::compose_quantity(&common::zero_quantity(), &cold.modality.quantity);
         },

@@ -544,6 +544,7 @@ fn check_rec_body(
         full_contype,
         rec_modality,
         Defn::Constructor(Box::new(ConstructorData {
+inline: false,
             // `conPars = npars`, plus `Abstract Defn`'s `+ size Γ`.
             n_pars: tel.len() as u32 + gamma.len() as u32,
             arity: fs.len() as u32,

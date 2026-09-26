@@ -1107,6 +1107,7 @@ fn check_constructor_go(
             ..ax.arg_info.modality.clone()
         },
         Defn::Constructor(Box::new(ConstructorData {
+inline: false,
             // `conPars = size tel`, plus the `size Γ` that `addConstant`'s
             // `abstract tel` adds (`Substitute.hs`: `Constructor{ conPars = np
             // } -> d { conPars = np + size tel }`).  This is what

@@ -28,7 +28,8 @@
 //! | `Coverage.hs` (via `compileClauses`) | **runs** — [`crate::compiled_clause::compile_clauses`], from `compile_definition` below |
 //! | `Termination/TermCheck.hs` | **runs** — per *mutual block*, from [`crate::rules::decl::check_termination`], not here |
 //! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`, which now also runs the coverage half in the row above |
-//! | `checkInjectivity`, `autoInline`, `recordRHSToCopatterns`, `checkConfluenceOfClauses` | not ported; all are optimisations or `--rewriting`, none is a rejection |
+//! | `checkInjectivity`, `autoInline`, `checkConfluenceOfClauses` | not ported; optimisations or `--rewriting`, none is a rejection |
+//! | `recordRHSToCopatterns` | ported as [`record_rhs_to_copatterns`]. **Not** an optimisation, as this row used to claim: it changes the termination verdict, and without it `test/Succeed/Issue6660-greet` is a `[TerminationIssue]` where `agda` accepts |
 //! | `checkMacroType` | refused (a macro definition is refused outright) |
 //!
 //! # The two soundness obligations, and how each is now discharged
@@ -982,6 +983,27 @@ pub(crate) fn check_fun_def_s(
     // below installs the real one.
     if copattern_so_far {
         retract_published_clauses(tc, qid);
+    }
+
+    // `cs <- if isinline then pure cs else concat <$> forM cs recordRHSToCopatterns`
+    // (`Rules/Def.hs:365`), where `isinline = isInlineFun (theDef info)` is read
+    // off the definition as it stood when this check began.  See
+    // [`record_rhs_to_copatterns`]: it is what makes a clause whose body is an
+    // `INLINE` record constructor guarded for the termination checker.
+    let isinline = tc
+        .st
+        .def_id(qid)
+        .and_then(|d| tc.st.definition(d))
+        .is_some_and(|d| match &d.the_def {
+            Defn::Function(f) => f.flags.has(crate::monad::state::FunctionFlags::INLINE),
+            _ => false,
+        });
+    if !isinline {
+        let mut out = Vec::with_capacity(clauses.len());
+        for cl in clauses {
+            out.extend(record_rhs_to_copatterns(tc, cl)?);
+        }
+        clauses = out;
     }
 
     // `isCopatternLHS cls` (`Monad/Base.hs:3678`):
@@ -3312,4 +3334,214 @@ data Nat : Set where
             other => panic!("unexpected {other:?}"),
         }
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* recordRHSToCopatterns                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// A bound on how many clauses [`record_rhs_to_copatterns`] will produce from
+/// one, so a pathological nesting of `INLINE` constructors refuses instead of
+/// growing without limit. Each step consumes one constructor from the finite
+/// body, so the loop ends anyway; the bound is for resources, not termination.
+const MAX_INLINE_CLAUSES: usize = 4096;
+
+/// `recordRHSsToCopatterns` (`RecordPatterns.hs:249`) over one clause.
+///
+/// ```haskell
+/// recordRHSToCopatterns cl0 = do
+///   (snd <$> etaExpandClause cl0) >>= \case
+///     -- RHS must be fully applied coinductive constructor/record expression.
+///     cl@Clause{ namedClausePats = ps
+///              , clauseBody      = Just v0@(Con con@(ConHead c _ _ind fs) _ci es)
+///              , clauseType      = mt }
+///       | not (null fs), length fs == length es, Just vs <- allApplyElims es
+///       -> inlineConstructor c >>= \case          -- only `{-# INLINE c #-}`
+///         Nothing  -> return [cl0]
+///         Just eta -> do
+///           mt <- traverse reduce mt
+///           unless eta tellDirty
+///           recordRHSsToCopatterns =<< forM (zip fs vs) \ (f, v) -> …
+///             return cl{ namedClausePats = ps ++ [unnamed . ProjP ProjSystem <$> f]
+///                      , clauseBody = Just $ unArg v, clauseType = mt' }
+///     _ -> return [cl0]
+/// ```
+///
+/// A clause whose right-hand side is a fully applied `INLINE` record
+/// constructor becomes one clause per field, `ps .f = v`, and the translation
+/// repeats on each result. Not an optimisation: it is what makes
+/// `greet = … >>= λ _ → greet` *guarded* for the termination checker
+/// (`test/Succeed/Issue6660-greet.agda`), so without it a program `agda`
+/// accepts is rejected.
+///
+/// Iterative, per PORTING.md: a worklist, with children pushed in reverse so
+/// the output keeps upstream's clause order.
+fn record_rhs_to_copatterns(tc: &mut Tc<'_>, cl0: Clause) -> TCM<Vec<Clause>> {
+    let mut out = Vec::new();
+    let mut stack = vec![cl0];
+    while let Some(cl) = stack.pop() {
+        if out.len() + stack.len() > MAX_INLINE_CLAUSES {
+            return Err(TCErr::NotImplemented(
+                "INLINE constructor translation produced more clauses than this \
+                 build allows (RecordPatterns.hs recordRHSToCopatterns)",
+            ));
+        }
+        match split_inline_constructor_rhs(tc, &cl)? {
+            None => out.push(cl),
+            Some(kids) => stack.extend(kids.into_iter().rev()),
+        }
+    }
+    Ok(out)
+}
+
+/// One step of [`record_rhs_to_copatterns`]: `Some` children when the
+/// translation fires, `None` for upstream's `return [cl0]`.
+fn split_inline_constructor_rhs(tc: &mut Tc<'_>, cl0: &Clause) -> TCM<Option<Vec<Clause>>> {
+    use agda_syntax::common::{unnamed, ProjOrigin};
+
+    let cl = eta_expand_clause(tc, cl0)?;
+    let Some(v0) = cl.body else { return Ok(None) };
+    let Term::Con(ch, _ci, es) = tc.st.terms.term(v0).clone() else {
+        return Ok(None);
+    };
+    let head = tc.st.terms.con_head(ch).clone();
+    let fs = head.fields.clone();
+    if fs.is_empty() || fs.len() != es.len() {
+        return Ok(None);
+    }
+    // `allApplyElims es`.
+    let spine: Vec<crate::syntax_internal::Elim> =
+        tc.st.terms.elims(Tier::of(v0.raw()), es).to_vec();
+    let Some(vs) = crate::conversion::all_apply_elims(&spine) else {
+        return Ok(None);
+    };
+    // `inlineConstructor c`: only a constructor marked `{-# INLINE c #-}`.
+    let inline = tc
+        .st
+        .def_id(head.name)
+        .and_then(|d| tc.st.definition(d))
+        .is_some_and(|d| matches!(&d.the_def, Defn::Constructor(c) if c.inline));
+    if !inline {
+        return Ok(None);
+    }
+    // `mt <- traverse reduce mt`.
+    let mt = match &cl.ty {
+        Some(a) => {
+            let term = crate::reduce::reduce(tc, a.thing.term)?;
+            Some(agda_syntax::common::Arg {
+                info: a.info.clone(),
+                thing: Type {
+                    sort: a.thing.sort,
+                    term,
+                },
+            })
+        }
+        None => None,
+    };
+    let mut kids = Vec::with_capacity(fs.len());
+    for (f, v) in fs.iter().zip(vs) {
+        // `inst t = fmap thd3 <$> projectTyped v0 t ProjSystem (unArg f)`,
+        // fused so a failed projection gives no type rather than a wrong one.
+        let mt2 = match &mt {
+            Some(a) => crate::conversion::elims::project_typed(
+                tc,
+                v0,
+                a.thing,
+                ProjOrigin::ProjSystem,
+                f.thing,
+            )?
+            .map(|(_, t)| agda_syntax::common::Arg {
+                info: a.info.clone(),
+                thing: t,
+            }),
+            None => None,
+        };
+        let mut pats: Vec<_> = cl.named_pats.to_vec();
+        pats.push(agda_syntax::common::Arg::new(
+            f.info.clone(),
+            unnamed(Pattern::ProjP(ProjOrigin::ProjSystem, f.thing)),
+        ));
+        kids.push(Clause {
+            named_pats: pats.into_boxed_slice(),
+            body: Some(v.1),
+            ty: mt2,
+            ..cl.clone()
+        });
+    }
+    Ok(Some(kids))
+}
+
+/// `etaExpandClause` (`Functions.hs:40`), at the level of a whole clause.
+///
+/// `positivity::check` has its own copy that returns only patterns and body;
+/// this one also extends the clause telescope and narrows the clause type,
+/// which [`split_inline_constructor_rhs`] needs because each projection clause
+/// must be well-scoped over the new variables.
+///
+/// Same deviation as that copy: `tele_view` does not reduce, so a clause type
+/// that is a `Pi` only after unfolding is expanded less far — fewer
+/// translations, never a wrong one.
+fn eta_expand_clause(tc: &mut Tc<'_>, cl: &Clause) -> TCM<Clause> {
+    use agda_syntax::common::unnamed;
+
+    let (Some(body), Some(ty)) = (cl.body, cl.ty.clone()) else {
+        return Ok(cl.clone());
+    };
+    let (tel0, t2) = crate::telescope::tele_view(&mut tc.st.terms, ty.thing);
+    let Ok(n) = u32::try_from(tel0.entries.len()) else {
+        return Ok(cl.clone());
+    };
+    if n == 0 {
+        return Ok(cl.clone());
+    }
+    // `raise n body `apply` teleArgs tel`. `apply_elims` beta-reduces a `Lam`
+    // head and cannot eliminate a `Lit`/`Pi`/`Sort`/`Level`; a well-typed body
+    // cannot be one of those here, but user input must not be able to panic.
+    let raised = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, body);
+    if matches!(
+        tc.st.terms.term(raised),
+        Term::Lit(_) | Term::Pi(..) | Term::Sort(_) | Term::Level(_)
+    ) {
+        return Ok(cl.clone());
+    }
+    let es = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel0);
+    let body2 = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, raised, &es);
+
+    // `raise n ps ++ teleNamedArgs tel`.
+    let mut pats = Vec::with_capacity(cl.named_pats.len() + tel0.entries.len());
+    for p in cl.named_pats.iter() {
+        let q = crate::rules::lhs::unify::raise_pattern(tc, n, p.thing.thing.clone())?;
+        pats.push(agda_syntax::common::Arg {
+            info: p.info.clone(),
+            thing: agda_syntax::common::Named {
+                name: p.thing.name.clone(),
+                thing: q,
+            },
+        });
+    }
+    for (j, e) in tel0.entries.iter().enumerate() {
+        let index = n - u32::try_from(j).unwrap_or(n) - 1;
+        let info = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+        pats.push(agda_syntax::common::Arg::new(
+            info,
+            unnamed(Pattern::VarP(
+                crate::syntax_internal::PatternInfoId(0),
+                crate::syntax_internal::DBPatVar { name: e.name, index },
+            )),
+        ));
+    }
+    // `ctel' = ctel ++ ltel` — no raising needed, `tel0` already lives in
+    // `ctel`'s scope.
+    let mut tel = cl.tel.clone();
+    tel.entries.extend(tel0.entries.iter().cloned());
+    Ok(Clause {
+        tel,
+        named_pats: pats.into_boxed_slice(),
+        body: Some(body2),
+        ty: Some(agda_syntax::common::Arg {
+            info: ty.info,
+            thing: t2,
+        }),
+        ..cl.clone()
+    })
 }
