@@ -751,7 +751,7 @@ fn context_inst_tel(tc: &mut Tc<'_>) -> Vec<common::Arg<Symbol>> {
 
 /// `qualify current <$> freshName_ s`: a fresh name in the module being
 /// checked, spelled `s`.
-fn fresh_qname(tc: &mut Tc<'_>, s: &str) -> QNameId {
+pub(crate) fn fresh_qname(tc: &mut Tc<'_>, s: &str) -> QNameId {
     use agda_syntax::abstract_syntax::name::{Name, QName};
     let c = agda_syntax::concrete::name::simple_name(s);
     let proto = Name::make(

@@ -38,23 +38,17 @@
 //! | `piAbstract` for `IdiomType` (`with … in eq`) | refused |
 //! | `piAbstract` for `EqualityType` (`rewrite`) | [`pi_abstract_equality`] |
 //! | `telePiPath_`'s boundary (cubical `IApplyP`) | refused |
-//! | `abstractTerm`'s *typed* abstraction for a constructor with-expression | see [`abs_term`] |
+//! | `abstractTerm`, typed for a constructor with-expression (#745) | [`abstract_term`] |
 //!
-//! ## `abstractTerm`: untyped where upstream is typed
+//! ## `abstractTerm`: typed for constructors, as upstream
 //!
 //! Upstream abstracts a with-expression that is a *constructor application*
 //! through `checkInternal`, replacing an occurrence only where the types
 //! match; every other with-expression is abstracted structurally by `absTerm`.
-//! `checkInternal` is not ported, so this module always uses the structural
-//! version.
-//!
-//! That abstracts a **superset** of the occurrences upstream would, and the
-//! direction is the safe one.  The with-function type becomes
-//! `(w : a) → B'[w]` with more `w`s in it than upstream's `B'`; the parent's
-//! body is `aux … v : B'[v] = B` either way, so the parent is unaffected, and
-//! each with-clause is checked against `B'[p]`, which is *more* general than
-//! upstream's and therefore harder to satisfy.  A program this rejects and
-//! upstream accepts is possible; the converse is not.
+//! [`abstract_term`] does the same, with a temporary `hole` axiom and
+//! [`crate::check_internal::Action::Abstract`] as the pre-action.  Until it
+//! was ported this module abstracted constructors structurally too, which
+//! over-rejected `test/Succeed/Issue745b` once `normalise` went under Π.
 //!
 //! # Deviation from the Haskell original: no display form
 //!
@@ -843,6 +837,177 @@ pub(crate) fn normalise_ty(tc: &mut Tc<'_>, t: Type) -> TCM<Type> {
     Ok(Type { sort, term })
 }
 
+/* -------------------------------------------------------------------------- */
+/* abstractTerm: typed abstraction for a constructor with-expression          */
+/* -------------------------------------------------------------------------- */
+
+/// The state of `abstractTerm`'s `abstr` pre-action: what
+/// [`crate::check_internal::Action::Abstract`] carries.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AbstractHole {
+    /// The temporary axiom `hole : Γ → a`.
+    hole: QNameId,
+    /// The type of the new variable, in Γ.
+    a: Type,
+    /// The with-expression, in Γ.
+    u: TermId,
+    /// `n = length args`, i.e. `|Γ|`.
+    n: u32,
+}
+
+/// `abstr` (`Abstract.hs:185`): if `u` (raised into the current context) is a
+/// prefix of `v`, and `a` equals `v`'s type `b` without leaving constraints,
+/// replace `v` by `hole args es`; otherwise leave it.  The comparison is
+/// rolled back either way (`s <- getTC … putTC s`).
+pub(crate) fn abstr(tc: &mut Tc<'_>, h: AbstractHole, b: Type, v: TermId) -> TCM<TermId> {
+    let m = tc.env.context.len() as u32;
+    let Some(k) = m.checked_sub(h.n) else {
+        return Ok(v);
+    };
+    let rho = raise_s(&mut tc.st.terms, k);
+    let a1 = apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, h.a);
+    let u1 = raise(&mut tc.st.terms, Tier::Scratch, k, h.u);
+    let Some(es) = is_prefix_of(&tc.st.terms, u1, v) else {
+        return Ok(v);
+    };
+    let mark = tc.st.undo_mark();
+    let ok = crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_type(tc, a1, b))
+        .is_ok();
+    tc.st.rollback(mark);
+    if !ok {
+        return Ok(v);
+    }
+    // `Def hole $ raise (m - n) args ++ es`, `args` being Γ's identity spine.
+    let info = tc
+        .st
+        .terms
+        .intern_arg_info(agda_syntax::common::default_arg_info());
+    let mut spine: Vec<Elim> = Vec::with_capacity(h.n as usize + es.len());
+    for i in 0..h.n {
+        let x = tc.st.terms.var(Tier::Scratch, h.n - 1 - i + k, &[]);
+        spine.push(Elim::Apply(info, x));
+    }
+    spine.extend(es);
+    Ok(tc.st.terms.def(Tier::Scratch, h.hole, &spine))
+}
+
+/// `abstractTerm a u b v` (`TypeChecking/Abstract.hs:168`): abstract `u : a`
+/// out of `v : b`, leaving de Bruijn 0 in its place.
+///
+/// A constructor application is abstracted by *type*: upstream's #745 (fix of
+/// #5833).  Abstracting it syntactically also hits occurrences at a different
+/// type -- `inspect bar x` normalises to `[ refl ]`, and so does the unrelated
+/// `inspect wrap x` inside `bar`'s unfolding -- and the with-function type
+/// comes out ill-formed (`test/Succeed/Issue745b`).  So, as upstream: a
+/// temporary axiom `hole : Γ → a`, a `checkInternal` pass whose pre-action
+/// replaces each type-correct occurrence of `u` by `hole Γ`, then `absTerm` of
+/// `hole Γ`.  Everything else is `absTerm` directly.
+///
+/// The whole pass runs under one undo mark, which is upstream's
+/// `withFrozenMetas`, its `putTC s` and its closing `HMap.delete hole` at once:
+/// the freeze, the axiom and anything the traversal touched are rolled back.
+/// A failing traversal leaves `v` alone (`catchError_ … return v`, #2763), and
+/// the with-function type is type-checked afterwards either way, which is what
+/// keeps an abstraction that did too little from being a wrong accept.
+///
+/// # Deviation: a leftover `hole` is refused
+///
+/// `absTerm` removes every `hole Γ …` the pre-action built, since each was
+/// built as a raise of the same `hole Γ`.  Were one ever left behind it would
+/// name a definition the rollback has deleted, so that is checked and refused
+/// rather than trusted.
+pub(crate) fn abstract_term(tc: &mut Tc<'_>, a: Type, u: TermId, b: Type, v: TermId) -> TCM<TermId> {
+    if !matches!(tc.st.terms.term(u), Term::Con(..)) {
+        return Ok(abs_term(&mut tc.st.terms, 0, u, v));
+    }
+    let mark = tc.st.undo_mark();
+    let r = abstract_term_typed(tc, a, u, b, v);
+    tc.st.rollback(mark);
+    r
+}
+
+fn abstract_term_typed(tc: &mut Tc<'_>, a: Type, u: TermId, b: Type, v: TermId) -> TCM<TermId> {
+    // `hole <- qualify <$> currentModule <*> freshName_ "hole"`, and
+    // `addConstant' hole defaultArgInfo a defaultAxiom`, which abstracts over
+    // the context (`abstract tel`).
+    let hole = crate::generalize::fresh_qname(tc, "hole");
+    let tel = tc.context_telescope();
+    let n = tel.len() as u32;
+    let ty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel, a);
+    let ty = tc.st.terms.promote_ty(ty);
+    let mutual = tc.st.new_mutual_block();
+    tc.st.add_definition(crate::monad::state::Definition {
+        name: hole,
+        ty,
+        modality: agda_syntax::common::Modality::default(),
+        polarity: Box::new([]),
+        arg_occurrences: Vec::new(),
+        generalized_params: Box::new([]),
+        display: Box::new([]),
+        mutual,
+        compiled_rep: None,
+        instance: None,
+        copy: false,
+        matchable: Default::default(),
+        no_compilation: false,
+        injective: false,
+        copattern_lhs: false,
+        blocked: crate::syntax_internal::Blocker::never(),
+        language: crate::monad::state::Language::WithoutK,
+        the_def: Defn::Axiom {
+            constr_transp: false,
+        },
+    });
+
+    // `withFrozenMetas`.
+    for i in 0..tc.st.meta_count() {
+        let m = agda_syntax::common::MetaId::new(
+            i as u64,
+            agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+        );
+        if tc.st.meta(m).instantiation.is_open() {
+            tc.st.set_frozen(m, crate::monad::base::Frozen::Frozen);
+        }
+    }
+
+    let h = AbstractHole { hole, a, u, n };
+    let res = match crate::check_internal::check_internal_with(
+        tc,
+        crate::check_internal::Action::Abstract(h),
+        v,
+        crate::monad::base::Comparison::CmpLeq,
+        b,
+    ) {
+        Ok(res) => res,
+        // `catchError_ … $ \ err -> return v`.
+        Err(_) => v,
+    };
+
+    // `absTerm 0 (Def hole args) res`.
+    let hole_args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel);
+    let hole_term = tc.st.terms.def(Tier::Scratch, hole, &hole_args);
+    let out = abs_term(&mut tc.st.terms, 0, hole_term, res);
+
+    let mut only_hole = crate::termination::rec_check::MutualNames::new();
+    only_hole.insert(hole);
+    if crate::termination::rec_check::any_defs_term(tc, &only_hole, out).contains(hole) {
+        return Err(TCErr::NotImplemented(
+            "with-abstraction left a `hole` behind (TypeChecking/Abstract.hs abstractTerm)",
+        ));
+    }
+    Ok(out)
+}
+
+/// `abstractType r a v (El s b) = El (absTerm 0 v s) <$> abstractTerm a v (sort s) b`
+/// (`TypeChecking/Abstract.hs:45`), without the `RewritesNothing` warning,
+/// which the caller issues.
+pub(crate) fn abstract_type(tc: &mut Tc<'_>, a: Type, v: TermId, b: Type) -> TCM<Type> {
+    let sort = abs_sort(&mut tc.st.terms, 0, v, b.sort);
+    let s_ty = crate::check_internal::sort_as_type(tc, b.sort);
+    let term = abstract_term(tc, a, v, s_ty, b.term)?;
+    Ok(Type { sort, term })
+}
+
 /// `piAbstractTerm info v a b` (`TypeChecking/Abstract.hs:57`):
 /// `(w : a) → b[w/v]`.
 fn pi_abstract_term(
@@ -852,7 +1017,7 @@ fn pi_abstract_term(
     a: Type,
     b: Type,
 ) -> TCM<Type> {
-    let c = abs_type(&mut tc.st.terms, 0, v, b);
+    let c = abstract_type(tc, a, v, b)?;
     let dom = crate::rules::term::mk_dom(tc, info, a);
     let mut tel = Tele::empty();
     tel.extend(agda_utils::intern("w"), dom);
@@ -939,14 +1104,23 @@ fn pi_abstract_equality(
     // `b <- abstractType empty prfTy prf b`.  `empty` is upstream's "do not
     // warn": failing to abstract the *proof* is not what "the rewrite did not
     // fire" means.
-    let b = abs_type(&mut tc.st.terms, 0, prf, b);
+    let prf_ty = crate::monad::builtin::equality_unview(
+        tc,
+        &EqualityView::EqualityType(Box::new(d.clone())),
+    );
+    let b = abstract_type(tc, prf_ty, prf, b)?;
 
     // `addContext ("w", prfTy) $ abstractType r (raise 1 vTy) (raise 1 v) b`.
-    // The `addContext` is only needed for the report and for `sortOf`, both of
-    // which have already run; what is load-bearing is that `v` is raised over
-    // the binder the previous line introduced.
+    // The `addContext` is load-bearing now that a constructor `v` is abstracted
+    // by type: the temporary `hole` is abstracted over the context, and the
+    // comparison runs in it.
     let lhs1 = raise(&mut tc.st.terms, Tier::Scratch, 1, d.lhs.1);
-    let b = abs_type(&mut tc.st.terms, 0, lhs1, b);
+    let rho_v = raise_s(&mut tc.st.terms, 1);
+    let v_ty1 = apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho_v, v_ty);
+    let dom_w = crate::rules::term::mk_dom(tc, &vty.info, prf_ty);
+    let mut tel_w = Tele::empty();
+    tel_w.extend(agda_utils::intern("w"), dom_w);
+    let b = tc.add_context_tele(&tel_w, |tc| abstract_type(tc, v_ty1, lhs1, b))?;
 
     // `unless (null r || 0 `freeIn` c) $ warning RewritesNothing` (issue #7973).
     if d.range != crate::monad::base::RangeId::NONE

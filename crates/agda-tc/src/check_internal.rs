@@ -36,9 +36,9 @@
 //! Upstream's `Action` is a record of four callbacks, so that the traversal can
 //! be reused as a *rewriter*.  Three modules upstream supply a custom callback
 //! — `Abstract.hs` (`abstr`), `ReconstructParameters.hs`, and the commented-out
-//! `EtaExpand.hs` — and none of the three is ported.  What remains is the two
-//! actions this module itself names, so [`Action`] is a two-variant enum and
-//! the four hooks are methods on it.  Behaviour is identical; what is gained is
+//! `EtaExpand.hs`.  Only `abstr` is ported, as [`Action::Abstract`], whose
+//! state lives in `rules::with`; with the two actions this module itself names
+//! that makes three variants, and the four hooks are methods on the enum.  Behaviour is identical; what is gained is
 //! that the hot path is a jump table rather than four boxed closures, and that
 //! `Action` is `Copy`.  Adding a third action means adding a variant, which is
 //! also where the reader will look for one.
@@ -92,18 +92,27 @@ pub enum Action {
     /// caller needs to know that `postAction` runs *after* the spine has been
     /// checked, so the erasure cannot affect the checking.
     EraseUnused,
+    /// `abstractTerm`'s `defaultAction { preAction = abstr }`
+    /// (`TypeChecking/Abstract.hs:169`): replace each occurrence of a
+    /// constructor with-expression whose type matches by the temporary `hole`;
+    /// see [`crate::rules::with::abstract_term`].
+    Abstract(crate::rules::with::AbstractHole),
 }
 
 impl Action {
-    /// `preAction`: both upstream actions leave the term alone.
-    fn pre(self, _tc: &mut Tc<'_>, _t: Type, v: TermId) -> TCM<TermId> {
-        Ok(v)
+    /// `preAction`: `defaultAction` and `eraseUnusedAction` leave the term
+    /// alone.
+    fn pre(self, tc: &mut Tc<'_>, t: Type, v: TermId) -> TCM<TermId> {
+        match self {
+            Action::Abstract(h) => crate::rules::with::abstr(tc, h, t, v),
+            Action::Default | Action::EraseUnused => Ok(v),
+        }
     }
 
     /// `postAction`.
     fn post(self, tc: &mut Tc<'_>, _t: Type, v: TermId) -> TCM<TermId> {
         match self {
-            Action::Default => Ok(v),
+            Action::Default | Action::Abstract(_) => Ok(v),
             Action::EraseUnused => erase_unused(tc, v),
         }
     }
@@ -1427,7 +1436,7 @@ fn refuse_if_modal(tc: &mut Tc<'_>, d: &Dom) -> TCM<()> {
 /* -------------------------------------------------------------------------- */
 
 /// `sort s`: the type `El (univSort s) (Sort s)`.
-fn sort_as_type(tc: &mut Tc<'_>, s: SortId) -> Type {
+pub(crate) fn sort_as_type(tc: &mut Tc<'_>, s: SortId) -> Type {
     let up = crate::rules::term::univ_sort(tc, s);
     let term = tc.st.terms.sort_term(Tier::Scratch, s);
     Type { sort: up, term }
@@ -1468,11 +1477,13 @@ fn generic_error<A>(tc: &mut Tc<'_>, msg: &'static str) -> TCM<A> {
 mod tests {
     use super::*;
 
-    /// `Action` is `Copy` and two-valued; the enum is the whole deviation, so
-    /// pin it.
+    /// `Action` is `Copy` and small; the enum is the whole deviation, so pin
+    /// it.  `Abstract` carries `abstr`'s state (a name, a type, a term, a
+    /// count), which is what the bound allows for.
     #[test]
     fn action_is_copy_and_small() {
-        assert_eq!(std::mem::size_of::<Action>(), 1);
+        let n = std::mem::size_of::<Action>();
+        assert!(n <= 32, "Action is {n} bytes");
         let a = Action::Default;
         let b = a;
         assert_eq!(a, b);

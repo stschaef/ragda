@@ -1669,8 +1669,8 @@ more with-abstraction wrong accepts (`check-internal-oracle`
 `normalise_ty` did not reduce the sort (a sort meta dragged a pattern variable
 into Δ₁).
 
-**Open, over-reject:** `test/Succeed/Issue745b` needs upstream's *typed*
-`abstractTerm` for constructor with-expressions (`Abstract.hs:169`, #745):
-make a temporary `hole` axiom, run `checkInternal'` with a `preAction` that
-replaces type-correct occurrences, then `absTerm` the hole. `check_internal.rs`
-already has the `Action` enum with a `pre` hook to extend.
+**Done (same day):** upstream's typed `abstractTerm` for constructor
+with-expressions (#745) is ported -- `rules::with::abstract_term` with a
+temporary `hole` axiom under one undo mark, and
+`check_internal::Action::Abstract` as the pre-action. Issue745b passes;
+`scripts/abstract-oracle.sh` (6 rows) is must-fail verified both ways.
