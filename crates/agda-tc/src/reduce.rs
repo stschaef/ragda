@@ -751,6 +751,25 @@ enum Frame {
     /// argument may itself be an arbitrarily deep interval expression, and
     /// `primIMin (primIMin (… ) _) _` must not grow the Rust stack.
     PrimArg(Box<PrimArgFrame>),
+    /// `mkList` for `primStringFromList` (`Primitive.hs:383`): walking a
+    /// `[Char]` one cell at a time, suspended while a cell or an element is
+    /// reduced.  A frame for the same reason `PrimArg` is one — the list is
+    /// user-sized, so the walk must not recurse on the Rust stack.
+    ListWalk(Box<ListWalkFrame>),
+}
+
+/// State of one `primStringFromList` walk; see [`Frame::ListWalk`].
+struct ListWalkFrame {
+    /// The primitive's own name and spine: what goes stuck if a cell or an
+    /// element does not decode, and what the result replaces.
+    f: QNameId,
+    arity: u32,
+    spine: Spine,
+    /// The characters decoded so far.
+    acc: String,
+    /// `Some(tail)` while an *element* is being reduced: the tail to reduce
+    /// once it comes back.  `None` while a *cell* is being reduced.
+    pending_tail: Option<TermId>,
 }
 
 struct CaseArgFrame {
@@ -1098,6 +1117,7 @@ impl Machine {
                         });
                         self.step_prim(tc, p, f, arity, spine)?
                     }
+                    Some(Frame::ListWalk(fr)) => self.list_walk_resume(tc, *fr, term, why, blocker)?,
                 },
             };
         }
@@ -1537,6 +1557,115 @@ impl Machine {
         self.stuck_def(tc, f, spine, why, blocker)
     }
 
+
+    /* -- primStringFromList: `FromTerm [Char]` ------------------------- */
+
+    /// `isCon` on a builtin constructor term (`Primitive.hs:388`): peel the
+    /// lambdas a parameterised constructor may be stored under, then read the
+    /// constructor's name.  `None` if the builtin is unbound or is not a
+    /// constructor, in which case nothing can decode and the walk goes stuck.
+    fn builtin_con_name(
+        tc: &mut Tc<'_>,
+        id: agda_syntax::builtin::BuiltinId,
+    ) -> Option<QNameId> {
+        let mut t = crate::monad::builtin::get_builtin_(tc.st, id).ok()?;
+        loop {
+            match tc.st.terms.term(t) {
+                Term::Lam(_, abs) => t = abs.body,
+                Term::Con(ch, _, _) => return Some(tc.st.terms.con_head(ch).name),
+                _ => return None,
+            }
+        }
+    }
+
+    /// One step of `mkList` on a cell that has just been reduced to whnf.
+    ///
+    /// ```haskell
+    /// case unArg t of
+    ///   Con c ci [] | c == nil  -> return $ YesReduction NoSimplification []
+    ///   Con c ci es | c == cons, Just [x,xs] <- allApplyElims es ->
+    ///     redBind (toA x) … $ \y -> redBind (mkList … xs) … $ \ys -> redReturn (y : ys)
+    ///   _ -> return $ NoReduction (reduced b)
+    /// ```
+    ///
+    /// `[]` finishes the walk; `x ∷ xs` suspends to reduce `x`, remembering
+    /// `xs`; anything else — a neutral, a metavariable — is `NoReduction`, so
+    /// the application goes stuck on whatever the cell was blocked on.  The
+    /// element is reduced *before* it is read and the tail *before* it is
+    /// matched, exactly as upstream; walking the unreduced spine instead would
+    /// read `primStringFromList (f x)` wrongly for any `f` that computes a list.
+    fn list_walk_cell(
+        &mut self,
+        tc: &mut Tc<'_>,
+        mut fr: ListWalkFrame,
+        cell: TermId,
+        why: NotBlocked,
+        blocker: Blocker,
+    ) -> TCM<Focus> {
+        use agda_syntax::builtin::BuiltinId;
+        let Term::Con(ch, _, es) = tc.st.terms.term(cell) else {
+            return self.stuck_def(tc, fr.f, &fr.spine, why, blocker);
+        };
+        let name = tc.st.terms.con_head(ch).name;
+        let nil = Self::builtin_con_name(tc, BuiltinId::BuiltinNil);
+        let cons = Self::builtin_con_name(tc, BuiltinId::BuiltinCons);
+        if Some(name) == nil && es.is_empty() {
+            // `YesReduction … []`, then `redReturn =<< fromC (T.pack xs)`.
+            let s = std::mem::take(&mut fr.acc);
+            let v = crate::primitive::scalar::encode(tc, crate::primitive::scalar::Out::Text(s))?;
+            return self.prim_return(v, fr.arity, fr.spine);
+        }
+        if Some(name) == cons {
+            let spine: Vec<crate::syntax_internal::Elim> =
+                tc.st.terms.elims(Tier::of(cell.raw()), es).to_vec();
+            if let Some(args) = crate::conversion::all_apply_elims(&spine) {
+                if let [(_, x), (_, xs)] = args[..] {
+                    fr.pending_tail = Some(xs);
+                    self.ctrl.push(Frame::ListWalk(Box::new(fr)));
+                    return Ok(Focus::Eval {
+                        term: x,
+                        env: NIL_ENV,
+                        spine: Spine::new(),
+                    });
+                }
+            }
+        }
+        self.stuck_def(tc, fr.f, &fr.spine, why, blocker)
+    }
+
+    /// A value came back to a [`Frame::ListWalk`]: either an element (decode it
+    /// with `FromTerm Char`, then reduce the remembered tail) or a cell (hand
+    /// it to [`Machine::list_walk_cell`]).
+    fn list_walk_resume(
+        &mut self,
+        tc: &mut Tc<'_>,
+        mut fr: ListWalkFrame,
+        term: TermId,
+        why: NotBlocked,
+        blocker: Blocker,
+    ) -> TCM<Focus> {
+        let Some(tail) = fr.pending_tail.take() else {
+            return self.list_walk_cell(tc, fr, term, why, blocker);
+        };
+        // `toA x` at `Char`: `fromLiteral`, i.e. a `LitChar` or nothing.
+        let c = match tc.st.terms.term(term) {
+            Term::Lit(l) => match tc.st.terms.literal(l) {
+                Literal::LitChar(c) => char::from_u32(*c),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(c) = c else {
+            return self.stuck_def(tc, fr.f, &fr.spine, why, blocker);
+        };
+        fr.acc.push(c);
+        self.ctrl.push(Frame::ListWalk(Box::new(fr)));
+        Ok(Focus::Eval {
+            term: tail,
+            env: NIL_ENV,
+            spine: Spine::new(),
+        })
+    }
     /// `mkPrimFun1` / `mkPrimFun2`, as a state machine over which arguments
     /// have been forced.
     ///
@@ -1624,6 +1753,27 @@ impl Machine {
         }
 
         match p {
+            // `mkPrimFun1 T.pack` over `FromTerm [Char]`: reduce the list,
+            // then walk it in `Frame::ListWalk`.
+            P::PrimStringFromList => {
+                if !self.prim_reduced(&spine, 0) {
+                    return self.prim_force(p, f, arity, spine, 0);
+                }
+                let cell = self.prim_arg(tc, &spine, 0);
+                let (why, blocker) = match &spine[0].reduced {
+                    Some(Blocked::Blocked(b, ())) => (NotBlocked::ReallyNotBlocked, b.clone()),
+                    Some(Blocked::NotBlocked(w, ())) => (*w, Blocker::always()),
+                    None => (NotBlocked::ReallyNotBlocked, Blocker::always()),
+                };
+                let fr = ListWalkFrame {
+                    f,
+                    arity,
+                    spine,
+                    acc: String::new(),
+                    pending_tail: None,
+                };
+                self.list_walk_cell(tc, fr, cell, why, blocker)
+            }
             // `primPartial'` / `primPartialP'`: arity 0, `redReturn v` for a
             // fixed `v`.
             P::PrimPartial => {
@@ -2732,6 +2882,8 @@ pub(crate) fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
         P::Prim_glueU => 6,
         P::Prim_unglueU => 5,
         P::PrimFaceForall => 1,
+        // `mkPrimFun1 T.pack`.
+        P::PrimStringFromList => 1,
         // Anything else never reaches `enter_prim`, because `primitive_of`
         // only answers for names `is_upstream_primitive` accepts and every one
         // of those that this port can *declare* is listed above.  A 0 here

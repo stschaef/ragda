@@ -1624,3 +1624,20 @@ copattern-matchable and `INLINE` applies. This port keeps `pattern`, so the
 `INLINE` arm refuses it as "not a copattern-matchable record constructor".
 `Issue6660-greet` is additionally blocked in its import cone by
 `Agda.Builtin.String` (`primStringFromList` unported).
+
+## `primStringFromList` — done 2026-09-26; `Agda.Builtin.String` now loads
+
+`reduce.rs` has a new `Frame::ListWalk`: upstream's `mkList` for
+`FromTerm [Char]` (`Primitive.hs:383`), reducing each cell and each element
+before reading it, iteratively. `scripts/string-from-list-oracle.sh` evaluates
+(9 rows); must-fail verified both ways, including the cheap wrong version
+(stuck list read as empty) which is a WRONG-ACCEPT on `RejNeutral`.
+
+**Cheap next step:** `primShowInteger` is withheld in `primitive/mod.rs`'s
+`WITHHELD_WITH_A_REASON` for *the same* missing frame — it decodes `pos u` /
+`negsuc u` and then runs `FromTerm Nat` on the subterm. `Agda.Builtin.Int` is
+blocked on exactly it. The same force-a-subterm-then-resume shape applies.
+
+Still blocked: `Float` (the `primFloat*` family, withheld deliberately),
+`Reflection` (`primQNameEquality`), `FromString` (an unhandled pragma),
+`Strict` (`primForce`).

@@ -306,6 +306,10 @@ pub fn computes(p: PrimitiveId) -> bool {
         // `primSubOut'`, **in full**: both of its equations are ported, so
         // this one is not a partial answer.
             | P::PrimSubOut
+        // `mkPrimFun1 T.pack` over `FromTerm [Char]`, walked by
+        // `reduce`'s `Frame::ListWalk`.  Ported in full: every element is
+        // reduced before it is read, as upstream's `mkList` does.
+            | P::PrimStringFromList
         // `primGlue` and `prim^glue` are ported **in full** — two equations
         // each upstream (`φ = i1` and `NoReduction`), both transcribed — for
         // the same reason `primSubOut` is: a `Glue` type at `φ ≠ i1` genuinely
@@ -443,6 +447,16 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
         // through to `not_ported`, which is where they were before.
         P::PrimFaceForall => cubical::prim_face_forall(tc)?,
 
+        // `PrimStringFromList |-> mkPrimFun1 T.pack`, whose argument decoder is
+        // `FromTerm [Char]` (`Primitive.hs:383`): reduce the list, and at each
+        // cons reduce the element, then the tail.  The walk is
+        // `crate::reduce`'s `Frame::ListWalk`; this is its table entry.
+        P::PrimStringFromList => PrimitiveImpl {
+            ty: Some(scalar::char_list_to_string_type(tc)?),
+            arity: 1,
+            arg_occurrences: Vec::new(),
+        },
+
         // The `mkPrimFunN` rows — `Agda.Builtin.{Char,Word,String}` — are one
         // line because `scalar::ROWS` is the single list they all come from:
         // the table entry here, the arity in `reduce::prim_arity`, and the
@@ -475,15 +489,6 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
 /// [`primitive_impl`], which is what stops an entry going stale after the row
 /// it names is ported.
 const WITHHELD_WITH_A_REASON: &[(PrimitiveId, &str)] = &[
-    (
-        PrimitiveId::PrimStringFromList,
-        "primitive primStringFromList (`FromTerm [Char]`'s list walk reduces \
-         the tail of the list at every cons, and this evaluator expresses a \
-         nested reduction as a control frame; there is no frame kind for \
-         \"reduce the next element of a user-sized list\" yet.  Approximating \
-         it by walking the *unreduced* spine would silently give the wrong \
-         string for any list that is not already a literal chain)",
-    ),
     // `PrimStringUncons` used to be here, refused because its type is
     // `String -> Maybe (Sigma Char (\ _ -> String))` and the `Sigma` comes from
     // `getSigmaKit`, i.e. from `{-# BUILTIN SIGMA #-}`, which `coreBuiltins`
@@ -716,6 +721,8 @@ mod tests {
 
 
             (P::PrimFaceForall, 1),
+            // `mkPrimFun1 T.pack`, walked by `reduce`'s `Frame::ListWalk`.
+            (P::PrimStringFromList, 1),
         ] {
             assert!(computes(p), "{p:?}");
             assert_eq!(crate::reduce::prim_arity(p), n, "{p:?}");
@@ -757,6 +764,7 @@ mod tests {
 
 
                         P::PrimFaceForall,
+                        P::PrimStringFromList,
                     ]
                     .contains(p),
                     "{p:?} computes but has no checked arity"

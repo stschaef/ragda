@@ -824,3 +824,17 @@ mod tests {
         assert_eq!(show('\''), "'''");
     }
 }
+
+/// `primType (undefined :: [Char] -> Text)`, for `primStringFromList`.
+///
+/// Not a row of [`ROWS`]: that table's rows decode *literal* arguments, and
+/// this one's argument is a list that has to be walked cell by cell, which is
+/// [`crate::reduce`]'s `Frame::ListWalk`.  Only the type is shared, so only the
+/// type lives here, built with the same helpers the rows use.
+pub(crate) fn char_list_to_string_type(tc: &mut Tc<'_>) -> TCM<Type> {
+    let mut b = Build::new(tc);
+    let c = get_builtin_(b.tc.st, BuiltinId::BuiltinChar)?;
+    let a = t_list(&mut b, c)?;
+    let r = t_builtin(&mut b, BuiltinId::BuiltinString)?;
+    Ok(fun(&mut b, a, r))
+}
