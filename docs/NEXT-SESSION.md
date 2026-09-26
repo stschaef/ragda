@@ -391,6 +391,10 @@ string 208 -> 0 while the score moved 3, because only two cases had it
 
 ### Two cases that must NOT be "fixed"
 
+- `test/Succeed/Issue1760a`..`g` — all seven `AGDA_UNEXPECTED_FAIL` goldens in
+  `test/Succeed`. Real agda 2.9.0 exits 42 on every one with
+  `[RecursiveRecordNeedsInductivity]`, as ragda does. Verified 2026-09-26.
+
 - `test/Fail/Issue4723` — real agda exits 0 on it; its golden says so.
 - `test/Succeed/Issue1760g` — real agda 2.9.0 **rejects** it with the same
   `[RecursiveRecordNeedsInductivity]` ragda gives, and its `.warn` golden
@@ -1589,3 +1593,33 @@ within one run of opening the arm.
 `scripts/builtin-pragma-oracle.sh` (29 rows) pins the new behaviour, reports
 `AGDA-MISMATCH` ahead of `OVER-REJECT`/`WRONG-ACCEPT`, and was verified as a
 must-fail by stubbing: 9 rows go `OVER-REJECT` and two go `WRONG-ACCEPT`.
+
+## Paused 2026-09-26 — next item was `INLINE`, researched but not started
+
+Measured: `INLINE` gates 5 `Succeed` files and 4 more fail `[TerminationIssue]`
+(`Issue4702`, `Issue6660-greet`, `-greet-inline-scoping`, `-Stream`); agda
+accepts all. Two upstream mechanisms, both needed:
+
+1. **`unfoldInlined`** (`Reduce.hs:926`) runs on the result of every
+   `checkExpr'` (`Rules/Term.hs:1500`) and checked application
+   (`Application.hs:272/276/440`) — NOT in `instantiateFull`. It unfolds a
+   `Def f es` once when `f` is a `Function` whose compiled clauses are a bare
+   `Done`, it is `defCopy` or `funInline`, it is not irrelevant, and we are not
+   `eWorkingOnTypes`. Copies keep unfolding. In ragda: `whnf` scoped to
+   `ReduceDefs::OnlyReduceDefs({f})` is exactly one step. Needs a new
+   `ColdEnv::working_on_types` set by `work_on_types` (both dialect branches) —
+   `rules/modality.rs:52` already lists its absence as a deviation.
+2. **`recordRHSToCopatterns`** (`RecordPatterns.hs:249`, called at
+   `Rules/Def.hs:367` unless the function itself is `INLINE`): a clause whose
+   body is a fully applied `INLINE` record constructor becomes one clause per
+   field (`ps ++ [ProjP f]`, body `v_i`, type via `projectTyped`), iterated,
+   after `etaExpandClause` (`Functions.hs:40`) — ragda's positivity copy of it
+   does not extend the clause telescope, so a clause-level version is needed.
+   Needs `ConstructorData::inline` (serialised; format 7 -> 8) and
+   `checkPragma`'s `InlinePragma` arm (`Rules/Decl.hs:842`), currently refused
+   at `crates/agda-tc/src/rules/decl.rs:710`.
+
+`rules/def.rs:31` wrongly files `recordRHSToCopatterns` under "optimisations,
+none is a rejection" — it changes the termination verdict. Fix that comment
+with the port. Oracle needs a `Rej` twin with the constructor NOT marked
+`INLINE`, which must stay `[TerminationIssue]`.
