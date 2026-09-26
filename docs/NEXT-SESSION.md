@@ -1633,10 +1633,10 @@ before reading it, iteratively. `scripts/string-from-list-oracle.sh` evaluates
 (9 rows); must-fail verified both ways, including the cheap wrong version
 (stuck list read as empty) which is a WRONG-ACCEPT on `RejNeutral`.
 
-**Cheap next step:** `primShowInteger` is withheld in `primitive/mod.rs`'s
-`WITHHELD_WITH_A_REASON` for *the same* missing frame — it decodes `pos u` /
-`negsuc u` and then runs `FromTerm Nat` on the subterm. `Agda.Builtin.Int` is
-blocked on exactly it. The same force-a-subterm-then-resume shape applies.
+**Done 2026-09-26:** `primShowInteger` (`Frame::IntSub`, `FromTerm Integer`);
+`Agda.Builtin.Int` now loads. `scripts/show-integer-oracle.sh` (14 rows),
+must-fail verified with two cheap-wrong versions (`negsuc n = -n`; neutral
+subterm read as 0), both WRONG-ACCEPT.
 
 Still blocked: `Float` (the `primFloat*` family, withheld deliberately),
 `Reflection` (`primQNameEquality`), `FromString` (an unhandled pragma),

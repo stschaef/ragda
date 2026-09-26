@@ -310,6 +310,9 @@ pub fn computes(p: PrimitiveId) -> bool {
         // `reduce`'s `Frame::ListWalk`.  Ported in full: every element is
         // reduced before it is read, as upstream's `mkList` does.
             | P::PrimStringFromList
+        // `mkPrimFun1 (T.pack . prettyShow)` over `FromTerm Integer`, whose
+        // nested `FromTerm Nat` is `reduce`'s `Frame::IntSub`.  In full.
+            | P::PrimShowInteger
         // `primGlue` and `prim^glue` are ported **in full** — two equations
         // each upstream (`φ = i1` and `NoReduction`), both transcribed — for
         // the same reason `primSubOut` is: a `Glue` type at `φ ≠ i1` genuinely
@@ -457,6 +460,16 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
             arg_occurrences: Vec::new(),
         },
 
+        // `PrimShowInteger |-> mkPrimFun1 (T.pack . prettyShow :: Integer -> Text)`,
+        // whose decoder `FromTerm Integer` (`Primitive.hs:307`) reduces the
+        // argument and then the subterm of `pos`/`negsuc`: `reduce`'s
+        // `Frame::IntSub`.
+        P::PrimShowInteger => PrimitiveImpl {
+            ty: Some(scalar::integer_to_string_type(tc)?),
+            arity: 1,
+            arg_occurrences: Vec::new(),
+        },
+
         // The `mkPrimFunN` rows — `Agda.Builtin.{Char,Word,String}` — are one
         // line because `scalar::ROWS` is the single list they all come from:
         // the table entry here, the arity in `reduce::prim_arity`, and the
@@ -496,20 +509,6 @@ const WITHHELD_WITH_A_REASON: &[(PrimitiveId, &str)] = &[
     // `rules::builtin::bind_builtin_sigma` and
     // `primitive::build::get_sigma_kit` — and the row is live in
     // `scalar::ROWS`, type and reduction body together.
-    (
-        PrimitiveId::PrimShowInteger,
-        "primitive primShowInteger (`mkPrimFun1 (T.pack . prettyShow :: \
-         Integer -> Text)`, whose argument needs `FromTerm Integer`: it \
-         reduces the argument, matches `pos u` or `negsuc u`, and then runs \
-         `FromTerm Nat` on the *subterm* `u`.  That nested reduction is the \
-         same control-frame gap `primStringFromList` is refused for — this \
-         evaluator expresses a nested reduction as a frame and has no frame \
-         kind for it — and reading `u` unreduced would give the wrong string \
-         for any `Int` that is not already a literal chain.  `BUILTIN \
-         INTEGER`/`INTEGERPOS`/`INTEGERNEGSUC` are bound; it is only the \
-         decoder that is missing, and this is the sole blocker left on \
-         Agda.Builtin.Int)",
-    ),
     (PrimitiveId::PrimFloatInequality, FLOAT_WHY),
     (PrimitiveId::PrimFloatEquality, FLOAT_WHY),
 ];
@@ -723,6 +722,8 @@ mod tests {
             (P::PrimFaceForall, 1),
             // `mkPrimFun1 T.pack`, walked by `reduce`'s `Frame::ListWalk`.
             (P::PrimStringFromList, 1),
+            // `FromTerm Integer`, via `reduce`'s `Frame::IntSub`.
+            (P::PrimShowInteger, 1),
         ] {
             assert!(computes(p), "{p:?}");
             assert_eq!(crate::reduce::prim_arity(p), n, "{p:?}");
@@ -765,6 +766,7 @@ mod tests {
 
                         P::PrimFaceForall,
                         P::PrimStringFromList,
+                        P::PrimShowInteger,
                     ]
                     .contains(p),
                     "{p:?} computes but has no checked arity"

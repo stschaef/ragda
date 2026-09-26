@@ -799,6 +799,20 @@ enum Frame {
     /// `ConInfo` is the outermost node's, for rebuilding when the argument
     /// does not reduce to a literal.
     SucInc(u64, crate::syntax_internal::ConHeadId, crate::syntax_internal::ConInfo),
+    /// `FromTerm Integer` for `primShowInteger` (`Primitive.hs:307`),
+    /// suspended while the subterm `u` of `pos u` / `negsuc u` is reduced by
+    /// `FromTerm Nat`.
+    IntSub(Box<IntSubFrame>),
+}
+
+/// State of one `FromTerm Integer` decode; see [`Frame::IntSub`].
+struct IntSubFrame {
+    /// The primitive's own name and spine, for going stuck.
+    f: QNameId,
+    arity: u32,
+    spine: Spine,
+    /// `negsuc u` (`-u - 1`) rather than `pos u`.
+    negative: bool,
 }
 
 /// State of one `primStringFromList` walk; see [`Frame::ListWalk`].
@@ -1162,6 +1176,7 @@ impl Machine {
                     }
                     Some(Frame::ListWalk(fr)) => self.list_walk_resume(tc, *fr, term, why, blocker)?,
                     Some(Frame::SucInc(k, c, ci)) => self.suc_inc_resume(tc, k, c, ci, term, why, blocker)?,
+                    Some(Frame::IntSub(fr)) => self.int_sub_resume(tc, *fr, term, why, blocker)?,
                 },
             };
         }
@@ -1788,6 +1803,82 @@ impl Machine {
         self.stuck_def(tc, fr.f, &fr.spine, why, blocker)
     }
 
+    /// `FromTerm Integer`'s case split on the reduced argument `v`:
+    /// `Con c ci [Apply u]` with `c` the builtin `pos` or `negsuc` suspends to
+    /// reduce `u`; anything else is `NoReduction`.  The spine must be exactly
+    /// one `Apply`, as upstream's pattern is.
+    #[allow(clippy::too_many_arguments)]
+    fn int_decode(
+        &mut self,
+        tc: &mut Tc<'_>,
+        f: QNameId,
+        arity: u32,
+        spine: Spine,
+        v: TermId,
+        why: NotBlocked,
+        blocker: Blocker,
+    ) -> TCM<Focus> {
+        use agda_syntax::builtin::BuiltinId;
+        let Term::Con(ch, _, es) = tc.st.terms.term(v) else {
+            return self.stuck_def(tc, f, &spine, why, blocker);
+        };
+        let name = tc.st.terms.con_head(ch).name;
+        let negative = if Some(name) == Self::builtin_con_name(tc, BuiltinId::BuiltinIntegerPos) {
+            false
+        } else if Some(name) == Self::builtin_con_name(tc, BuiltinId::BuiltinIntegerNegSuc) {
+            true
+        } else {
+            return self.stuck_def(tc, f, &spine, why, blocker);
+        };
+        let elims: Vec<crate::syntax_internal::Elim> =
+            tc.st.terms.elims(Tier::of(v.raw()), es).to_vec();
+        let [crate::syntax_internal::Elim::Apply(_, u)] = elims[..] else {
+            return self.stuck_def(tc, f, &spine, why, blocker);
+        };
+        self.ctrl.push(Frame::IntSub(Box::new(IntSubFrame {
+            f,
+            arity,
+            spine,
+            negative,
+        })));
+        Ok(Focus::Eval {
+            term: u,
+            env: NIL_ENV,
+            spine: Spine::new(),
+        })
+    }
+
+    /// The subterm came back to a [`Frame::IntSub`]: `FromTerm Nat` accepts
+    /// only a `LitNat` (a `zero`/`suc` chain has become one by `reduceNat`),
+    /// and anything else is `NoReduction` on whatever the subterm was blocked
+    /// on.  `prettyShow` on an `Integer` is `show`.
+    fn int_sub_resume(
+        &mut self,
+        tc: &mut Tc<'_>,
+        fr: IntSubFrame,
+        term: TermId,
+        why: NotBlocked,
+        blocker: Blocker,
+    ) -> TCM<Focus> {
+        let n = match tc.st.terms.term(term) {
+            Term::Lit(l) => match tc.st.terms.literal(l) {
+                Literal::LitNat(n) => Some(n.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(n) = n else {
+            return self.stuck_def(tc, fr.f, &fr.spine, why, blocker);
+        };
+        let s = if fr.negative {
+            format!("-{}", n + 1u32)
+        } else {
+            n.to_string()
+        };
+        let v = crate::primitive::scalar::encode(tc, crate::primitive::scalar::Out::Text(s))?;
+        self.prim_return(v, fr.arity, fr.spine)
+    }
+
     /// A value came back to a [`Frame::ListWalk`]: either an element (decode it
     /// with `FromTerm Char`, then reduce the remembered tail) or a cell (hand
     /// it to [`Machine::list_walk_cell`]).
@@ -1928,6 +2019,21 @@ impl Machine {
                     pending_tail: None,
                 };
                 self.list_walk_cell(tc, fr, cell, why, blocker)
+            }
+            // `mkPrimFun1 (T.pack . prettyShow :: Integer -> Text)` over
+            // `FromTerm Integer`: reduce the argument, match `pos u` or
+            // `negsuc u`, then reduce `u` in `Frame::IntSub`.
+            P::PrimShowInteger => {
+                if !self.prim_reduced(&spine, 0) {
+                    return self.prim_force(p, f, arity, spine, 0);
+                }
+                let v = self.prim_arg(tc, &spine, 0);
+                let (why, blocker) = match &spine[0].reduced {
+                    Some(Blocked::Blocked(b, ())) => (NotBlocked::ReallyNotBlocked, b.clone()),
+                    Some(Blocked::NotBlocked(w, ())) => (*w, Blocker::always()),
+                    None => (NotBlocked::ReallyNotBlocked, Blocker::always()),
+                };
+                self.int_decode(tc, f, arity, spine, v, why, blocker)
             }
             // `primPartial'` / `primPartialP'`: arity 0, `redReturn v` for a
             // fixed `v`.
@@ -3039,6 +3145,7 @@ pub(crate) fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
         P::PrimFaceForall => 1,
         // `mkPrimFun1 T.pack`.
         P::PrimStringFromList => 1,
+        P::PrimShowInteger => 1,
         // Anything else never reaches `enter_prim`, because `primitive_of`
         // only answers for names `is_upstream_primitive` accepts and every one
         // of those that this port can *declare* is listed above.  A 0 here

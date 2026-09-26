@@ -838,3 +838,12 @@ pub(crate) fn char_list_to_string_type(tc: &mut Tc<'_>) -> TCM<Type> {
     let r = t_builtin(&mut b, BuiltinId::BuiltinString)?;
     Ok(fun(&mut b, a, r))
 }
+
+/// `Integer -> String`, `primShowInteger`'s type (`Primitive.hs`
+/// `mkPrimFun1`'s `Integer` is `BUILTIN INTEGER`).
+pub(crate) fn integer_to_string_type(tc: &mut Tc<'_>) -> TCM<Type> {
+    let mut b = Build::new(tc);
+    let a = t_builtin(&mut b, BuiltinId::BuiltinInteger)?;
+    let r = t_builtin(&mut b, BuiltinId::BuiltinString)?;
+    Ok(fun(&mut b, a, r))
+}
