@@ -10,20 +10,19 @@
 # All three must stay [TerminationIssue]: an implementation that inlined
 # without being asked, or translated a non-INLINE constructor, fails them.
 #
-# KNOWN_OVER_REJECT: the constructor Acc rows pass termination but stop at the
-# post-pass audit's Record arm, which holds recursive records to a strict
-# termination footprint on purpose (see agda-cli/src/typecheck.rs, the
-# `Defn::Record(r)` arm of termination_ran).  A plain coinductive copattern
-# definition with no INLINE at all is refused the same way, so this is not an
-# INLINE gap.  If one of these ever passes, the suite fails so the list is
-# pruned rather than left stale.
+# KNOWN_OVER_REJECT is empty.  The constructor Acc rows used to stop at the
+# post-pass audit's Record arm (exit 86); that arm now uses upstream's own
+# rule, and the rows pass.  With every Acc row required to exit 0, stubbing
+# out the constructor translation turns them into [TerminationIssue] (42) and
+# the suite fails, so the must-fail property holds without an exit-code pin.
+# The KNOWN-NOW-PASSES verdict is kept so a future known gap cannot go stale.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 cases="$here/inline-oracle/cases"
 ragda="${RAGDA:-$root/target/release/ragda}"
 prim="${AGDA_PRIM:-/home/steven/agda/src/data/lib/prim}"
-KNOWN_OVER_REJECT=" AccInlineCon AccInlineFunCon "
+KNOWN_OVER_REJECT=" "
 bad=0
 for f in "$cases"/*.agda; do
   n="$(basename "$f" .agda)"

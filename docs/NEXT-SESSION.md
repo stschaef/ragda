@@ -1608,15 +1608,15 @@ format 7 -> 8.
 `test/Succeed/Issue4702` now passes. `scripts/inline-oracle.sh` has 6 rows,
 must-fail verified both ways (stub either mechanism and it fails).
 
-**The constructor half cannot yet produce an exit 0.** Every `INLINE`
-constructor is on a coinductive record, and the post-pass audit's
-`Defn::Record` arm (`agda-cli/src/typecheck.rs`, in `termination_ran`)
-refuses any recursive record whose `recTerminates` is not `Some(true)`. A
-plain coinductive copattern definition with no `INLINE` at all is refused the
-same way (`record S … tl : S`, `tl ones = ones`: agda 0, ragda 86). That gate
-is deliberate — its comment says the strict test catches positivity and eta
-gaps — so it was left alone. Closing it is the next step for all of
-`Issue6660-*` and for coinductive records generally.
+**Update, same day: the constructor half now reaches exit 0.** The audit's
+`Defn::Record` arm was demanding `recTerminates == Some(true)`, an obligation
+upstream does not have ("records types need not" terminate, `TermCheck.hs`).
+It now uses upstream's rule (`is_some()`). A previous attempt at that was
+reverted for three wrong accepts; re-measured, two had since been closed and
+the third was a real gap — `unguardedRecord` still had pre-2.9 behaviour
+(silently disable eta) where 2.9.0 raises `[UnguardedEtaRecord]`. Ported.
+Coinductive records can now be certified at all (`tl ones = ones`: agda 0,
+ragda 0).
 
 Also open: `Issue6660-Stream` declares `coinductive; pattern`. Upstream warns
 and **discards** `pattern` on a coinductive record, so the constructor is

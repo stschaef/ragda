@@ -908,6 +908,19 @@ pub(crate) fn check_fun_def_s(
     with_sub: Option<crate::syntax_internal::SubstId>,
     cs: &[a::Clause],
 ) -> TCM<()> {
+    // `isinline = isInlineFun (theDef info)` (`Rules/Def.hs:352`), read off the
+    // definition as it stands on entry.  A type signature installs an empty
+    // `Function`, so `{-# INLINE f #-}` placed between signature and clauses
+    // has already set the flag by now, and it must survive to the new
+    // definition built below: see the `flags` field there.
+    let isinline = tc
+        .st
+        .def_id(qid)
+        .and_then(|d| tc.st.definition(d))
+        .is_some_and(|d| match &d.the_def {
+            Defn::Function(f) => f.flags.has(crate::monad::state::FunctionFlags::INLINE),
+            _ => false,
+        });
     // `cs <- return $! fmap A.lhsToSpine cs`.
     //
     // Iterative and by value: a clause list is user-sized, and `A.Clause` is a
@@ -990,14 +1003,6 @@ pub(crate) fn check_fun_def_s(
     // off the definition as it stood when this check began.  See
     // [`record_rhs_to_copatterns`]: it is what makes a clause whose body is an
     // `INLINE` record constructor guarded for the termination checker.
-    let isinline = tc
-        .st
-        .def_id(qid)
-        .and_then(|d| tc.st.definition(d))
-        .is_some_and(|d| match &d.the_def {
-            Defn::Function(f) => f.flags.has(crate::monad::state::FunctionFlags::INLINE),
-            _ => false,
-        });
     if !isinline {
         let mut out = Vec::with_capacity(clauses.len());
         for cl in clauses {
@@ -1142,7 +1147,18 @@ pub(crate) fn check_fun_def_s(
         terminates: None,
         abstr: crate::rules::data::is_abstract(i),
         projection: None,
-        flags: FunctionFlags(0),
+        // `set funInline isinline  …` (`Rules/Def.hs:448`).
+        //
+        // Dropping this was a WRONG ACCEPT: `test/Fail/Issue7792` puts
+        // `{-# INLINE to #-}` between `to`'s signature and its clause, the flag
+        // was lost here, so `x = to 1 2` was never unfolded, the `INLINE`
+        // no-eta constructor was never translated to copatterns, and
+        // `x ≡ inc 1 2` held by `refl` where `agda` says `[UnequalTerms]`.
+        flags: if isinline {
+            FunctionFlags(FunctionFlags::INLINE)
+        } else {
+            FunctionFlags(0)
+        },
         ext_lam: None,
         with: None,
         is_kan_op: None,

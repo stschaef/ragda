@@ -534,6 +534,10 @@ pub enum TypeError {
     NotStrictlyPositive(QNameId),
     /// `RecursiveRecordNeedsInductivity`.  Also an `errorWarnings` member.
     RecursiveRecordNeedsInductivity(QNameId),
+    /// `UnguardedEtaRecord` (`Records.hs:520`, Agda 2.9.0 / PR #8533): a
+    /// recursive record whose occurrence is unguarded, with eta at its
+    /// default (`EtaFromOption`).  A hard `typeError` upstream, not a warning.
+    UnguardedEtaRecord(QNameId),
     /// `CoverageIssue`.
     ///
     /// Raised by `CompiledClause/Compile.hs`'s `compileClauses` when

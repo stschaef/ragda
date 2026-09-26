@@ -1460,26 +1460,57 @@ fn check_record_recursion(
         RecordRecursion::NotRecursive => Ok(()),
         RecordRecursion::Guarded => check_induction(tc, q),
         RecordRecursion::Unguarded => {
-            unguarded_record(tc, q);
+            unguarded_record(tc, q)?;
             check_induction(tc, q)
         }
     }
 }
 
-/// `unguardedRecord q`: `recEtaEquality' = Inferred NoEta`.
-fn unguarded_record(tc: &mut Tc<'_>, q: QNameId) {
-    let Some(did) = tc.st.def_id(q) else { return };
-    // Only overrides an *inferred* eta: a `Specified` one is the user's
-    // `eta-equality` directive, which `checkRecDef` has already vetted.
-    let specified = matches!(
-        tc.st.definition(did).map(|d| &d.the_def),
-        Some(Defn::Record(r)) if matches!(r.eta_equality, EtaEquality::Specified(_))
-    );
-    if specified {
-        return;
+/// `unguardedRecord q` (`Records.hs:511`), as of Agda 2.9.0:
+///
+/// ```haskell
+/// unguardedRecord q = getConstInfo q <&> theDef >>= \case
+///     Record{ recEtaEquality' = EtaEquality eta etaProvenance } -> do
+///       when (eta == YesEta) do
+///         case etaProvenance of
+///           -- Default eta: user might not be aware of the danger, so give a hard error.
+///           EtaFromOption    -> setCurrentRange q $ typeError $ UnguardedEtaRecord q
+///           -- Declared eta: user has some awareness, so just give a warning.
+///           EtaFromDirective -> setCurrentRange q $ warning $ UnguardedEtaRecordW q
+///           -- User has turned off the warning with the @ETA_EQUALITY@ pragma.
+///           EtaFromPragma    -> return ()
+/// ```
+///
+/// # This used to be the pre-2.9 behaviour, and that was a wrong accept
+///
+/// Before PR #8533 upstream *repaired* an unguarded eta record by switching
+/// eta off (`recEtaEquality' = Inferred NoEta`), and this function did the
+/// same. 2.9.0 rejects it instead. The repair made
+/// `test/Fail/UnguardedEtaRecord.agda` — `record R : Set where inductive;
+/// field f : R` — exit 0 where `agda` exits 42. It was invisible only because
+/// the post-pass audit's `Defn::Record` arm refused every recursive record
+/// anyway; relaxing that arm to upstream's own rule is what exposed it.
+///
+/// Provenance mapping: [`EtaEquality::Inferred`] is `EtaFromOption` (no
+/// directive) and [`EtaEquality::Specified`] is `EtaFromDirective`. The
+/// `EtaFromDirective` arm is a benign warning upstream (exit 0, eta stays on),
+/// which is what returning `Ok` with eta untouched reproduces, minus the
+/// printed warning. `{-# ETA_EQUALITY #-}` (`EtaFromPragma`) does not reach
+/// certification in this build — `agda-cli`'s pipeline refuses the pragma —
+/// and if it did it would be read as `Inferred`, i.e. refused: the safe side.
+fn unguarded_record(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
+    let eta = tc
+        .st
+        .def_id(q)
+        .and_then(|d| tc.st.definition(d))
+        .and_then(|d| match &d.the_def {
+            Defn::Record(r) => Some(r.eta_equality.clone()),
+            _ => None,
+        });
+    match eta {
+        Some(EtaEquality::Inferred(true)) => type_error(tc, TypeError::UnguardedEtaRecord(q)),
+        _ => Ok(()),
     }
-    tc.st
-        .patch_defn(did, DefnPatch::RecEta(EtaEquality::Inferred(false)));
 }
 
 /// `checkInduction q`: a recursive record must say whether it is `inductive`
@@ -4637,8 +4668,39 @@ mod tests {
     /// `checkInduction`: a recursive record must declare itself `inductive`
     /// or `coinductive`.  Upstream's `RecursiveRecordNeedsInductivity` is an
     /// `errorWarnings` member, so this is a rejection, not a warning.
+    ///
+    /// `no-eta-equality` is load-bearing: without it, Agda 2.9.0 raises
+    /// `[UnguardedEtaRecord]` first (`unguardedRecord` runs before
+    /// `checkInduction`), which the test below pins.  This input is the shape of
+    /// `test/Succeed/Issue1760a`, whose golden is exactly this error.
     #[test]
     fn a_recursive_record_must_declare_its_inductivity() {
+        let e = rejects(
+            "module M where\n\
+             record R : Set where\n\
+            \u{20}\u{20}no-eta-equality\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}f : R\n",
+        );
+        assert!(
+            matches!(
+                &e,
+                TCErr::TypeError(d)
+                    if matches!(d.kind, TypeError::RecursiveRecordNeedsInductivity(_))
+            ),
+            "got {e:?}"
+        );
+    }
+
+    /// `unguardedRecord` as of Agda 2.9.0 (PR #8533): a recursive record with an
+    /// unguarded occurrence and eta left at its default is a hard error.
+    ///
+    /// Measured against the reference binary 2026-09-26: `agda` 2.9.0 prints
+    /// `error: [UnguardedEtaRecord]` for this exact input.  The pre-2.9
+    /// behaviour — silently switch eta off — made `test/Fail/UnguardedEtaRecord`
+    /// exit 0.
+    #[test]
+    fn an_unguarded_eta_record_is_rejected() {
         let e = rejects(
             "module M where\n\
              record R : Set where\n\
@@ -4648,8 +4710,7 @@ mod tests {
         assert!(
             matches!(
                 &e,
-                TCErr::TypeError(d)
-                    if matches!(d.kind, TypeError::RecursiveRecordNeedsInductivity(_))
+                TCErr::TypeError(d) if matches!(d.kind, TypeError::UnguardedEtaRecord(_))
             ),
             "got {e:?}"
         );

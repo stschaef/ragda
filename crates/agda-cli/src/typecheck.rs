@@ -1336,6 +1336,7 @@ const NAMES: &[&str] = &[
     // exits 42 on them and the goldens carry these exact tags.
     "NotStrictlyPositive",
     "RecursiveRecordNeedsInductivity",
+    "UnguardedEtaRecord",
     // `compileClauses`' call to `Coverage.hs`, ported in
     // `agda_tc::coverage` and wired in
     // `agda_tc::compiled_clause::compile_clauses`.  Also an `errorWarnings`
@@ -2701,31 +2702,32 @@ mod audit {
                 // *footprint* — that `termMutual` reached it at all — and
                 // `Some(_)` is exactly that.
                 //
-                // # …and why it is `Some(true)` all the same
+                // # It was `Some(true)` for a while, and why it no longer is
                 //
-                // **Measured, and reverted.** Relaxing the test to
-                // `r.terminates.is_some()` takes `test/Fail`'s exit-0 row from
-                // 1 to 4: `Issue121`, `Issue4447False` and `UnguardedEtaRecord`
-                // all start exiting 0.  None of the three is a termination
-                // case — two are `[NotStrictlyPositive]` and one is
-                // `[UnguardedEtaRecord]` — and `Issue4447False` ends in
-                // `Omega : ⊥`.  They were being refused because *every*
-                // signature contains a record (`Agda.Primitive`'s, through the
-                // prim library `live` also walks), so this arm returned `None`
-                // unconditionally and `acyclic` had the last word on every
-                // file.  That is an accident, but it is an accident that was
-                // catching three real gaps in this build's positivity and eta
-                // checks, and a wrong accept is the one unacceptable outcome.
+                // An earlier relaxation to `is_some()` was **measured and
+                // reverted**: it took `test/Fail`'s exit-0 row from 1 to 4 —
+                // `Issue121`, `Issue4447False` and `UnguardedEtaRecord`. None
+                // is a termination case; the strict test was masking real
+                // positivity and eta gaps, because every signature contains a
+                // record and so this arm refused *every* file.
                 //
-                // So the strict test stands, and the cost is named instead:
-                // `scripts/term-mask-oracle.sh`'s `AccRecordTelCycle` is an
-                // over-rejection *here*, not in the termination checker — as
-                // of `term_function` that file's `termMutual` verdict is
-                // `Terminates`, and it is this line that refuses it.  Closing
-                // it means closing the positivity gaps first.
+                // **Re-measured 2026-09-26: two of the three are closed.**
+                // `Issue121` and `Issue4447False` stay refused under `is_some()`,
+                // the positivity fixes since having closed them. The third was
+                // a real gap: `rules::decl::unguarded_record` still had the
+                // pre-2.9 behaviour — silently switch eta off — where Agda 2.9.0
+                // raises `[UnguardedEtaRecord]` (PR #8533). That is now ported,
+                // and with it the `Fail` sweep's exit-0 row is back to the two
+                // agda-parity cases under the relaxed test.
+                //
+                // So the test is upstream's own: the footprint is
+                // `is_some()` — `termMutual` reached the record — and
+                // `Some(false)` is upstream's exemption, not a failure. This is
+                // what lets a coinductive record (`tl : S`) be certified at
+                // all, which `{-# INLINE c #-}` constructors need.
                 Defn::Record(r) => {
                     relevant += 1;
-                    if r.terminates != Some(true) {
+                    if r.terminates.is_none() {
                         return None;
                     }
                     // A copy's `recClause` is a *new* obligation that the
