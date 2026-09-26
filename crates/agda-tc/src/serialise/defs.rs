@@ -711,6 +711,7 @@ impl Enc<'_> {
                 }
                 w.u8(abstract_code(dt.abstr));
                 self.qname_list(w, &dt.path_cons);
+                w.bool(dt.positivity_checked);
                 self.opt_qname(w, dt.transp);
             }
             Defn::Record(r) => {
@@ -753,6 +754,7 @@ impl Enc<'_> {
                 w.opt(r.induction, |w, i| w.u8(tables::induction_code(i)));
                 w.opt(r.terminates, Writer::bool);
                 w.u8(abstract_code(r.abstr));
+                w.bool(r.positivity_checked);
                 self.opt_qname(w, r.comp);
             }
             Defn::Constructor(c) => {
@@ -1278,6 +1280,7 @@ impl Dec<'_> {
                 };
                 let abstr = abstract_of(r.u8()?)?;
                 let path_cons = self.qname_list(r)?;
+                let positivity_checked = r.bool()?;
                 let transp = self.opt_qname(r)?;
                 Defn::Datatype(Box::new(DatatypeData {
                     n_pars,
@@ -1288,6 +1291,7 @@ impl Dec<'_> {
                     mutual,
                     abstr,
                     path_cons,
+                    positivity_checked,
                     transp,
                 }))
             }
@@ -1326,6 +1330,7 @@ impl Dec<'_> {
                 let induction = r.opt(|r| tables::induction_of(r.u8()?))?;
                 let terminates = r.opt(Reader::bool)?;
                 let abstr = abstract_of(r.u8()?)?;
+                let positivity_checked = r.bool()?;
                 let comp = self.opt_qname(r)?;
                 Defn::Record(Box::new(RecordData {
                     clause,
@@ -1339,6 +1344,7 @@ impl Dec<'_> {
                     induction,
                     terminates,
                     abstr,
+                    positivity_checked,
                     comp,
                 }))
             }

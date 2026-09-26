@@ -1636,18 +1636,36 @@ mod audit {
         /// elsewhere, and not by trusting another module's guard — that its
         /// obligation is empty for this module.  The string is the theorem.
         Vacuous(&'static str),
+        /// The pass did not run because the **user cancelled it** with a
+        /// pragma, and `agda` accepts that.
+        ///
+        /// This is neither [`Discharge::Ran`] nor [`Discharge::Vacuous`] and
+        /// must not be spelled as either.  `Ran` would claim a check that did
+        /// not happen — the `terminates: Some(true)`-as-a-literal shape.
+        /// `Vacuous` would claim the obligation was empty, when in fact it was
+        /// waived: `{-# NO_POSITIVITY_CHECK #-}` on a genuinely non-positive
+        /// datatype is exactly the case where the obligation is *not* empty and
+        /// the module is still accepted.
+        ///
+        /// Certifying it is right because it is what `agda` does (measured
+        /// 2026-09-26: exit 0 plain, exit 42 under `--safe` with
+        /// `SafeFlagNoPositivityCheck`, and ragda already matches the `--safe`
+        /// half).  What the certificate must not do is *lie about which* it
+        /// was, which is the whole reason this variant exists.
+        Cancelled(&'static str),
     }
 
     impl Discharge {
         fn describe(&self) -> &'static str {
             match self {
-                Discharge::Ran(s) | Discharge::Vacuous(s) => s,
+                Discharge::Ran(s) | Discharge::Vacuous(s) | Discharge::Cancelled(s) => s,
             }
         }
         fn how(&self) -> &'static str {
             match self {
                 Discharge::Ran(_) => "ran",
                 Discharge::Vacuous(_) => "vacuous",
+                Discharge::Cancelled(_) => "cancelled by pragma",
             }
         }
     }
@@ -2107,10 +2125,21 @@ mod audit {
     /// exit 86.
     fn positivity(st: &TCState) -> Result<Discharge, String> {
         let mut seen = 0usize;
+        let mut cancelled = 0usize;
         for d in live(st) {
-            let (kind, mutual, is_copy) = match concrete(&d.the_def) {
-                Defn::Datatype(dt) => ("data type", dt.mutual.is_some(), dt.clause.is_some()),
-                Defn::Record(r) => ("record type", r.mutual.is_some(), r.clause.is_some()),
+            let (kind, mutual, is_copy, decided) = match concrete(&d.the_def) {
+                Defn::Datatype(dt) => (
+                    "data type",
+                    dt.mutual.is_some(),
+                    dt.clause.is_some(),
+                    dt.positivity_checked,
+                ),
+                Defn::Record(r) => (
+                    "record type",
+                    r.mutual.is_some(),
+                    r.clause.is_some(),
+                    r.positivity_checked,
+                ),
                 _ => continue,
             };
             // `isDatatype` returns `Nothing` for a copy, so upstream's
@@ -2119,16 +2148,29 @@ mod audit {
                 continue;
             }
             seen += 1;
+            if !decided {
+                cancelled += 1;
+            }
             let name = st.terms.qname(d.name).to_string();
             if !mutual {
                 return Err(format!(
-                    "the {kind} {name} has no dataMutual/recMutual, so \
+                    "the {kind} {name} has no dataMutual/recMutual, so \\
                      checkPositivity_ never put it in an occurrence graph"
                 ));
             }
         }
+        // `mutual.is_some()` alone is NOT evidence the check decided anything:
+        // `set_mutual` runs for a cancelled check too, exactly as upstream's
+        // does.  `positivity_checked` is the field that tells them apart, and
+        // without consulting it this row would say `Ran` for a module whose
+        // check a pragma switched off.
         Ok(if seen == 0 {
             Discharge::Vacuous("the module declares no data or record type")
+        } else if cancelled > 0 {
+            Discharge::Cancelled(
+                "at least one data or record type carries {-# NO_POSITIVITY_CHECK #-}, \
+                 so decide_positivity returned NotChecked for it",
+            )
         } else {
             Discharge::Ran("every data and record type has a mutual block from setMutual")
         })
@@ -3215,6 +3257,38 @@ mod tests {
                 c.rows()
             );
         }
+    }
+
+    /// A cancelled pass certifies, and the certificate **says it was
+    /// cancelled** rather than claiming it ran.
+    ///
+    /// # Why this is a unit test and not an oracle row
+    ///
+    /// `certify` accepts `Ran` and `Cancelled` alike, because `agda` accepts a
+    /// module carrying `{-# NO_POSITIVITY_CHECK #-}`.  So the two are
+    /// **indistinguishable by exit code**, and a `scripts/*-oracle.sh` row —
+    /// which compares exit codes — cannot tell a truthful `Cancelled` from a
+    /// spurious `Ran`.  Measured 2026-09-26: stubbing the write site to
+    /// `let decided = true` leaves every exit code in the corpus unchanged.
+    ///
+    /// The certificate's *text* is therefore the only observable that
+    /// distinguishes them, which is what this asserts.  Same lesson as
+    /// `scripts/ctor-scope-oracle.sh`'s `tag` column: an exit-code-only check
+    /// passes the wrong build clean.
+    #[test]
+    fn a_cancelled_pass_certifies_but_does_not_claim_to_have_run() {
+        let mut l = full();
+        l.positivity = Ok(Discharge::Cancelled("NO_POSITIVITY_CHECK was given"));
+        let c = l.certify().expect("a cancelled pass still certifies, as agda accepts it");
+        let text = c.rows().join(" | ");
+        assert!(
+            text.contains("cancelled by pragma"),
+            "the certificate must say the pass was cancelled; got: {text}"
+        );
+        assert!(
+            !text.contains("Rules.Positivity: ran"),
+            "the certificate must NOT claim positivity ran; got: {text}"
+        );
     }
 
     /// The rows say *how* each pass was discharged, not merely that it was.

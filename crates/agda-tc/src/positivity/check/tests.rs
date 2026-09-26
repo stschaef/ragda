@@ -113,6 +113,7 @@ impl Fix {
             d,
             ty,
             Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
                 n_pars: 0,
                 n_ixs: 0,
                 clause: None,
@@ -277,6 +278,7 @@ fn a_datatype_copy_cannot_be_decided() {
         D,
         ty,
         Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
             n_pars: 0,
             n_ixs: 0,
             clause: Some(Clause {
@@ -323,6 +325,7 @@ fn a_higher_constructor_cannot_be_decided() {
         D,
         ty,
         Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
             n_pars: 0,
             n_ixs: 0,
             clause: None,
@@ -500,6 +503,7 @@ fn a_declaration_modality_does_not_change_positivity() {
             D,
             ty,
             Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
                 n_pars: 0,
                 n_ixs: 0,
                 clause: None,

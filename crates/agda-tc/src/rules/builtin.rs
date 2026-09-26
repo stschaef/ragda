@@ -2738,6 +2738,9 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                 q,
                 t,
                 Defn::Datatype(Box::new(crate::monad::state::DatatypeData {
+// Set to `true` by `check_positivity` only when the policy says
+                    // the check ran; see `DatatypeData::positivity_checked`.
+                    positivity_checked: false,
                     n_pars: 0,
                     n_ixs: 0,
                     clause: None,

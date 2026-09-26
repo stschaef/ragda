@@ -501,6 +501,9 @@ fn check_rec_body(
         t_persist,
         rec_modality.clone(),
         Defn::Record(Box::new(RecordData {
+// Set to `true` by `check_positivity` only when the policy says
+            // the check ran; see `DatatypeData::positivity_checked`.
+            positivity_checked: false,
             clause: None,
             con_head,
             named_con: has_named_con,

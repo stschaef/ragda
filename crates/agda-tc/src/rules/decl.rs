@@ -1189,6 +1189,18 @@ fn check_positivity(
             continue;
         };
         let verdict = positivity::decide_positivity(&graph, policy, q);
+        // Record which of the two the verdict actually was, because `set_mutual`
+        // above cannot tell them apart: it runs whether or not the check was
+        // cancelled, exactly as upstream's does, so `mutual.is_some()` is not
+        // evidence that anything was decided.
+        //
+        // `StrictlyPositive` is the only verdict that *decided* this type.
+        // `NotChecked` is `{-# NO_POSITIVITY_CHECK #-}` — the user asked us not
+        // to, `agda` accepts it, and the certificate must say so rather than
+        // claiming a check that did not happen.
+        let decided = matches!(&verdict, Positivity::StrictlyPositive { .. });
+        mark_positivity_checked(tc, q, decided);
+
         match &verdict {
             Positivity::StrictlyPositive { .. } | Positivity::NotChecked { .. } => {}
             Positivity::NotStrictlyPositive { .. } => {
@@ -1239,6 +1251,21 @@ fn data_or_record(tc: &Tc<'_>, q: QNameId) -> Option<bool> {
 ///
 /// Upstream guards with `whenM (isNothing <$> getMutual q)`: a definition that
 /// already knows its block is left alone.
+
+/// Write [`crate::monad::state::DatatypeData::positivity_checked`].
+///
+/// Separate from [`set_mutual`] on purpose: `setMutual` runs for a cancelled
+/// check too, so the two must not share a write.
+fn mark_positivity_checked(tc: &mut Tc<'_>, q: QNameId, decided: bool) {
+    let Some(did) = tc.st.def_id(q) else { return };
+    let Some(def) = tc.st.definition(did) else {
+        return;
+    };
+    if !matches!(&def.the_def, Defn::Datatype(_) | Defn::Record(_)) {
+        return;
+    }
+    tc.st.patch_defn(did, DefnPatch::PositivityChecked(decided));
+}
 fn set_mutual(tc: &mut Tc<'_>, g: &OccGraph, names: &[QNameId], q: QNameId) {
     let Some(did) = tc.st.def_id(q) else { return };
     let Some(def) = tc.st.definition(did) else { return };

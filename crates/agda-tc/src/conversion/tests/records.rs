@@ -54,6 +54,7 @@ impl Fix {
             QNameId(r),
             ty_set0,
             Defn::Record(Box::new(crate::monad::state::RecordData {
+positivity_checked: true,
                 clause: None,
                 con_head: ch,
                 named_con: true,

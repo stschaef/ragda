@@ -1142,6 +1142,9 @@ fn create_gen_record_type(
         rec_ty_abs,
         common::default_modality(),
         Defn::Record(Box::new(RecordData {
+// Set to `true` by `check_positivity` only when the policy says
+            // the check ran; see `DatatypeData::positivity_checked`.
+            positivity_checked: false,
             clause: None,
             con_head: con,
             named_con: false,

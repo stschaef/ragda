@@ -79,7 +79,7 @@ pub const HASH_PROBE_SIZE: usize = 2 * HASH_SIZE;
 /// to the on-disk layout**, exactly as the banner in `Serialise.hs` demands;
 /// every existing interface then reads as stale and is rebuilt, which is the
 /// only safe response to a layout change.
-pub const FORMAT_ID: u64 = 0x5241_4744_0000_0006;
+pub const FORMAT_ID: u64 = 0x5241_4744_0000_0007;
 
 /// The largest value upstream's date-stamp scheme can produce, `99991231*10+9`.
 /// Kept as a named constant so the disjointness argument above is checkable.

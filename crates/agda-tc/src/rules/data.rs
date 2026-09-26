@@ -625,6 +625,9 @@ fn check_data_def_go(
                 t_persist,
                 md,
                 Defn::Datatype(Box::new(DatatypeData {
+// Set to `true` by `check_positivity` only when the policy says
+                    // the check ran; see `DatatypeData::positivity_checked`.
+                    positivity_checked: false,
                     n_pars: npars,
                     n_ixs: nof_ixs,
                     clause: None,

@@ -176,7 +176,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 7;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -198,6 +198,12 @@ pub const SHAPE_STRING: &str = concat!(
     "ClauseRecursive=3;IsAbstract=2;IsOpaque=2;IsForced=2;EtaEquality=2;",
     "Blocker=5;Language=3;Catchall=2;ExpandedEllipsis=2;Modality=4;",
     "ranges=dropped;binding-site=dropped;notation=refused;",
+    // Added in FORMAT_VERSION 7: `DatatypeData::positivity_checked` and its
+    // `RecordData` twin.  Naming it here means an older image fails the shape
+    // check rather than being read with the byte absent -- which would default
+    // the field and so could turn a cancelled positivity check into a
+    // certificate claiming the check ran.
+    "data-record=positivity_checked;",
     // Added in FORMAT_VERSION 2 and extended in 3.  The OPTIONS section
     // carries the option
     // fingerprint, the imported-module hashes and the certificate; naming it

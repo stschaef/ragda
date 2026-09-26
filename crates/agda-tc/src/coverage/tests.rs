@@ -143,6 +143,7 @@ impl Fix {
             d,
             ty,
             Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
                 n_pars: 0,
                 n_ixs: 0,
                 clause: None,
@@ -217,6 +218,7 @@ impl Fix {
             d,
             ty,
             Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
                 n_pars: 0,
                 n_ixs: 0,
                 clause: None,
@@ -391,6 +393,7 @@ impl Fix {
             r,
             ty,
             Defn::Record(Box::new(crate::monad::state::RecordData {
+positivity_checked: true,
                 clause: None,
                 con_head: ch,
                 named_con: true,
@@ -495,6 +498,7 @@ impl Fix {
             r,
             ty,
             Defn::Record(Box::new(crate::monad::state::RecordData {
+positivity_checked: true,
                 clause: None,
                 con_head: ch,
                 named_con: true,

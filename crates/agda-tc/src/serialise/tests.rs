@@ -1222,6 +1222,7 @@ fn every_defn_shape_round_trips() {
             opaque: IsOpaque::OpaqueDef(9),
         })),
         Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
             n_pars: 1,
             n_ixs: 2,
             clause: None,
@@ -1233,6 +1234,7 @@ fn every_defn_shape_round_trips() {
             transp: Some(other),
         })),
         Defn::Record(Box::new(RecordData {
+positivity_checked: true,
             clause: None,
             con_head: ch,
             named_con: true,

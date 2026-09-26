@@ -116,6 +116,7 @@ impl Fix {
             QNameId(d),
             ty,
             Defn::Datatype(Box::new(DatatypeData {
+positivity_checked: true,
                 n_pars: 0,
                 n_ixs: 0,
                 clause: None,

@@ -1671,6 +1671,7 @@ mod tests {
                 QNameId(REC),
                 ty,
                 Defn::Record(Box::new(RecordData {
+positivity_checked: true,
                     clause: None,
                     con_head: ch,
                     named_con: true,
@@ -1707,6 +1708,7 @@ mod tests {
                 QNameId(DATA),
                 ty,
                 Defn::Datatype(Box::new(crate::monad::state::DatatypeData {
+positivity_checked: true,
                     n_pars: 0,
                     n_ixs: 0,
                     clause: None,

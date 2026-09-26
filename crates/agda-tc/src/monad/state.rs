@@ -237,6 +237,9 @@ pub enum DefnPatch {
     DataMutual(Option<Box<[QNameId]>>),
     /// `recMutual`.
     RecMutual(Option<Box<[QNameId]>>),
+    /// `positivity_checked` on a `Datatype` or a `Record`: `true` only where
+    /// `decide_positivity` returned `StrictlyPositive`, i.e. actually decided.
+    PositivityChecked(bool),
     /// `recTerminates`, written by `setTerminates` for a `Record`.
     ///
     /// The `Defn::Function` half of `setTerminates` has had a variant here
@@ -919,6 +922,29 @@ pub struct DatatypeData {
     pub abstr: IsAbstract,
     /// `dataPathCons`.
     pub path_cons: Box<[QNameId]>,
+    /// Did `checkPositivity_` actually *decide* this type, or did a
+    /// `{-# NO_POSITIVITY_CHECK #-}` pragma cancel it?
+    ///
+    /// # Why this cannot be read off `mutual`
+    ///
+    /// [`Self::mutual`] is the footprint the auditor used to read as "the
+    /// positivity check ran": `checkPositivity_`'s `setMutual q (sccMap ! q)`.
+    /// But upstream runs `setMutual` **whether or not** the check was
+    /// cancelled — `check_positivity` calls it outside the
+    /// `PositivityPolicy::check` gate, exactly as upstream does — so the
+    /// footprint is present either way and cannot tell the two apart.
+    ///
+    /// Without this field, opening `certifiable_decl`'s gate for the pragma
+    /// (the obvious way to collect the cases it blocks) would mint a
+    /// certificate whose positivity row says `Ran` for a module whose
+    /// positivity check was switched off. That is the
+    /// `terminates: Some(true)`-as-a-literal shape, and the gate was the only
+    /// thing preventing it.
+    ///
+    /// `false` therefore means exactly "the user asked us not to check this
+    /// one", which `agda` accepts (exit 0) and `agda --safe` rejects
+    /// (`SafeFlagNoPositivityCheck`, exit 42) — both measured 2026-09-26.
+    pub positivity_checked: bool,
     pub transp: Option<QNameId>,
 }
 
@@ -938,6 +964,10 @@ pub struct RecordData {
     pub induction: Option<Induction>,
     pub terminates: Option<bool>,
     pub abstr: IsAbstract,
+    /// The `RecordData` half of [`DatatypeData::positivity_checked`]; see the
+    /// note there.  `RecursiveRecordNeedsInductivity` is the failure a
+    /// cancelled check does not look for.
+    pub positivity_checked: bool,
     pub comp: Option<QNameId>,
 }
 
@@ -2732,6 +2762,12 @@ impl TCState {
                 DefnPatch::DataMutual(dt.mutual.clone())
             }
             (DefnPatch::RecMutual(_), Defn::Record(r)) => DefnPatch::RecMutual(r.mutual.clone()),
+            (DefnPatch::PositivityChecked(_), Defn::Datatype(dt)) => {
+                DefnPatch::PositivityChecked(dt.positivity_checked)
+            }
+            (DefnPatch::PositivityChecked(_), Defn::Record(r)) => {
+                DefnPatch::PositivityChecked(r.positivity_checked)
+            }
             (DefnPatch::RecTerminates(_), Defn::Record(r)) => {
                 DefnPatch::RecTerminates(r.terminates)
             }
@@ -2763,6 +2799,8 @@ impl TCState {
             (DefnPatch::DataCons(v), Defn::Datatype(dt)) => dt.cons = v,
             (DefnPatch::DataMutual(v), Defn::Datatype(dt)) => dt.mutual = v,
             (DefnPatch::RecMutual(v), Defn::Record(r)) => r.mutual = v,
+            (DefnPatch::PositivityChecked(v), Defn::Datatype(dt)) => dt.positivity_checked = v,
+            (DefnPatch::PositivityChecked(v), Defn::Record(r)) => r.positivity_checked = v,
             (DefnPatch::RecTerminates(v), Defn::Record(r)) => r.terminates = v,
             (DefnPatch::RecEta(v), Defn::Record(r)) => r.eta_equality = v,
             (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,

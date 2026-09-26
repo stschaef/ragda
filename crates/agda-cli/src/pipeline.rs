@@ -3495,6 +3495,33 @@ fn certifiable_decl_(
             agda_syntax::concrete::Pragma::BuiltinPragma(..)
             | agda_syntax::concrete::Pragma::CompilePragma(..)
             | agda_syntax::concrete::Pragma::ForeignPragma(..) => Ok(()),
+            // `{-# NO_POSITIVITY_CHECK #-}`, and only it of the attached
+            // pragmas.
+            //
+            // The nicifier folds this one into the following `data`/`record`
+            // and `check_positivity` honours it per definition, so the
+            // typechecker already does the right thing; the certificate was the
+            // only thing missing, and `Discharge::Cancelled` is now that
+            // missing thing. The positivity row reports
+            // `positivity_checked == false` as **cancelled by pragma** rather
+            // than as `Ran`, so certifying such a module no longer claims a
+            // check that did not happen.
+            //
+            // Measured 2026-09-26: `agda` exits **0** on
+            // `{-# NO_POSITIVITY_CHECK #-}` over a genuinely non-positive
+            // datatype, exits **42** on the same file under `--safe`
+            // (`SafeFlagNoPositivityCheck`), and exits **42** without the
+            // pragma.  ragda already matched the second and third; this arm is
+            // the first.
+            //
+            // The other attached pragmas stay refused, and the reason is the
+            // same one that used to apply here: each cancels a pass whose
+            // ledger row cannot yet say so.  `NO_TERMINATION_CHECK` and
+            // `TERMINATING` want a `Cancelled` on the termination row,
+            // `NO_COVERAGE_CHECK` one on coverage, and neither has the
+            // per-definition footprint `positivity_checked` provides.  Opening
+            // them without that is the `terminates: Some(true)` shape again.
+            agda_syntax::concrete::Pragma::NoPositivityCheckPragma(..) => Ok(()),
             _ => no("a pragma other than BUILTIN, COMPILE or FOREIGN (the scope \
                      checker and the nicifier drop it, so nothing acts on it \
                      and nothing reports that nothing did)"),
