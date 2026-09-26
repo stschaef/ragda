@@ -4791,6 +4791,37 @@ fn scope_check_rec_def(
             c::RecordDirective::PatternOrCopattern(r) => pattern = Some(r.clone()),
         }
     }
+    // `ConcreteToAbstract.hs:2463` (issue #4560): a `pattern` declaration is
+    // incompatible with `coinductive` or `eta-equality`, and is dropped with a
+    // warning rather than kept.
+    //
+    // ```haskell
+    // pat <- case pat of
+    //   Just r
+    //     | Just (Ranged _ CoInductive) <- ind -> Nothing <$ warn "coinductive"
+    //     | Just (Ranged _ YesEta)      <- eta -> Nothing <$ warn "eta"
+    //     | otherwise -> return pat
+    //     where warn = setCurrentRange r . warning . UselessPatternDeclarationForRecord
+    // ```
+    //
+    // Keeping it was not harmless: a coinductive record declared `pattern`
+    // kept `PatternMatching` in its `ConHead`, so it was not
+    // copattern-matchable, and `{-# INLINE c #-}` on its constructor was
+    // refused (`test/Succeed/Issue6660-Stream`, whose own comment says the
+    // pattern is "discarded").  `rules::record`'s typechecker-side copy of this
+    // warning, which fired at the later site because this half was missing, now
+    // only sees records where the scope checker kept `pattern`.
+    if let Some(r) = &pattern {
+        let coinductive = matches!(
+            &inductive,
+            Some(i) if i.thing == crate::common::Induction::CoInductive
+        );
+        let yes_eta = matches!(&has_eta, Some(e) if e.thing == crate::common::HasEta::YesEta);
+        if coinductive || yes_eta {
+            sm.warn(ScopeWarning::Useless(r.clone(), "UselessPatternDeclarationForRecord"));
+            pattern = None;
+        }
+    }
     let con = match con {
         Some(c) => c,
         None => {
