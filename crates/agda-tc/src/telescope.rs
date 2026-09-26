@@ -764,6 +764,30 @@ pub fn renaming(terms: &mut Terms, p: &agda_utils::Permutation) -> crate::syntax
     acc
 }
 
+/// `renamingR` (`Substitute.hs:838`): if `permute π : [a]Γ -> [a]Δ` then
+/// `applySubst (renamingR π) : Term Δ -> Term Γ`; π works on de Bruijn
+/// *levels*.
+///
+/// ```haskell
+/// renamingR p@(Perm n is) = xs ++# raiseS n
+///   where xs = map' (\i -> deBruijnVar (n - 1 - i)) (reverse is)
+/// ```
+pub fn renaming_r(
+    terms: &mut Terms,
+    tier: Tier,
+    p: &agda_utils::Permutation,
+) -> crate::syntax_internal::SubstId {
+    let n = p.range();
+    let mut acc = raise_s(terms, n as u32);
+    // `xs ++# rho` puts `xs`' first element at index 0, so cons the last
+    // first; `xs` is `reverse is` mapped, so its last element is `is`' first.
+    for &i in p.picks() {
+        let u = terms.var(tier, (n - 1 - i) as u32, &[]);
+        acc = crate::substitute::cons_s(terms, u, acc);
+    }
+    acc
+}
+
 /// Re-exported for the sort rules.
 pub use crate::substitute::apply_subst_sort as subst_sort;
 /// Re-exported for the sort rules.

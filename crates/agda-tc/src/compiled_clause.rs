@@ -635,13 +635,35 @@ pub fn compile_clauses(
     }
     let mut cls = Vec::with_capacity(clauses.len());
     for c in clauses {
+        // `unBruijn`: `applySubst (renamingR (clausePerm c)) (clauseBody c)`.
+        // The body is scoped over the clause telescope, but a `Done` leaf binds
+        // one value per pattern *slot*, dot patterns included and in pattern
+        // order.  Without the renaming, a dot pattern in front of a variable
+        // shifts every index after it: `f x (c {.n} m) = x` read the forced
+        // `n` as `x`, and `f zero (c zero) ≡ 2` was accepted.
+        let body = match c.body {
+            None => None,
+            Some(b) => {
+                let Some(perm) = crate::coverage::split::db_pat_perm(&c.named_pats) else {
+                    return Err(TCErr::NotImplemented(
+                        "a clause whose pattern variables do not form a permutation \
+                         (CompiledClause/Compile.hs unBruijn's clausePerm)",
+                    ));
+                };
+                // In the body's own tier: a persistent body stays persistent (the
+                // catch-all expansion below builds persistent terms over it).
+                let tier = Tier::of(b.raw());
+                let rho = crate::telescope::renaming_r(&mut tc.st.terms, tier, &perm);
+                Some(apply_subst_term(&mut tc.st.terms, tier, rho, b))
+            }
+        };
         cls.push(Cl {
             pats: c
                 .named_pats
                 .iter()
                 .map(|p| Arg::new(p.info.clone(), unnumber(&p.thing.thing)))
                 .collect(),
-            body: c.body,
+            body,
         });
     }
     let mut cc = compile(tc, &cls, 0)?;
@@ -1423,13 +1445,19 @@ mod tests {
         }
 
         fn pv(name: &str) -> NamedArg<DeBruijnPattern> {
+            pvi(name, 0)
+        }
+
+        /// A pattern variable with an explicit de Bruijn index: a clause's
+        /// variables must form a permutation (`clausePerm`).
+        fn pvi(name: &str, index: u32) -> NamedArg<DeBruijnPattern> {
             Arg::new(
                 default_arg_info(),
                 unnamed(Pattern::VarP(
                     PatternInfoId(0),
                     DBPatVar {
                         name: intern(name),
-                        index: 0,
+                        index,
                     },
                 )),
             )
@@ -1490,7 +1518,7 @@ mod tests {
         fn a_clause_with_only_variables_compiles_to_done() {
             let mut st = TCState::new();
             let body = st.terms.var(Tier::Persistent, 0, &[]);
-            let cs = vec![clause(vec![pv("x"), pv("y")], Some(body))];
+            let cs = vec![clause(vec![pvi("x", 1), pvi("y", 0)], Some(body))];
             let mut tc = Tc::new(&mut st);
             let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
             match tree {

@@ -873,8 +873,28 @@ fn update_problem_eqs(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<ProblemEq
                 }
             }
             _ => {
+                // `update eq@(ProblemEq p v a) = reduce v >>= constructorForm >>= \case`
+                // (`Rules/LHS.hs:210`).  The `constructorForm` is load-bearing
+                // since whnf ports `reduceNat`: a `Nat` in constructor form now
+                // reduces to a *literal*, and without converting it back a
+                // `zero`/`suc` pattern never decomposes against it -- which
+                // broke `Agda.Builtin.Nat` itself ("Cannot pattern match on a
+                // non-variable").
+                //
+                // Only for a *constructor* pattern.  Upstream converts uniformly
+                // because `expandLitPattern` has already rewritten every `Nat`
+                // literal pattern into constructor form before this point; this
+                // port defers that expansion to `split_arg`, so an `A.LitP` can
+                // still be here, and converting its term would turn
+                // `LitP 0 = 0` -- which the `Lit` arm below discharges -- into
+                // `LitP 0 = zero`, which nothing decomposes (it lost
+                // `test/Succeed/Issue26` and five more, measured).
                 let v = crate::reduce::whnf(tc, eq.term)?;
-                let head = v.ignore();
+                let head = if matches!(eq.pat, a::Pattern::ConP(_)) {
+                    crate::monad::builtin::constructor_form(tc, v.ignore())
+                } else {
+                    v.ignore()
+                };
                 match tc.st.terms.term(head) {
                     Term::Con(c, _, es) => {
                         let es: Vec<Elim> = tc.st.terms.elims(Tier::of(head.raw()), es).to_vec();

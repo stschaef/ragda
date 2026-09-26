@@ -454,7 +454,7 @@ fn a_catch_all_clause_is_expanded_into_every_branch() {
     let b = f.nat(1);
     let c = f.nat(2);
     let cs = vec![
-        f.clause(vec![f.pv("x", 1), f.pc(f_, vec![])], Some(b)),
+        f.clause(vec![f.pv("x", 0), f.pc(f_, vec![])], Some(b)),
         f.clause(vec![f.pc(t_, vec![]), f.pv("y", 0)], Some(a)),
         f.clause(vec![f.pc(f_, vec![]), f.pv("y", 0)], Some(c)),
     ];
@@ -574,7 +574,7 @@ fn clause_order_is_respected_when_an_earlier_clause_also_matches() {
     let b = f.nat(1);
     let cs = vec![
         f.clause(vec![f.pc(t_, vec![]), f.pv("y", 0)], Some(a)),
-        f.clause(vec![f.pv("x", 1), f.pc(f_, vec![])], Some(b)),
+        f.clause(vec![f.pv("x", 0), f.pc(f_, vec![])], Some(b)),
     ];
     let d = f.add_fun(100, cs);
     f.compile(d);
@@ -1194,8 +1194,10 @@ fn a_nat_literal_matches_zero_and_suc_once_the_builtins_are_known() {
     f.st.set_nat_constructors(QNameId(20), QNameId(21));
     let mut tc = Tc::new(&mut f.st);
     let n = normalise(&mut tc, t).expect("normalise");
-    // suc (suc (suc zero)), built out of the literal 3.
-    assert_eq!(show_term(&f.st.terms, n), "c21 (c21 (c21 (c20)))");
+    // The case tree rebuilds `suc (suc (suc zero))` out of the literal, and
+    // whnf's `reduceNat` (`Reduce.hs:646`) turns that constructor form back
+    // into the literal `3` -- `agda`'s `normalise` gives the literal too.
+    assert_eq!(show_term(&f.st.terms, n), "3");
 }
 
 /* -------------------------------------------------------------------------- */

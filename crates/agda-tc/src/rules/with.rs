@@ -108,7 +108,8 @@ pub fn equal_sy(terms: &Terms, u: TermId, v: TermId) -> bool {
         (Term::Con(c, _, _), Term::Con(d, _, _)) => c == d && equal_sy_spines(terms, u, v),
         (Term::Def(f, _), Term::Def(g, _)) => f == g && equal_sy_spines(terms, u, v),
         (Term::MetaV(x, _), Term::MetaV(y, _)) => x == y && equal_sy_spines(terms, u, v),
-        (Term::Lit(a), Term::Lit(b)) => a == b,
+        // Literal ids are not interned on the scratch tier, so compare the literals.
+        (Term::Lit(a), Term::Lit(b)) => a == b || terms.literal(a) == terms.literal(b),
         (Term::Lam(ai, b), Term::Lam(bi, c)) => {
             equal_sy_arg_info(terms, ai, bi) && equal_sy_abs_term(terms, b, c)
         }
@@ -830,12 +831,16 @@ pub fn normalise_equality_view(tc: &mut Tc<'_>, e: &EqualityView) -> TCM<Equalit
 
 /// `normalise` on a [`Type`].
 ///
-/// The sort is left alone: upstream's `Normalise Type` instance normalises it
-/// too, but nothing here reads it back and a sort that normalises to a
-/// different-but-equal `SortId` only costs a later conversion check.
-fn normalise_ty(tc: &mut Tc<'_>, t: Type) -> TCM<Type> {
+/// The sort is reduced too, as upstream's `Normalise Type` instance does, and
+/// it *is* read back: `splitTelForWith` takes the free variables of the
+/// with-expression's type, sort included.  An instantiated sort meta left in
+/// place (`?s f0`, from inferring a literal) drags `f0` into Δ₁, where the
+/// with-expression is never abstracted out of its type -- a wrong accept
+/// (`scripts/check-internal-oracle.sh`, `RejStrippedIllTypedLit`).
+pub(crate) fn normalise_ty(tc: &mut Tc<'_>, t: Type) -> TCM<Type> {
     let term = crate::reduce::normalise(tc, t.term)?;
-    Ok(Type { sort: t.sort, term })
+    let sort = crate::conversion::sorts::reduce_sort(tc, t.sort)?.ignore();
+    Ok(Type { sort, term })
 }
 
 /// `piAbstractTerm info v a b` (`TypeChecking/Abstract.hs:57`):

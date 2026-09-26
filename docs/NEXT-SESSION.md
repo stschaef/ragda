@@ -1641,3 +1641,36 @@ blocked on exactly it. The same force-a-subterm-then-resume shape applies.
 Still blocked: `Float` (the `primFloat*` family, withheld deliberately),
 `Reflection` (`primQNameEquality`), `FromString` (an unhandled pragma),
 `Strict` (`primForce`).
+
+## Two case-tree wrong accepts closed, reduceNat ported — 2026-09-26
+
+Both were present at `3a644b2` and are pinned by `scripts/match-oracle.sh`
+(must-fail verified: WRONG-ACCEPT on a HEAD twin):
+
+* **`clausePerm` renaming was missing from `compile_clauses`.** A `Done`
+  leaf binds one value per pattern *slot*, dot patterns included; the body is
+  scoped over the telescope. Upstream's `unBruijn` applies
+  `renamingR (clausePerm c)`; this port did not, so `f x (c {.n} m) = x`
+  returned the forced `n`. Ported as `telescope::renaming_r` (tiered: compiled
+  bodies must be persistent — a scratch renaming panicked on Issue422).
+* **Stuck matches rebuilt from the spliced spine.** `MatchState::orig` now
+  keeps the entry spine; every stuck exit uses it (upstream's `patch`).
+  `g true n` and `g false n` had both become `g n`.
+
+**Lesson worth keeping:** both surfaced only because reduceNat moved three
+Succeed cases and each was chased to the root instead of accepted as noise.
+Unit fixtures had pattern-variable indices that were not a permutation —
+the invariant the bug violated was never exercised by the tests.
+
+reduceNat itself: `zero`/`suc` whnf to literals (`Frame::SucInc`);
+`update_problem_eqs` applies `constructorForm` for ConP only. It revealed two
+more with-abstraction wrong accepts (`check-internal-oracle`
+`RejStrippedIllTyped{Def,Lit}`): `normalise` did not go under Π, and
+`normalise_ty` did not reduce the sort (a sort meta dragged a pattern variable
+into Δ₁).
+
+**Open, over-reject:** `test/Succeed/Issue745b` needs upstream's *typed*
+`abstractTerm` for constructor with-expressions (`Abstract.hs:169`, #745):
+make a temporary `hole` axiom, run `checkInternal'` with a `preAction` that
+replaces type-correct occurrences, then `absTerm` the hole. `check_internal.rs`
+already has the `Action` enum with a `pre` hook to extend.

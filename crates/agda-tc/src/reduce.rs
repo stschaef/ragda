@@ -409,6 +409,9 @@ pub fn normalise(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
         Dummy(DummyKind),
         Lam(ArgInfoId, AbsKind, agda_utils::Symbol),
         DontCare,
+        /// `Pi a b -> Pi <$> normalise' a <*> normalise' b`: the two holes are
+        /// the domain's term and the codomain's body; the sorts are kept.
+        Pi(crate::syntax_internal::DomId, Abs<crate::syntax_internal::Type>),
     }
 
     enum Job {
@@ -464,7 +467,18 @@ pub fn normalise(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
                         jobs.push(Job::Norm(u));
                         continue;
                     }
-                    Term::Lit(_) | Term::Sort(_) | Term::Level(_) | Term::Pi(..) => {
+                    Term::Pi(d, cod) => {
+                        let dv = tc.st.terms.dom(d).value;
+                        jobs.push(Job::Rebuild {
+                            head: Head::Pi(d, cod),
+                            elims: SmallVec::new(),
+                            holes: 2,
+                        });
+                        jobs.push(Job::Norm(cod.body.term));
+                        jobs.push(Job::Norm(dv));
+                        continue;
+                    }
+                    Term::Lit(_) | Term::Sort(_) | Term::Level(_) => {
                         vals.push(t);
                         continue;
                     }
@@ -534,6 +548,19 @@ pub fn normalise(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
                         },
                     ),
                     Head::DontCare => tc.st.terms.dont_care(Tier::Scratch, parts[0]),
+                    Head::Pi(d, cod) => {
+                        let mut dom = *tc.st.terms.dom(d);
+                        dom.value = parts[0];
+                        let d = tc.st.terms.alloc_dom(Tier::Scratch, dom);
+                        let cod = Abs {
+                            body: crate::syntax_internal::Type {
+                                sort: cod.body.sort,
+                                term: parts[1],
+                            },
+                            ..cod
+                        };
+                        tc.st.terms.pi(Tier::Scratch, d, cod)
+                    }
                 };
                 vals.push(v);
             }
@@ -732,6 +759,15 @@ struct MatchState {
     root: Rc<CompiledClauses>,
     path: Path,
     spine: Spine,
+    /// The spine as it was when matching began.  A stuck match returns `f`
+    /// applied to *this*, not to [`MatchState::spine`]: upstream's `patch`
+    /// (`Match.hs`) puts every split argument back in its original shape.
+    /// `spine` has had constructor arguments spliced in and matched literals
+    /// and projections removed, so a term rebuilt from it forgets which
+    /// constructor was matched -- `g true n` and `g false n` both became
+    /// `g n`, and `g true n ≡ g false n` was accepted by `refl`.  The thunks
+    /// are shared, so what was forced along the way is still reduced here.
+    orig: Spine,
     catchalls: Vec<CatchAll>,
     why: NotBlocked,
     blocker: Blocker,
@@ -756,6 +792,13 @@ enum Frame {
     /// reduced.  A frame for the same reason `PrimArg` is one — the list is
     /// user-sized, so the walk must not recurse on the Rust stack.
     ListWalk(Box<ListWalkFrame>),
+    /// `reduceNat`'s `suc` case (`Reduce.hs:651`), suspended while the argument
+    /// is reduced: `inc <$!> reduce' a`.  The count is how many `suc`s are
+    /// waiting on this one value; it is always 1 today (see `reduce_nat` for
+    /// why merging does not happen), and `suc_inc_resume` handles any.  The
+    /// `ConInfo` is the outermost node's, for rebuilding when the argument
+    /// does not reduce to a literal.
+    SucInc(u64, crate::syntax_internal::ConHeadId, crate::syntax_internal::ConInfo),
 }
 
 /// State of one `primStringFromList` walk; see [`Frame::ListWalk`].
@@ -1118,6 +1161,7 @@ impl Machine {
                         self.step_prim(tc, p, f, arity, spine)?
                     }
                     Some(Frame::ListWalk(fr)) => self.list_walk_resume(tc, *fr, term, why, blocker)?,
+                    Some(Frame::SucInc(k, c, ci)) => self.suc_inc_resume(tc, k, c, ci, term, why, blocker)?,
                 },
             };
         }
@@ -1207,6 +1251,10 @@ impl Machine {
                     return Err(TCErr::NotImplemented(
                         "a projection that is not a field of the constructor it eliminates",
                     ));
+                }
+                // `traverse reduceNat v` (`Reduce.hs:630`).
+                if let Some(f) = self.reduce_nat(tc, c, ci, &all) {
+                    return f;
                 }
                 let es = self.quote_spine(&mut tc.st.terms, &all);
                 let v = tc.st.terms.con(Tier::Scratch, c, ci, &es);
@@ -1398,6 +1446,7 @@ impl Machine {
             f,
             root,
             path: SmallVec::new(),
+            orig: spine.clone(),
             spine,
             catchalls: Vec::new(),
             why: NotBlocked::ReallyNotBlocked,
@@ -1558,6 +1607,112 @@ impl Machine {
     }
 
 
+
+    /* -- reduceNat ------------------------------------------------------ */
+
+    /// The `zero` and `suc` constructor names of `BUILTIN NATURAL`, from the
+    /// evaluator's own registry (`ReduceCache::nat_constructors`), which
+    /// binding the pragmas writes and which the whnf memo's generation counter
+    /// already keeps in step.  The same registry `split_nat_literal` and
+    /// `conversion::atom` read.
+    fn nat_con_names(tc: &mut Tc<'_>) -> (Option<QNameId>, Option<QNameId>) {
+        match tc.st.reduce_cache_mut().nat_constructors() {
+            Some((z, s)) => (Some(z), Some(s)),
+            None => (None, None),
+        }
+    }
+
+    /// `reduceNat` (`Reduce.hs:646`), applied to a constructor value:
+    ///
+    /// ```haskell
+    /// reduceNat v@(Con c ci []) = …  -- `zero` -> Lit (LitNat 0)
+    /// reduceNat v@(Con c ci [Apply a]) | visible a && isRelevant a = do
+    ///   … if c is `suc` -> inc <$!> reduce' (unArg a)
+    ///   where inc (Lit (LitNat n)) = Lit (LitNat (n + 1))
+    ///         inc w                = Con c ci [Apply (defaultArg w)]
+    /// reduceNat v = return v
+    /// ```
+    ///
+    /// `None` means "not a natural-number constructor, carry on". Upstream's
+    /// note says `reduceNat` "can traverse the entire term"; here the `suc`
+    /// case suspends on a [`Frame::SucInc`], so a user-written chain of any
+    /// length is walked iteratively on the machine's control stack.
+    ///
+    /// Without this, `primShowNat (suc (suc zero))` was stuck where `agda`
+    /// computes `"2"`: every `Nat`-consuming primitive read only literals, and
+    /// whnf never produced one from constructor form.
+    fn reduce_nat(
+        &mut self,
+        tc: &mut Tc<'_>,
+        c: crate::syntax_internal::ConHeadId,
+        ci: crate::syntax_internal::ConInfo,
+        all: &Spine,
+    ) -> Option<TCM<Focus>> {
+        let name = tc.st.terms.con_head(c).name;
+        let (zero, suc) = Self::nat_con_names(tc);
+        if Some(name) == zero && all.is_empty() {
+            let id = tc.st.terms.intern_literal(Literal::LitNat(0u32.into()));
+            let v = tc.st.terms.lit(Tier::Scratch, id);
+            return Some(Ok(self.value(v)));
+        }
+        if Some(name) != suc || all.len() != 1 {
+            return None;
+        }
+        let SElim::Apply(info, thunk) = all[0].elim else {
+            return None;
+        };
+        let ai = tc.st.terms.arg_info(info);
+        if !agda_syntax::common::visible(ai) || !agda_syntax::common::is_relevant(ai) {
+            return None;
+        }
+        // One frame per `suc`.  Merging consecutive ones into a count was tried
+        // and is not possible here: `force` pushes an `UpdateThunk` frame
+        // before evaluating, so the top of the control stack is never the
+        // outer `SucInc` when the inner `suc` arrives, and merging across the
+        // `UpdateThunk` would skip caching the inner thunk's value.  The cost
+        // is two heap frames per level, on the machine's control stack, not the
+        // Rust stack -- still iterative, and bounded by `HEAP_BUDGET_BYTES`.
+        self.ctrl.push(Frame::SucInc(1, c, ci));
+        Some(self.force(thunk, SmallVec::new()))
+    }
+
+    /// The argument of `k` pending `suc`s came back: `inc`, `k` times.
+    #[allow(clippy::too_many_arguments)]
+    fn suc_inc_resume(
+        &mut self,
+        tc: &mut Tc<'_>,
+        k: u64,
+        c: crate::syntax_internal::ConHeadId,
+        ci: crate::syntax_internal::ConInfo,
+        term: TermId,
+        why: NotBlocked,
+        blocker: Blocker,
+    ) -> TCM<Focus> {
+        if let Term::Lit(l) = tc.st.terms.term(term) {
+            if let Literal::LitNat(n) = tc.st.terms.literal(l).clone() {
+                let id = tc.st.terms.intern_literal(Literal::LitNat(n + k));
+                let v = tc.st.terms.lit(Tier::Scratch, id);
+                return Ok(self.value(v));
+            }
+        }
+        // `inc w = Con c ci [Apply (defaultArg w)]`, once per pending `suc`.
+        // The value is still not blocked *by* the rebuilt constructors, only by
+        // whatever blocked `w`, so that is what is passed on.
+        let info = tc
+            .st
+            .terms
+            .intern_arg_info(agda_syntax::common::default_arg_info());
+        let mut v = term;
+        for _ in 0..k {
+            v = tc.st.terms.con(
+                Tier::Scratch,
+                c,
+                ci,
+                &[crate::syntax_internal::Elim::Apply(info, v)],
+            );
+        }
+        Ok(Focus::Value { term: v, why, blocker })
+    }
     /* -- primStringFromList: `FromTerm [Char]` ------------------------- */
 
     /// `isCon` on a builtin constructor term (`Primitive.hs:388`): peel the
@@ -2458,7 +2613,7 @@ impl Machine {
             CompiledClauses::Fail(_) => {
                 let why = m.why.join(NotBlocked::AbsurdMatch);
                 let blocker = m.blocker.clone();
-                self.stuck_def(tc, m.f, &m.spine, why, blocker)
+                self.stuck_def(tc, m.f, &m.orig, why, blocker)
             }
             CompiledClauses::Done(d) => self.finish_done(tc, &m, &d),
             CompiledClauses::Case(arg, bs) => {
@@ -2466,7 +2621,7 @@ impl Machine {
                 if n >= m.spine.len() {
                     let why = m.why.join(NotBlocked::Underapplied);
                     let blocker = m.blocker.clone();
-                    return self.stuck_def(tc, m.f, &m.spine, why, blocker);
+                    return self.stuck_def(tc, m.f, &m.orig, why, blocker);
                 }
                 match m.spine[n].elim {
                     SElim::Proj(_, p) => self.split_proj(tc, m, n, &bs, p),
@@ -2576,7 +2731,7 @@ impl Machine {
                     }
                     None => (m.why.stuck_on(elim), m.blocker.clone()),
                 };
-                self.stuck_def(tc, m.f, &m.spine, why, blocker)
+                self.stuck_def(tc, m.f, &m.orig, why, blocker)
             }
         }
     }
@@ -2679,7 +2834,7 @@ impl Machine {
             None => {
                 let why = m.why.join(NotBlocked::MissingClauses(m.f));
                 let blocker = m.blocker.clone();
-                self.stuck_def(tc, m.f, &m.spine, why, blocker)
+                self.stuck_def(tc, m.f, &m.orig, why, blocker)
             }
         }
     }
@@ -2690,7 +2845,7 @@ impl Machine {
         if m.spine.len() < n {
             let why = m.why.join(NotBlocked::Underapplied);
             let blocker = m.blocker.clone();
-            return self.stuck_def(tc, m.f, &m.spine, why, blocker);
+            return self.stuck_def(tc, m.f, &m.orig, why, blocker);
         }
         // `applySubst (parallelS (reverse (take n args))) body`: the *last*
         // bound variable is de Bruijn 0.

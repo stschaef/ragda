@@ -556,10 +556,12 @@ fn a_nat_literal_reduces_through_suc_once_the_pragmas_are_bound() {
     );
 
     // After: `3` matches the `suc` branch by subtracting one, and the whole
-    // recursion runs.
+    // recursion runs.  The result is the literal `3`, not `suc (suc (suc
+    // zero))`: whnf ports `reduceNat` (`Reduce.hs:646`), so a constructor-form
+    // natural reduces to a literal, exactly as `agda`'s `normalise` does.
     let mut tc = f.tc();
     let n = crate::reduce::normalise(&mut tc, t).expect("normalise");
-    assert_eq!(f.show(n), "(c21 (c21 (c21 (c20))))");
+    assert_eq!(f.show(n), "3");
 }
 
 #[test]
@@ -1017,7 +1019,9 @@ fn a_binding_invalidates_the_reduction_cache() {
 
     let mut tc = f.tc();
     let n = crate::reduce::normalise(&mut tc, t).expect("normalise");
-    assert_eq!(f.show(n), "(c21 (c21 (c21 (c20))))");
+    // The literal, since whnf ports `reduceNat`; a stale memo would have
+    // served the stuck term from before the pragmas instead.
+    assert_eq!(f.show(n), "3");
 }
 
 #[test]
