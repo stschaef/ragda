@@ -1,0 +1,3 @@
+-- A constant body: right at `i0`, wrong at `i1`.
+cong : ∀ {ℓ ℓ'} {A : Set ℓ} {B : Set ℓ'} (f : A → B) {x y : A} → x ≡ y → f x ≡ f y
+cong f {x = x} p i = f x

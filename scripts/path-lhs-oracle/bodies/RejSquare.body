@@ -1,0 +1,7 @@
+-- `p (i ∨ j)` where the square wants `p (i ∧ j)`: one wrong face.
+refl : ∀ {ℓ} {A : Set ℓ} {x : A} → x ≡ x
+refl {x = x} i = x
+Square : ∀ {ℓ} {A : Set ℓ} {w x y z : A} → w ≡ x → y ≡ z → w ≡ y → x ≡ z → Set ℓ
+Square {A = A} p q r s = PathP (λ i → r i ≡ s i) p q
+connBad : ∀ {ℓ} {A : Set ℓ} {x y : A} (p : x ≡ y) → Square refl p refl p
+connBad p i j = p (i ∨ j)

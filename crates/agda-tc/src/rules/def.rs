@@ -397,9 +397,11 @@ pub fn check_fun_def(
 ///   `freeVarsToApply`: the name is private and generated, no `A.Def` mentions
 ///   it, and the only reference to it is the `Def qname args` returned from
 ///   here, whose spine is the real context rather than a reconstruction.
-/// * `checkIApplyConfluence_` is not ported at all; `mutualChecks` does not
-///   run it either, and its absence loses a *rejection* under cubical
-///   `--confluence`, which is off by default.
+/// * `whenNothingM (viewTC eMutualBlock) $ checkIApplyConfluence_ qname` has
+///   no counterpart here because its guard never holds: a lambda outside a
+///   mutual block is refused above, and inside one the generated definition
+///   is a member of the block, whose `mutualChecks` runs
+///   [`crate::i_apply_confluence::check_i_apply_confluence_`] on it.
 /// * **`FunctionData::ext_lam` stays `None`**, so `Just (ExtLamInfo lamMod
 ///   False empty)` is dropped.  Checked, not assumed: upstream's `funExtLam`
 ///   is read by `Conversion/Errors.hs` (message wording), `Quote.hs`
@@ -2238,6 +2240,9 @@ fn context_names(tc: &Tc<'_>, cxt: &Telescope) -> Vec<Option<a::name::Name>> {
 
 /// `WithFunctionProblemData` (`Rules/Def.hs:554`).
 pub struct WithFunctionProblem {
+    /// `wfParentName`: the function the with-clause belongs to, `f` in
+    /// `checkWithFunction`'s boundary `Def f (patternsToElims ps)`.
+    parent: QNameId,
     /// `wfName`.
     aux: a::name::QName,
     /// `wfParentType`: the parent's top-level type.
@@ -2421,6 +2426,16 @@ fn check_with_rhs_(
     // ambient, so the two halves are concatenated here exactly as
     // [`build_clause`] concatenates them.
     let (delta, qs) = parent_tel_and_pats(tc, cc.cxt, r)?;
+    // `splitTelForWith` reads the free variables of Δ's domains *sorts
+    // included* (`splitTelescope`'s `varDependencies`), and a domain peeled
+    // off a path type under a lambda carries its sort as the lambda body's
+    // sort meta applied to the interval variable (`?s i`) — solved, but not
+    // instantiated in the stored type.  Left in place it drags `i` into Δ₁,
+    // where the boundary is not abstracted over the with-arguments, and the
+    // with-function then fails `checkIApplyConfluence` on a program `agda`
+    // accepts.  Upstream's types are `instantiateFull`ed when they reach the
+    // signature, so it never sees the stale meta; this is that step.
+    let delta = crate::generalize::instantiate_full_tele(tc, &delta)?;
     if delta.len() != tc.env.context.len() as usize {
         // Everything below assumes `us0` (upstream's variables bound *outside*
         // the definition) is empty, which is what `delta = Γ.Δ` being the whole
@@ -2429,13 +2444,6 @@ fn check_with_rhs_(
         return Err(TCErr::NotImplemented(
             "with-clause under binders that are neither module parameters nor \
              pattern variables (Rules/Def.hs checkWithRHS)",
-        ));
-    }
-
-    // The cubical boundary of `withFunctionType` is not ported.
-    if qs.iter().any(|q| has_iapply(&q.thing.thing)) {
-        return Err(TCErr::NotImplemented(
-            "with-clause over a cubical path pattern (Rules/Def.hs checkWithFunction's Boundary)",
         ));
     }
 
@@ -2496,6 +2504,7 @@ fn check_with_rhs_(
     }
 
     Ok(WithFunctionProblem {
+        parent: tc.st.terms.intern_qname(cc.name.clone()),
         aux: aux.clone(),
         cxt_names,
         parent_type: cc.full_type,
@@ -2511,21 +2520,6 @@ fn check_with_rhs_(
         clauses,
         call_subst,
     })
-}
-
-/// Does this pattern contain a cubical path pattern?
-fn has_iapply(p: &DeBruijnPattern) -> bool {
-    let mut work = vec![p];
-    while let Some(p) = work.pop() {
-        match p {
-            Pattern::IApplyP(..) => return true,
-            Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
-                work.extend(qs.iter().map(|q| &q.thing.thing));
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 /// Γ.Δ and the parent's internal patterns in it.
@@ -2594,26 +2588,79 @@ fn check_with_function(
         crate::substitute::compose_subst(&mut tc.st.terms, Tier::Scratch, lifted, ren)
     };
 
+    // ```haskell
+    // let ps = renaming impossible (reverseP perm') `applySubst` qs
+    // let vs = iApplyVars ps
+    // bndry <- if null vs then return empty else do
+    //   iz <- primIZero
+    //   io <- primIOne
+    //   let tm = Def f (patternsToElims ps)
+    //   return $! Boundary [(i,(inplaceS i iz `applySubst` tm, inplaceS i io `applySubst` tm)) | i <- vs]
+    // ```
+    //
+    // The parent clause bound interval copatterns, so its right-hand side —
+    // which the with-function now computes — must agree with `f ps` at each
+    // endpoint.  `withFunctionType` turns this boundary into `PathP`s in the
+    // with-function's type, and the with-clauses then owe it through their
+    // own `IApplyP`s and `checkIApplyConfluence`.  Dropping it is what
+    // `test/Fail/PathWithBoundary` catches.
+    //
+    // `ps` is only read through `iApplyVars` and `patternsToElims`, and both
+    // commute with a variable renaming, so the renaming is applied to their
+    // results rather than to the patterns.
+    let bndry = {
+        let ren = crate::telescope::renaming(&mut tc.st.terms, &p.perm_split.reverse());
+        let vs0 = crate::telescope::path::i_apply_vars(&p.parent_pats);
+        let mut b = crate::telescope::Boundary::default();
+        if !vs0.is_empty() {
+            let (Some(iz), Some(io)) = (
+                crate::monad::builtin::get_builtin(tc.st, agda_syntax::builtin::BuiltinId::BuiltinIZero),
+                crate::monad::builtin::get_builtin(tc.st, agda_syntax::builtin::BuiltinId::BuiltinIOne),
+            ) else {
+                return crate::monad::base::impossible();
+            };
+            let es = crate::rules::lhs::patterns_to_elims(tc, &p.parent_pats)?;
+            let tm0 = tc.st.terms.def(Tier::Scratch, p.parent, &es);
+            let tm = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, ren, tm0);
+            for x in vs0 {
+                let v = crate::substitute::lookup(&mut tc.st.terms, Tier::Scratch, ren, x);
+                let Term::Var(i, _) = tc.st.terms.term(v) else {
+                    // A renaming maps variables to variables.
+                    return crate::monad::base::impossible();
+                };
+                let s0 = crate::conversion::cubical::inplace_s(tc, i, iz);
+                let s1 = crate::conversion::cubical::inplace_s(tc, i, io);
+                let u0 = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, s0, tm);
+                let u1 = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, s1, tm);
+                b.entries.push((i, (u0, u1)));
+            }
+        }
+        b
+    };
+
     let (with_fun_type, (nwithargs, nwithpats)) = crate::rules::with::with_function_type(
         tc,
         &p.delta1,
         &p.vtys,
         &p.delta2,
         p.rhs_type,
+        &bndry,
     )?;
 
-    // `call_in_parent <- argsS `applySubst` Def aux (teleElims tel bs)`
+    // `call_in_parent <- do
+    //    (TelV tel _,bs) <- telViewUpToPathBoundary' (nwithargs + size delta) withFunType
+    //    return $ argsS `applySubst` Def aux (teleElims tel bs)`
     let call_in_parent = {
-        let (tel, _) = crate::telescope::tele_view_up_to(
-            &mut tc.st.terms,
-            nwithargs + p.delta.len(),
+        let (tel, _, bs) = crate::telescope::tel_view_up_to_path_boundary_(
+            tc,
+            Some(nwithargs + p.delta.len()),
             with_fun_type,
-        );
+        )?;
         if tel.len() != nwithargs + p.delta.len() {
             // `withFunctionType` built exactly that many binders.
             return crate::monad::base::impossible();
         }
-        let es = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel);
+        let es = crate::telescope::tele_elims(&mut tc.st.terms, &tel, &bs);
         let qid = tc.st.terms.intern_qname(p.aux.clone());
         let v = tc.st.terms.def(Tier::Scratch, qid, &es);
         crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, p.call_subst, v)

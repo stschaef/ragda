@@ -519,6 +519,25 @@ pub(crate) fn insert_implicit_patterns_t(
         let so_far = consumed.clone();
         let b = tc.add_context_tele(&so_far, |tc| crate::reduce::whnf(tc, t.term))?;
         let head = b.ignore();
+        // `reduce a >>= piOrPath`: a path type is read as `(i : I) → A i`
+        // and insertion continues past it.  Its interval domain is visible,
+        // so a visible pattern fills it and a hidden one is `BadImplicits`.
+        if let Some(((idom, icod), _)) = crate::telescope::path_view_as_pi_whnf(
+            tc,
+            Type {
+                sort: t.sort,
+                term: head,
+            },
+        ) {
+            match it.peek() {
+                None => break,
+                Some(p) if visible(p) => out.push(it.next().expect("peeked")),
+                Some(_) => return wrong_hiding_in_lhs(tc),
+            }
+            consumed.extend(icod.name, idom);
+            t = icod.body;
+            continue;
+        }
         let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
             break;
         };
@@ -664,7 +683,14 @@ fn update_problem_rest(tc: &mut Tc<'_>, st: LHSState) -> TCM<LHSState> {
             .iter()
             .take_while(|p| !matches!(&p.thing.thing, a::Pattern::ProjP(_)))
             .count();
-        let (gamma, b) = pi_view(tc, m, target)?;
+        // `(TelV gamma b, boundary) <- telViewUpToPathBoundary' m $ unArg a`:
+        // a path type in the target is read as `(i : I) → A i`, and the
+        // endpoints it imposes on `i` come back as `boundary`, which
+        // `telePatterns` below turns into `IApplyP` patterns.  Stopping at the
+        // path instead (this port's old `pi_view`) left the interval pattern
+        // in `rest` with nowhere to go.
+        let (gamma, b, boundary) =
+            crate::telescope::tel_view_up_to_path_boundary_(tc, Some(m), target)?;
         let n = gamma.len();
         for (p, e) in ps.iter().zip(gamma.entries.iter()) {
             let info = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
@@ -678,7 +704,8 @@ fn update_problem_rest(tc: &mut Tc<'_>, st: LHSState) -> TCM<LHSState> {
         let mut tel = tel0;
         tel.entries.extend(tel1.entries.iter().copied());
 
-        let qs1 = unify::tele_patterns(tc, &tel1);
+        // `qs1 = telePatterns tel1 boundary`.
+        let qs1 = crate::telescope::tele_patterns(&tc.st.terms, &tel1, &boundary);
         let doms = crate::telescope::flatten_tel(&mut tc.st.terms, Tier::Scratch, &tel1);
         let mut new_eqs = Vec::with_capacity(n);
         for (i, p) in ps1.iter().enumerate() {
@@ -1508,6 +1535,15 @@ pub fn patterns_to_elims(
     for p in ps {
         match &p.thing.thing {
             Pattern::ProjP(o, d) => out.push(Elim::Proj(*o, *d)),
+            // `patternToElim (Arg ai (IApplyP o t u x)) = IApply t u $ var $ dbPatVarIndex x`:
+            // an interval copattern *is* a path application, and the
+            // endpoints are what let `f … i0` reduce to the path's left
+            // endpoint before `f` is unfolded — which is exactly what
+            // `checkIApplyConfluence` compares the clause body against.
+            Pattern::IApplyP(_, t, u, x) => {
+                let v = tc.st.terms.var(Tier::Scratch, x.index, &[]);
+                out.push(Elim::IApply(*t, *u, v));
+            }
             q => {
                 let info = tc.st.terms.intern_arg_info(p.info.clone());
                 let u = unify::pattern_to_term(tc, q)?;
@@ -2077,40 +2113,16 @@ fn split_rest(
         // `isBlocked target`, and this port drops it along with the pattern
         // and the type because nothing renders them.
         //
-        // # Not when the target is a path type
+        // # A path-typed target is no longer a special case here
         //
-        // Getting *here* means [`update_problem_rest`] could not move `p` into
-        // the problem, and [`pi_view`] is why: it stops at the first non-`Pi`,
-        // where upstream's `updateProblemRest` uses
-        // **`telViewUpToPathBoundary'`**, which reads `PathP A x y` as
-        // `(i : I) → A i` and keeps going.  So on a path-typed target this
-        // port has leftover patterns exactly where upstream has none, and the
-        // rejection is [`pi_view`]'s, not the user's.
+        // This site used to refuse whenever the target was a path type: this
+        // port's `pi_view` stopped at the path where upstream's
+        // `updateProblemRest` uses `telViewUpToPathBoundary'`, so an interval
+        // pattern was left over exactly where upstream has none.
+        // [`update_problem_rest`] now peels paths as upstream does, so a
+        // pattern left over at a path target is a real
+        // `CannotEliminateWithPattern`, as it is upstream.
         //
-        // Measured, not assumed: a first-blocker census over both corpora put
-        // ten `test/Fail` and seven `test/Succeed` cases on this raise site.
-        // **Every one of the six `Fail` cases whose golden is not
-        // `[CannotEliminateWithPattern]` is `--cubical` with a path target**
-        // (`ExpectedIntervalLiteral`, `Issue6757`, `Issue7803`, `Issue7811`,
-        // `Issue8587`, `PathWithBoundary`), as are six of the seven `Succeed`
-        // cases; and all four whose golden *is*
-        // `[CannotEliminateWithPattern]` are non-cubical.  The guard separates
-        // them exactly.
-        let is_path = {
-            let red = tc.add_context_tele(&st.tel, |tc| crate::reduce::whnf(tc, st.target.term))?;
-            let t = Type {
-                sort: st.target.sort,
-                term: red.ignore(),
-            };
-            crate::monad::builtin::path_view(tc, t).is_path_type()
-        };
-        if is_path {
-            return Err(TCErr::NotImplemented(
-                "leftover patterns against a path-typed target: this port's \
-                 pi_view stops at the path where upstream's \
-                 telViewUpToPathBoundary' absorbs its interval argument",
-            ));
-        }
         // # Not once a projection has already been taken
         //
         // The other way to be here with a leftover pattern is for the target
@@ -2629,7 +2641,22 @@ fn split_con(
     check_fibrant_split(tc, dr, asort, &st.tel, delta2, Some(st.target))?;
 
     // "The type of the constructor will end in an application of the datatype."
-    let (gamma, ctarget) = tc.add_context_tele(&d1, |tc| pi_view(tc, usize::MAX, b))?;
+    //
+    // `(TelV gamma (El _ ctarget), boundary) <- telViewPathBoundary b`.  An
+    // ordinary constructor's type ends in `D pars ixs`, so the boundary is
+    // empty and this is the plain `Pi` view.  A non-empty boundary means a
+    // *higher* (path) constructor, whose split needs the boundary threaded
+    // into `crho = ConP c cpi (telePatterns gamma boundary)` and the whole
+    // higher-inductive-type machinery behind it; that is refused, not
+    // approximated.
+    let (gamma, ctarget, cboundary) =
+        tc.add_context_tele(&d1, |tc| crate::telescope::tel_view_path_boundary(tc, b))?;
+    if !cboundary.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "splitting on a higher (path) constructor (Rules/LHS.hs splitCon's \
+             telViewPathBoundary boundary)",
+        ));
+    }
     // "Andreas 2010-09-07 propagate relevance info to new vars /
     //  Andreas 2018-10-17 propagate modality": the variables a split binds are
     // no more usable than the thing that was split on.  Skipping this would let

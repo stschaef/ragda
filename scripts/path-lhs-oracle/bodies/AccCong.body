@@ -1,0 +1,3 @@
+-- `cong f p i = f (p i)`.
+cong : ∀ {ℓ ℓ'} {A : Set ℓ} {B : Set ℓ'} (f : A → B) {x y : A} → x ≡ y → f x ≡ f y
+cong f p i = f (p i)

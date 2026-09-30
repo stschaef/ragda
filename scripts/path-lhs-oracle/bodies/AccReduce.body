@@ -1,0 +1,9 @@
+-- `sym (sym p) ≡ p` by `p`: needs the defined path to reduce.
+sym : ∀ {ℓ} {A : Set ℓ} {x y : A} → x ≡ y → y ≡ x
+sym p i = p (~ i)
+symInv : ∀ {ℓ} {A : Set ℓ} {x y : A} (p : x ≡ y) → sym (sym p) ≡ p
+symInv p i = p
+refl : ∀ {ℓ} {A : Set ℓ} {x : A} → x ≡ x
+refl {x = x} i = x
+symRefl : ∀ {ℓ} {A : Set ℓ} {x : A} → sym (refl {x = x}) ≡ refl
+symRefl i = refl

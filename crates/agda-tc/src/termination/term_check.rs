@@ -755,14 +755,12 @@ fn uses_copatterns(tc: &Tc<'_>, q: QNameId) -> bool {
 /// [`Target::TargetRecord`], and so does [`term_def`]'s record skip.
 ///
 /// Therefore **`None` is the conservative answer**, and every failure path
-/// here returns it: [`tele_view`](masks) raising, a core that is not a `Def`,
-/// a type whose path view this port does not compute.  `pi_view` is
-/// `telViewUpTo (-1)` *with* reduction and *without* the path case, so
-/// `PathP A x y` presents here as `Def PATHP …` where upstream presents it as
-/// `(i : I) → A i`; the answer is then `TargetDef PATHP`, and `PATHP` is in no
-/// record's `recMutual`, so `targetElem` is `false` either way.
+/// here returns it: the view raising, or a core that is not a `Def`.  The
+/// view is upstream's `telViewPath` ([`crate::telescope::tel_view_path_boundary`],
+/// boundary dropped), so `PathP A x y` presents as `(i : I) → A i` and the
+/// core is `A i`, as upstream.
 fn type_ends_in_def(tc: &mut Tc<'_>, t: Type) -> Option<QNameId> {
-    let (_tel, core) = crate::coverage::split::pi_view(tc, t).ok()?;
+    let (_tel, core, _) = crate::telescope::tel_view_path_boundary(tc, t).ok()?;
     match tc.st.terms.term(core.term) {
         Term::Def(d, _) => Some(d),
         _ => None,

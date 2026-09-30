@@ -1,0 +1,5 @@
+-- `sym p ≡ p` by `p` for a loop: false in general.
+sym : ∀ {ℓ} {A : Set ℓ} {x y : A} → x ≡ y → y ≡ x
+sym p i = p (~ i)
+bad : ∀ {ℓ} {A : Set ℓ} {x : A} (p : x ≡ x) → sym p ≡ p
+bad p i = p

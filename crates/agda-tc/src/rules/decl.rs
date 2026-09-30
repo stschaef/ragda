@@ -1025,11 +1025,12 @@ fn check_mutual_block(
 /// | `checkTermination_` | [`check_termination`] — **runs** |
 /// | `instantiateDefinitionType` | not needed; see below |
 /// | `revisitRecordPatternTranslation` | needs `translateCompiledClauses` |
-/// | `checkIApplyConfluence_` | needs the cubical `--confluence` machinery |
+/// | `checkIApplyConfluence_` | [`crate::i_apply_confluence`] — **runs**, after termination |
 /// | `checkInjectivity_` | needs `TypeChecking/Injectivity.hs` |
 /// | `checkProjectionLikeness_` | needs `TypeChecking/ProjectionLike.hs` |
 ///
-/// The four at the bottom are *optimisations and refinements*, not
+/// `revisitRecordPatternTranslation`, `checkInjectivity_` and
+/// `checkProjectionLikeness_` are *optimisations and refinements*, not
 /// rejections: injectivity and projection-likeness only ever make more
 /// programs check, and `revisitRecordPatternTranslation` rewrites compiled
 /// clauses that this port does not produce.  Not running them is a loss of
@@ -1092,7 +1093,16 @@ fn mutual_checks(
 
     // `localTC (set eMutualBlock (Just mid)) $ checkTermination_ d`.  The
     // block is already the environment's here, so there is nothing to set.
-    check_termination(tc, tcheck, block)
+    check_termination(tc, tcheck, block)?;
+
+    // `mapM_ checkIApplyConfluence_ nameList`: a clause with interval
+    // copatterns must agree with its path type's endpoints.  This is the
+    // check that rejects `bad : x ≡ y; bad i = x`; see
+    // [`crate::i_apply_confluence`].
+    for &f in &names {
+        crate::i_apply_confluence::check_i_apply_confluence_(tc, f)?;
+    }
+    Ok(())
 }
 
 /* -------------------------------------------------------------------------- */

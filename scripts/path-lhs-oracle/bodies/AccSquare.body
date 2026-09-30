@@ -1,0 +1,9 @@
+-- Two interval copatterns, `p (i ∧ j)` and `p (i ∨ j)`.
+refl : ∀ {ℓ} {A : Set ℓ} {x : A} → x ≡ x
+refl {x = x} i = x
+Square : ∀ {ℓ} {A : Set ℓ} {w x y z : A} → w ≡ x → y ≡ z → w ≡ y → x ≡ z → Set ℓ
+Square {A = A} p q r s = PathP (λ i → r i ≡ s i) p q
+connAnd : ∀ {ℓ} {A : Set ℓ} {x y : A} (p : x ≡ y) → Square refl p refl p
+connAnd p i j = p (i ∧ j)
+connOr : ∀ {ℓ} {A : Set ℓ} {x y : A} (p : x ≡ y) → PathP (λ i → p i ≡ y) p (λ _ → y)
+connOr p i j = p (i ∨ j)

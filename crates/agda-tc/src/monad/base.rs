@@ -719,8 +719,9 @@ pub enum TypeError {
     ///
     /// The right-hand side of a face constraint must reduce to `i0` or `i1`;
     /// `(i = j)` does not.  One `test/Fail` golden names it, of the same name
-    /// — and that case is **not** reachable today, because it stops earlier on
-    /// a path-typed target (`pi_view` against `telViewUpToPath`).  The
+    /// — which used to be unreachable because it stopped earlier on a
+    /// path-typed target; `rules::lhs::update_problem_rest` now peels paths
+    /// with `telViewUpToPathBoundary'`, as upstream does.  The
     /// constructor is here because the raise site is, and because reporting
     /// this rejection as `GenericError` was the thing that kept `Issue4768`
     /// and `FaceConstraintUnsatisfiable` off the board.
@@ -908,8 +909,8 @@ pub enum TypeError {
     /// (`Errors/Names.hs:77`) and ten `test/Fail` goldens carry it, so the
     /// entry was correct — only the producer was missing.
     ///
-    /// Raised only when the clause has taken **no projection yet**, and only
-    /// off a path-typed target: after a projection the target is computed from
+    /// Raised only when the clause has taken **no projection yet**: after a
+    /// projection the target is computed from
     /// the signature's `Projection`, which `monad::signature::copy_def` builds
     /// wrongly, and naming it rejected `test/Succeed/Issue2296b`, which `agda`
     /// accepts.  See [`crate::rules::lhs::split_rest`].

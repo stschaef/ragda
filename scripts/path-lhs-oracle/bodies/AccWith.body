@@ -1,0 +1,22 @@
+-- A with-clause under an interval copattern: the boundary goes into the
+-- with-function type (telePiPath_).
+open import Agda.Builtin.Nat
+
+pred : Nat → Nat
+pred (suc n) = n
+pred 0 = 0
+
+f : Nat → Nat
+f n with pred n
+... | zero = zero
+... | suc m = suc m
+
+test1 : PathP (λ _ → Nat → Nat) f pred
+test1 i n with pred n
+... | zero = zero
+... | suc q = suc q
+
+test0 : (n : Nat) → pred n ≡ pred n
+test0 n i with pred n
+... | zero = zero
+... | suc q = suc q
