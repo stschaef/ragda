@@ -99,13 +99,14 @@
 //!   (`Record/Cubical.hs:53`), `recComp` otherwise (`:62`, `:74`).  Their
 //!   readers in `agda` 2.9.0 are `Primitive/Cubical.hs:671` and `:700` for
 //!   `conComp` and `Primitive/Cubical.hs:556` for `recComp`, and all three are
-//!   inside the reduction of `primTransp`/`primHComp`, which
-//!   [`crate::reduce`]'s `kan_op_unimplemented` refuses outright.  (The
-//!   inherited note here named only the two `conComp` sites and so read as a
-//!   complete enumeration of a set it was missing a third of; the conclusion
-//!   survives, the count did not.)  So a program that could observe the
-//!   missing kit is refused before it observes it, and the direction of the
-//!   gap is over-rejection.
+//!   inside the reduction of `primTransp`/`primHComp`, which `reduce/kan.rs`
+//!   now ports.  (The inherited note here named only the two `conComp` sites
+//!   and so read as a complete enumeration of a set it was missing a third
+//!   of; the conclusion survives, the count did not.)  A missing kit is read
+//!   there as upstream reads `Nothing`: the Kan operation goes stuck, and a
+//!   stuck one is a neutral convertible only with itself.  So the missing kit
+//!   can only make an equation `agda` has fail to hold, and the direction of
+//!   the gap is still over-rejection.
 //!
 //!   That this site is discharged by *not building* and not by *refusing* is
 //!   itself a case: `scripts/cubical-oracle.sh`'s `AccRecordCC`, a record

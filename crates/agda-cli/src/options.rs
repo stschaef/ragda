@@ -1086,8 +1086,9 @@ pub const SPECS: &[Spec] = &[
     // signature fields — `conComp`, `recComp`, `dataTransp`, `dataTranspIx`
     // (the inherited note said three and omitted `recComp`) — whose
     // complete reader set upstream is `Primitive/Cubical.hs:556,574,671,700`
-    // (inside `primTransp`/`primHComp`/`primComp`, all of which
-    // `reduce.rs`'s `kan_op_unimplemented` refuses),
+    // (inside `primTransp`/`primHComp`/`primComp`, ported in
+    // `reduce/kan.rs`, which reads an absent kit as upstream's `Nothing` --
+    // the operation goes stuck -- so an absent kit only loses equations),
     // `Coverage/Cubical.hs:69` (behind the `Coverage.hs:906` row above) and
     // `Positivity/OccurrenceAnalysis.hs:734`.
     //

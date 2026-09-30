@@ -26,6 +26,13 @@ use crate::syntax_internal::{
 };
 use agda_syntax::common::{self, Hiding, LensRelevance as _};
 
+/// A term remembered with the depth it is valid at; see [`Build::open`].
+#[derive(Clone, Copy, Debug)]
+pub struct Open {
+    term: TermId,
+    depth: u32,
+}
+
 /// The builder state: the arena plus the number of binders currently in scope.
 pub struct Build<'a, 'b> {
     pub tc: &'a mut Tc<'b>,
@@ -59,6 +66,34 @@ impl<'b> Build<'_, 'b> {
         );
         let i = self.depth - 1 - level;
         self.tc.st.terms.var(Tier::Scratch, i, &[])
+    }
+
+    /// `open t`: remember a term together with the depth it is valid at, so
+    /// that it can be used under further binders.  Upstream's `NamesT`
+    /// `open`, which raises the term by however many binders separate the
+    /// use from the `open`.
+    #[must_use]
+    pub fn open(&self, t: TermId) -> Open {
+        Open {
+            term: t,
+            depth: self.depth,
+        }
+    }
+
+    /// Use an [`Open`] term at the current depth: `raise (depth - opened) t`.
+    ///
+    /// Panics if the term was opened *deeper* than it is used, which would
+    /// mean a closure leaked a term out of the binder that scopes it — the
+    /// same class of mistake [`Build::var`] makes loud.
+    pub fn get(&mut self, o: Open) -> TermId {
+        assert!(
+            o.depth <= self.depth,
+            "primitive term builder: term opened at depth {} used at depth {}",
+            o.depth,
+            self.depth
+        );
+        let n = self.depth - o.depth;
+        crate::substitute::raise(&mut self.tc.st.terms, Tier::Scratch, n, o.term)
     }
 
     /* ------------------------------------------------------------------ */
@@ -132,7 +167,8 @@ impl<'b> Build<'_, 'b> {
     /* application                                                         */
     /* ------------------------------------------------------------------ */
 
-    fn info(&mut self, hiding: Hiding, irrelevant: bool) -> ArgInfoId {
+    /// `setHiding h defaultArgInfo`, optionally made irrelevant.
+    pub fn info(&mut self, hiding: Hiding, irrelevant: bool) -> ArgInfoId {
         let mut i = common::default_arg_info();
         i.hiding = hiding;
         if irrelevant {
@@ -165,6 +201,27 @@ impl<'b> Build<'_, 'b> {
     /// element is applied to its `IsOne` proof.
     pub fn iapp(&mut self, f: TermId, x: TermId) -> TermId {
         self.app_with(Hiding::NotHidden, true, f, x)
+    }
+
+    /// `gApply' info f x`: apply at an explicit `ArgInfo`.
+    pub fn gapp(&mut self, info: ArgInfoId, f: TermId, x: TermId) -> TermId {
+        crate::substitute::apply_elims(
+            &mut self.tc.st.terms,
+            Tier::Scratch,
+            f,
+            &[Elim::Apply(info, x)],
+        )
+    }
+
+    /// `t <@@> (x, y, r)`: `t `applyE` [IApply x y r]`, a path applied at `r`
+    /// together with its endpoints `x` and `y`.
+    pub fn papp(&mut self, t: TermId, x: TermId, y: TermId, r: TermId) -> TermId {
+        crate::substitute::apply_elims(
+            &mut self.tc.st.terms,
+            Tier::Scratch,
+            t,
+            &[Elim::IApply(x, y, r)],
+        )
     }
 
     /* ------------------------------------------------------------------ */
@@ -281,6 +338,22 @@ impl<'b> Build<'_, 'b> {
         F: FnOnce(&mut Build<'_, 'b>, u32) -> TCM<TermId>,
     {
         self.lam_general(Hiding::NotHidden, true, name, body)
+    }
+
+    /// `glam info n f`: a lambda at an explicit `ArgInfo` and binder name.
+    pub fn lam_info<F>(&mut self, info: ArgInfoId, name: agda_utils::Symbol, body: F) -> TCM<TermId>
+    where
+        F: FnOnce(&mut Build<'_, 'b>, u32) -> TCM<TermId>,
+    {
+        let level = self.depth;
+        let b = {
+            let mut inner = Build {
+                tc: self.tc,
+                depth: level + 1,
+            };
+            body(&mut inner, level)?
+        };
+        Ok(self.tc.st.terms.lam(Tier::Scratch, info, Abs::abs(name, b)))
     }
 
     fn lam_general<F>(

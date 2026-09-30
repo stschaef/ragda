@@ -278,13 +278,16 @@ pub fn is_builtin_not_primitive(p: PrimitiveId) -> bool {
 ///
 /// # `true` does not mean "all of it"
 ///
-/// For the three Kan operations it means "**this port has at least the `φ = i1`
-/// equation, and refuses the rest inside `step_prim`**".  The refusal has
-/// simply moved one level in: it is no longer at the head of `step_prim` but
-/// in the `_` arm of each operation's case, with the same
-/// [`TCErr::NotImplemented`] and the same message.  Nothing became
-/// approximate; [`crate::reduce`]'s arms say exactly which equation is ported
-/// and why the others cannot be done piecemeal.
+/// For `prim^unglue`/`prim^unglueU` it means "every equation but the ones
+/// that defer to `doGlueKanOp`/`doHCompUKanOp`", which refuse inside their own
+/// arm.  The three Kan operations are now ported whole (`reduce/kan.rs`):
+/// `primTransHComp`'s `IOne` case, its `NoReduction` fallback and its whole
+/// dispatch on the family's head, and `primComp` via `mkComp`.  What still
+/// refuses there, with [`TCErr::NotImplemented`] from inside the arm, is the
+/// `Glue` and `hcomp`-in-the-universe dispatch targets (`doGlueKanOp`,
+/// `doHCompUKanOp`, unported) and any application of a record or constructor
+/// Kan kit that is actually present (see `reduce/kan.rs`'s deviation note).
+/// Nothing is approximate.
 ///
 /// Splitting this into "computes fully" and "computes partially" would add a
 /// predicate with no reader: the only caller is `reduce.rs`'s `primitive_of`,
@@ -300,8 +303,8 @@ pub fn computes(p: PrimitiveId) -> bool {
         // The face-lattice disjunction and the two `Partial` type formers,
         // which are arity-0 unfoldings to a fixed lambda.
             | P::PrimPOr | P::PrimPartial | P::PrimPartialP
-        // The `φ = i1` face of `primTransHComp` and `primComp`'s
-        // short-circuit, and nothing else of either.  See the doc above.
+        // `primTransHComp` and `primComp` (`mkComp`), whole; see the doc
+        // above for the two dispatch targets that refuse.
             | P::PrimTrans | P::PrimHComp | P::PrimComp
         // `primSubOut'`, **in full**: both of its equations are ported, so
         // this one is not a partial answer.
@@ -596,29 +599,31 @@ mod tests {
         }
     }
 
-    /// The Kan operations are declarable, and what they have is the `φ = i1`
-    /// face and nothing else.
+    /// The Kan operations are declarable and compute, and a stuck one is a
+    /// real neutral.
     ///
-    /// This test used to assert `!computes(p)`.  It now asserts the weaker
-    /// thing that is still true and still the point: whatever `computes` says,
-    /// every one of the three is in `reduce.rs`'s `must_refuse_rather_than_stick`
-    /// set, so a reduction that needs an equation this port has not got gets
-    /// [`TCErr::NotImplemented`] and never a `NoReduction` that the conversion
-    /// checker would then treat as a neutral.  A `transp` that reduces to the
-    /// wrong face is the wrong accept this whole module is arranged to
-    /// prevent, and it is the `_` arm of each case in `step_prim` that
-    /// prevents it.
+    /// This test used to be `kan_operations_refuse_rather_than_approximate`
+    /// and asserted that all three were in `must_refuse_rather_than_stick`,
+    /// because only their `φ = i1` face was ported and a `NoReduction` from
+    /// the others would have been an approximation.  `primTransHComp` and
+    /// `primComp` are now ported whole (`reduce/kan.rs`), so their
+    /// `NoReduction` *is* upstream's, and leaving that set is what that
+    /// means — the same move the `Glue` family made (see
+    /// `glue_family_is_declarable_and_computes`).  The equations that are
+    /// still missing (`doGlueKanOp`, `doHCompUKanOp`, a present Kan kit)
+    /// refuse from inside the arm; `reduce::kan::tests` pins the faces.
     #[test]
-    fn kan_operations_refuse_rather_than_approximate() {
+    fn kan_operations_compute_and_their_stuck_forms_are_neutral() {
         for p in [
             PrimitiveId::PrimTrans,
             PrimitiveId::PrimHComp,
             PrimitiveId::PrimComp,
         ] {
             assert!(is_upstream_primitive(p), "{p:?}");
+            assert!(computes(p), "{p:?}");
             assert!(
-                crate::reduce::must_refuse_rather_than_stick(p),
-                "{p:?} must refuse rather than go stuck"
+                !crate::reduce::must_refuse_rather_than_stick(p),
+                "{p:?} is ported whole, so its NoReduction is upstream's"
             );
         }
     }
