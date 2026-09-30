@@ -1,2 +1,2 @@
-t : (f : Nat → Nat) (x : Nat) → hc0 {φ = i0} (λ _ → isOneEmpty {lzero}) f x ≡ f x
+t : (f : Nat → Nat) (x : Nat) → hc0 (λ _ → isOneEmpty {lzero}) f x ≡ f x
 t f x = refl

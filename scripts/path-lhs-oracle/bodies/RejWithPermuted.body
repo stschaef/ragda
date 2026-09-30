@@ -1,0 +1,21 @@
+-- `AccWith`'s `test1`, which used to live there: a with under an interval
+-- copattern whose with-split permutes the parent telescope (`pred n` needs
+-- `n`, which comes after `i`).  The boundary does hold, but agda 2.9.0
+-- rejects it (checked against the reference binary), while the same clauses
+-- under `n i` are accepted (`AccWith`'s `test0`).  ragda refuses this
+-- configuration rather than accept it; see `rules::def`'s with-boundary.
+open import Agda.Builtin.Nat
+
+pred : Nat → Nat
+pred (suc n) = n
+pred 0 = 0
+
+f : Nat → Nat
+f n with pred n
+... | zero = zero
+... | suc m = suc m
+
+test1 : PathP (λ _ → Nat → Nat) f pred
+test1 i n with pred n
+... | zero = zero
+... | suc q = suc q

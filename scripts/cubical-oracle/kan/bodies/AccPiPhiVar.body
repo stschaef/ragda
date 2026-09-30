@@ -1,2 +1,2 @@
-t : (φ : I) (f : Nat → Nat) (x : Nat) → tr0 (λ _ → Nat → Nat) φ f x ≡ f x
+t : (φ : I) (f : Nat → Nat) (x : Nat) → tr0 (Nat → Nat) φ f x ≡ f x
 t φ f x = refl

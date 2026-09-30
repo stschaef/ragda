@@ -1,2 +1,2 @@
-t : (f : Nat → Bool) (x : Nat) → tr0 (λ _ → Nat → Bool) i0 f x ≡ f 0
+t : (f : Nat → Bool) (x : Nat) → tr0 (Nat → Bool) i0 f x ≡ f 0
 t f x = refl

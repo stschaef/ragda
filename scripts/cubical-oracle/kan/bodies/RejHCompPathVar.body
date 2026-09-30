@@ -1,2 +1,2 @@
-t : (x : Nat) (p : x ≡ x) → hc0 {x ≡ x} {i0} (λ _ → isOneEmpty) p ≡ p
+t : (x : Nat) (p : x ≡ x) → hc0 {x ≡ x} (λ _ → isOneEmpty) p ≡ p
 t x p = refl

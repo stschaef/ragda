@@ -2612,6 +2612,29 @@ fn check_with_function(
         let ren = crate::telescope::renaming(&mut tc.st.terms, &p.perm_split.reverse());
         let vs0 = crate::telescope::path::i_apply_vars(&p.parent_pats);
         let mut b = crate::telescope::Boundary::default();
+        // # A configuration whose upstream verdict is not reproduced
+        //
+        // When the with-split *permutes* the parent's telescope (a variable
+        // the with-expressions need comes after one they do not, e.g.
+        // `test i n with pred n`), agda 2.9.0 rejects the with-clauses'
+        // boundary even where it holds: `test : PathP (λ _ → Nat → Nat) pred
+        // pred; test i n with pred n; … | zero = zero; … | suc q = suc q`
+        // is rejected, while the same clauses under `test n i` are accepted
+        // (checked against the reference binary; see
+        // `scripts/path-lhs-oracle/bodies/AccWith.body`).  This port builds
+        // the boundary exactly as the source reads and accepts both, which is
+        // sound (every false boundary is still rejected) but is not what agda
+        // does, and the difference has not been pinned to a line of the
+        // original.  Until it is, the permuted case is refused rather than
+        // accepted.
+        if !vs0.is_empty() && p.perm_split.picks().iter().enumerate().any(|(k, &x)| k != x) {
+            return Err(TCErr::NotImplemented(
+                "a with under interval copatterns whose with-split permutes the parent's \
+                 telescope: agda 2.9.0 rejects boundaries here that this port's reading of \
+                 Rules/Def.hs (checkWithFunction's bndry) would accept, and the difference \
+                 is not yet located",
+            ));
+        }
         if !vs0.is_empty() {
             let (Some(iz), Some(io)) = (
                 crate::monad::builtin::get_builtin(tc.st, agda_syntax::builtin::BuiltinId::BuiltinIZero),

@@ -1,2 +1,2 @@
-t : (B : Nat → Set) (f : (n : Nat) → B n) (x : Nat) → tr0 (λ _ → (n : Nat) → B n) i0 f x ≡ f x
+t : (B : Nat → Set) (f : (n : Nat) → B n) (x : Nat) → tr0 ((n : Nat) → B n) i0 f x ≡ f x
 t B f x = refl

@@ -1,2 +1,2 @@
-t : hc0 {Path0} {i0} (λ _ → isOneEmpty) (λ _ → 0) ≡ (λ _ → 0)
+t : hc0 {Path0} (λ _ → isOneEmpty) (λ _ → 0) ≡ (λ _ → 0)
 t = refl
