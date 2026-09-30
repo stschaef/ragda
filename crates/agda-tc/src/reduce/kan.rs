@@ -46,11 +46,11 @@
 
 use super::*;
 use crate::primitive::cubical as cub;
-use crate::primitive::cubical::base::{Command, KanOperation};
+use crate::primitive::cubical::base::{Command, KanOperation, TermPosition};
 use agda_syntax::builtin::PrimitiveId as P;
 
 /// `Blocked` of a spine slot that has been forced.
-fn slot_blocked(spine: &Spine, idx: usize) -> Blocked<()> {
+pub(super) fn slot_blocked(spine: &Spine, idx: usize) -> Blocked<()> {
     spine[idx]
         .reduced
         .clone()
@@ -65,7 +65,7 @@ fn slot_blocked(spine: &Spine, idx: usize) -> Blocked<()> {
 /// NotBlocked{}   <> b@Blocked{}    = b
 /// NotBlocked x a <> NotBlocked y b = NotBlocked (x <> y) (a <> b)
 /// ```
-fn join_blocked(a: Blocked<()>, b: Blocked<()>) -> Blocked<()> {
+pub(super) fn join_blocked(a: Blocked<()>, b: Blocked<()>) -> Blocked<()> {
     match (a, b) {
         (Blocked::Blocked(x, ()), Blocked::Blocked(y, ())) => Blocked::Blocked(x.both(y), ()),
         (b @ Blocked::Blocked(..), Blocked::NotBlocked(..))
@@ -76,7 +76,7 @@ fn join_blocked(a: Blocked<()>, b: Blocked<()>) -> Blocked<()> {
     }
 }
 
-fn blocked_of<A>(b: &Blocked<A>) -> Blocked<()> {
+pub(super) fn blocked_of<A>(b: &Blocked<A>) -> Blocked<()> {
     match b {
         Blocked::Blocked(x, _) => Blocked::Blocked(x.clone(), ()),
         Blocked::NotBlocked(w, _) => Blocked::NotBlocked(*w, ()),
@@ -432,25 +432,54 @@ impl Machine {
                 let es: Vec<Elim> = tc.st.terms.spine(t).to_vec();
                 // "Glue types have their own implementation of Kan
                 // operations."
+                //
+                // ```haskell
+                // Def q [Apply la, Apply lb, Apply bA, Apply phi', Apply bT, Apply e]
+                //   | Just q == mGlue -> do
+                //   maybe fallback redReturn =<< doGlueKanOp
+                //     operation ((la, lb, bA, phi', bT, e) <$ t) Head
+                // ```
                 if Some(q) == m_glue && es.len() == 6 && es.iter().all(|e| e.is_proper_apply()) {
-                    return Err(TCErr::NotImplemented(
-                        "a Kan operation on a Glue type (TypeChecking/Primitive/Cubical/Glue.hs \
-                         doGlueKanOp) is not ported",
-                    ));
+                    let mut g = [t; 6];
+                    for (k, e) in es.iter().enumerate() {
+                        g[k] = e.is_apply().unwrap_or(t);
+                    }
+                    return match cub::glue::do_glue_kan_op(tc, op, fam, g, TermPosition::Head)? {
+                        Some(v) => self.prim_return(v, arity, spine),
+                        None => self.kan_stuck(tc, f, &spine, cmd, phi_is_zero, ba, fb_blk),
+                    };
                 }
-                // "Formal homogeneous compositions in the universe."
+                // "Formal homogeneous compositions in the universe: Our family
+                // is @hcomp {A = Type l}@, so we defer to the implementation
+                // of Kan operations for HCompU implemented above."
+                //
+                // ```haskell
+                // Def q [Apply _, Apply s, Apply phi', Apply bT, Apply bA]
+                //   | Just q == mHComp, Sort (Type la) <- unArg s  -> do
+                //   maybe fallback redReturn =<< doHCompUKanOp
+                //     operation ((Level la <$ s, phi', bT, bA) <$ t) Head
+                // ```
                 if Some(q) == m_hcomp && es.len() == 5 && es.iter().all(|e| e.is_proper_apply()) {
                     if let Some(s) = es[1].is_apply() {
                         if let Term::Sort(ss) = tc.st.terms.term(s) {
-                            if matches!(
-                                tc.st.terms.sort(ss),
-                                Sort::Univ(crate::syntax_internal::Univ::UType, _)
-                            ) {
-                                return Err(TCErr::NotImplemented(
-                                    "a Kan operation on an hcomp in the universe \
-                                     (TypeChecking/Primitive/Cubical/HCompU.hs doHCompUKanOp) is \
-                                     not ported",
-                                ));
+                            if let Sort::Univ(crate::syntax_internal::Univ::UType, la) =
+                                tc.st.terms.sort(ss)
+                            {
+                                let la = tc.st.terms.level_term(Tier::Scratch, la);
+                                let arg = |k: usize| es[k].is_apply().unwrap_or(t);
+                                let h = [la, arg(2), arg(3), arg(4)];
+                                return match cub::hcompu::do_hcomp_u_kan_op(
+                                    tc,
+                                    op,
+                                    fam,
+                                    h,
+                                    TermPosition::Head,
+                                )? {
+                                    Some(v) => self.prim_return(v, arity, spine),
+                                    None => {
+                                        self.kan_stuck(tc, f, &spine, cmd, phi_is_zero, ba, fb_blk)
+                                    }
+                                };
                             }
                         }
                     }
@@ -1125,5 +1154,302 @@ mod tests {
         let i1 = crate::monad::builtin::get_builtin(&fx.st, BuiltinId::BuiltinIOne).unwrap();
         let want = fx.def(NAT, &[v0, i1, v2]);
         assert_same(&fx, r, want);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Glue and hcomp in the universe                                   */
+    /* ---------------------------------------------------------------- */
+
+    const GLUE: u32 = 13;
+    const UNGLUE: u32 = 14;
+    const UNGLUEU: u32 = 15;
+    const POR: u32 = 16;
+    const SUBOUT: u32 = 17;
+    const FORALL: u32 = 18;
+    const EQUIVFUN: u32 = 19;
+    const EQUIVPROOF: u32 = 20;
+    const TRANSPPROOF: u32 = 21;
+    const SUBIN: u32 = 22;
+    const ITISONE: u32 = 23;
+    const LMAX: u32 = 24;
+    const LSUC: u32 = 25;
+    const PATH: u32 = 26;
+    const SIGMA: u32 = 27;
+    const SIGMACON: u32 = 28;
+    const FST: u32 = 29;
+    const SND: u32 = 30;
+
+    /// [`fix`] plus everything `doGlueKanOp`/`doHCompUKanOp` fetch: the
+    /// primitives at their upstream arities, the postulated builtins as
+    /// axioms, and `BUILTIN SIGMA` as a two-field record (the shape
+    /// `getSigmaKit` reads).
+    fn glue_fix() -> Fix {
+        let mut fx = fix();
+        fx.prim(POR, PI::PrimPOr, 6);
+        fx.prim(SUBOUT, PI::PrimSubOut, 5);
+        fx.prim(FORALL, PI::PrimFaceForall, 1);
+        fx.prim(GLUE, PI::PrimGlue, 6);
+        fx.prim(UNGLUE, PI::Prim_unglue, 7);
+        fx.prim(UNGLUEU, PI::Prim_unglueU, 5);
+        for (q, b) in [
+            (EQUIVFUN, BuiltinId::BuiltinEquivFun),
+            (EQUIVPROOF, BuiltinId::BuiltinEquivProof),
+            (TRANSPPROOF, BuiltinId::BuiltinTranspProof),
+            (SUBIN, BuiltinId::BuiltinSubIn),
+            (ITISONE, BuiltinId::BuiltinItIsOne),
+            (LMAX, BuiltinId::BuiltinLevelMax),
+            (LSUC, BuiltinId::BuiltinLevelSuc),
+            (PATH, BuiltinId::BuiltinPath),
+        ] {
+            fx.add(q, Defn::Axiom { constr_transp: false });
+            let t = fx.st.terms.def(Tier::Persistent, QNameId(q), &[]);
+            let mut tc = Tc::new(&mut fx.st);
+            bind_builtin_name(&mut tc, b, t).unwrap();
+        }
+        let fields: Box<[agda_syntax::common::Arg<QNameId>]> = Box::new([
+            agda_syntax::common::Arg::new(default_arg_info(), QNameId(FST)),
+            agda_syntax::common::Arg::new(default_arg_info(), QNameId(SND)),
+        ]);
+        let ch = fx.st.terms.intern_con_head(ConHead {
+            name: QNameId(SIGMACON),
+            data_record: DataOrRecord::IsRecord(
+                agda_syntax::common::PatternOrCopattern::CopatternMatching,
+            ),
+            inductive: Induction::Inductive,
+            fields: fields.clone(),
+        });
+        fx.add(
+            SIGMA,
+            Defn::Record(Box::new(crate::monad::state::RecordData {
+                clause: None,
+                con_head: ch,
+                named_con: true,
+                fields,
+                tel: crate::syntax_internal::Tele::empty(),
+                mutual: None,
+                eta_equality: crate::monad::state::EtaEquality::Specified(true),
+                pattern_matching: false,
+                induction: Some(Induction::Inductive),
+                terminates: Some(true),
+                abstr: IsAbstract::ConcreteDef,
+                positivity_checked: true,
+                comp: None,
+            })),
+        );
+        let sigma = fx.st.terms.def(Tier::Persistent, QNameId(SIGMA), &[]);
+        let mut tc = Tc::new(&mut fx.st);
+        bind_builtin_name(&mut tc, BuiltinId::BuiltinSigma, sigma).unwrap();
+        fx
+    }
+
+    /// Does `t` mention the definition `q` anywhere?  `show_term` prints a
+    /// definition as `d<number>`; the number must not run on into another.
+    fn mentions(fx: &Fix, t: TermId, q: u32) -> bool {
+        let s = show(fx, t);
+        let pat = format!("d{q}");
+        s.match_indices(&pat).any(|(k, _)| {
+            !s[k + pat.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+        })
+    }
+
+    /// `Glue {l0} {l0} Nat {φ} T e`, with every argument but `Nat` a variable
+    /// of Γ (`φ`, `T`, `e` = `var phi`, `var t`, `var e`).
+    fn glue_ty(fx: &mut Fix, phi: TermId, t: TermId, e: TermId) -> TermId {
+        let l = fx.level0();
+        let nat = fx.def(NAT, &[]);
+        fx.def(GLUE, &[l, l, nat, phi, t, e])
+    }
+
+    /// `hcomp` in a `Glue` type whose extent is neutral stays stuck at the
+    /// head (upstream's `headStop`), and is *not* an error any more.
+    #[test]
+    fn hcomp_in_a_glue_type_is_stuck_at_the_head() {
+        let mut fx = glue_fix();
+        let (phi, t, e) = (fx.var(5), fx.var(4), fx.var(3));
+        let g = glue_ty(&mut fx, phi, t, e);
+        let (psi, u, u0) = (fx.var(2), fx.var(1), fx.var(0));
+        let l = fx.level0();
+        let h = fx.def(HCOMP, &[l, g, psi, u, u0]);
+        let r = fx.whnf(h);
+        assert_eq!(head(&fx, r), Some(HCOMP));
+        assert_ne!(show(&fx, r), show(&fx, u0));
+    }
+
+    /// `unglue (hcomp {Glue …} u u0)` computes (`doGlueKanOp … Eliminated`)
+    /// to an `hcomp` in the *base* type `A`, over `ψ ∨ φ`, whose base is
+    /// `unglue u0` and whose `φ` face goes through `equivFun`.
+    #[test]
+    fn unglue_of_hcomp_in_glue_is_hcomp_in_the_base() {
+        let mut fx = glue_fix();
+        let (phi, t, e) = (fx.var(5), fx.var(4), fx.var(3));
+        let g = glue_ty(&mut fx, phi, t, e);
+        let (psi, u, u0) = (fx.var(2), fx.var(1), fx.var(0));
+        let l = fx.level0();
+        let nat = fx.def(NAT, &[]);
+        let h = fx.def(HCOMP, &[l, g, psi, u, u0]);
+        let ug = fx.def(UNGLUE, &[l, l, nat, phi, t, e, h]);
+        let r = fx.whnf(ug);
+        assert_eq!(head(&fx, r), Some(HCOMP), "{}", show(&fx, r));
+        let es = fx.st.terms.spine(r).to_vec();
+        assert_eq!(es.len(), 5);
+        let ty = es[1].is_apply().unwrap();
+        assert_same(&fx, ty, nat);
+        let base = es[4].is_apply().unwrap();
+        let want = fx.def(UNGLUE, &[l, l, nat, phi, t, e, u0]);
+        assert_same(&fx, base, want);
+        let ext = es[2].is_apply().unwrap();
+        let want = fx.def(IMAX, &[psi, phi]);
+        assert_same(&fx, ext, want);
+        let sides = es[3].is_apply().unwrap();
+        // The ψ face, under `λ i` and `λ o`: `unglue … (u i o)`, with Γ's
+        // variables raised by exactly the two binders.
+        assert!(
+            show(&fx, sides).contains(&format!(
+                "\\.d{UNGLUE} (lvl) (lvl) (d{NAT}) (@7) (@6) (@5) (@3 (@1) (@0))"
+            )),
+            "{}",
+            show(&fx, sides)
+        );
+        assert!(mentions(&fx, sides, EQUIVFUN), "the φ face is equivFun of a filler");
+        assert!(mentions(&fx, sides, UNGLUE), "the ψ face is unglue of the side");
+    }
+
+    /// `transp` over a `Glue` family whose extent at `i1` is neutral is stuck
+    /// at the head, and `unglue` of it computes to an `hcomp` in `A i1`
+    /// (`a1'`), which does not mention the `transp` it came from.
+    #[test]
+    fn transp_in_glue_is_stuck_but_unglue_of_it_computes() {
+        let mut fx = glue_fix();
+        // In `Γ, i`: φ = var 5, T = var 4, e = var 3 (Γ's 4, 3, 2).
+        let (phi, t, e) = (fx.var(5), fx.var(4), fx.var(3));
+        let body = glue_ty(&mut fx, phi, t, e);
+        let fam = fx.lam(body);
+        let l = fx.level0();
+        let ll = fx.lam(l);
+        let (r, u0) = (fx.var(1), fx.var(0));
+        let tr = fx.def(TRANSP, &[ll, fam, r, u0]);
+        let w = fx.whnf(tr);
+        assert_eq!(head(&fx, w), Some(TRANSP));
+
+        let (phi_g, t_g, e_g) = (fx.var(4), fx.var(3), fx.var(2));
+        let nat = fx.def(NAT, &[]);
+        let ug = fx.def(UNGLUE, &[l, l, nat, phi_g, t_g, e_g, tr]);
+        let v = fx.whnf(ug);
+        assert_eq!(head(&fx, v), Some(HCOMP), "{}", show(&fx, v));
+        let es = fx.st.terms.spine(v).to_vec();
+        let ty = es[1].is_apply().unwrap();
+        assert_same(&fx, ty, nat);
+        assert!(mentions(&fx, v, EQUIVPROOF), "a1' extends a fibre with equivProof");
+        assert!(mentions(&fx, v, SUBOUT));
+    }
+
+    /// At the head, `transp (λ i → Glue A {i} T e)` *does* compute — the
+    /// extent is `i1` at the end — to `t1' 1=1`, the first projection of the
+    /// fibre `equivProof` extends.  (`transp` is the identity only where `r`
+    /// holds; with `r` neutral this is the one non-trivial head equation.)
+    #[test]
+    fn transp_in_glue_with_full_extent_at_the_end_computes() {
+        let mut fx = glue_fix();
+        let (phi, t, e) = (fx.var(0), fx.var(4), fx.var(3));
+        let body = glue_ty(&mut fx, phi, t, e);
+        let fam = fx.lam(body);
+        let l = fx.level0();
+        let ll = fx.lam(l);
+        let (r, u0) = (fx.var(1), fx.var(0));
+        let tr = fx.def(TRANSP, &[ll, fam, r, u0]);
+        let w = fx.whnf(tr);
+        assert_ne!(head(&fx, w), Some(TRANSP), "{}", show(&fx, w));
+        assert_eq!(head(&fx, w), Some(SUBOUT), "{}", show(&fx, w));
+        let es = fx.st.terms.spine(w).to_vec();
+        assert!(
+            matches!(es.last(), Some(Elim::Proj(_, q)) if q.0 == FST),
+            "t1' is the first projection"
+        );
+    }
+
+    /// `hcomp {lsuc l} {Set l} {φ} T A`, the formal composition in the
+    /// universe, with its level taken from the sort.
+    fn hcomp_u(fx: &mut Fix, phi: TermId, t: TermId, a: TermId) -> TermId {
+        let l = fx.level0();
+        let set = fx.set0.term;
+        fx.def(HCOMP, &[l, set, phi, t, a])
+    }
+
+    /// `transp` over an `hcomp` in the universe with a neutral extent is
+    /// stuck at the head — the cubical Prelude's `fill` over
+    /// `compPath-filler`, which used to be a refusal.
+    #[test]
+    fn transp_over_hcomp_in_the_universe_is_stuck_at_the_head() {
+        let mut fx = glue_fix();
+        let (phi, t) = (fx.var(4), fx.var(3));
+        let nat = fx.def(NAT, &[]);
+        let body = hcomp_u(&mut fx, phi, t, nat);
+        let fam = fx.lam(body);
+        let l = fx.level0();
+        let ll = fx.lam(l);
+        let (r, u0) = (fx.var(1), fx.var(0));
+        let tr = fx.def(TRANSP, &[ll, fam, r, u0]);
+        let w = fx.whnf(tr);
+        assert_eq!(head(&fx, w), Some(TRANSP));
+        assert_ne!(show(&fx, w), show(&fx, u0));
+    }
+
+    /// `unglueU (hcomp {hcomp {Set} T A} u u0)` is an `hcomp` in `A` whose
+    /// base is `unglueU u0`; `unglueU (transp …)` is an `hcomp` in `A i1`
+    /// extended by `transpProof`.
+    #[test]
+    fn unglue_u_of_kan_operations_computes() {
+        let mut fx = glue_fix();
+        let (phi, t) = (fx.var(5), fx.var(4));
+        let nat = fx.def(NAT, &[]);
+        let ty = hcomp_u(&mut fx, phi, t, nat);
+        let (psi, u, u0) = (fx.var(2), fx.var(1), fx.var(0));
+        let l = fx.level0();
+        let bas = fx.var(3);
+        let h = fx.def(HCOMP, &[l, ty, psi, u, u0]);
+        let w = fx.whnf(h);
+        assert_eq!(head(&fx, w), Some(HCOMP), "hcomp over hcomp {{Set}} is stuck at the head");
+        let ug = fx.def(UNGLUEU, &[l, phi, t, bas, h]);
+        let v = fx.whnf(ug);
+        assert_eq!(head(&fx, v), Some(HCOMP), "{}", show(&fx, v));
+        let es = fx.st.terms.spine(v).to_vec();
+        assert_same(&fx, es[1].is_apply().unwrap(), nat);
+        let base = es[4].is_apply().unwrap();
+        assert_eq!(head(&fx, base), Some(UNGLUEU));
+        assert!(mentions(&fx, es[3].is_apply().unwrap(), TRANSP), "φ face transports back");
+
+        // In `Γ, i`, the same family, constant in `i`.
+        let (phi_i, t_i) = (fx.var(6), fx.var(5));
+        let body = hcomp_u(&mut fx, phi_i, t_i, nat);
+        let fam = fx.lam(body);
+        let ll = fx.lam(l);
+        let (r, u0) = (fx.var(1), fx.var(0));
+        let tr = fx.def(TRANSP, &[ll, fam, r, u0]);
+        let ug = fx.def(UNGLUEU, &[l, phi, t, bas, tr]);
+        let v = fx.whnf(ug);
+        assert_eq!(head(&fx, v), Some(HCOMP), "{}", show(&fx, v));
+        assert_same(&fx, fx.st.terms.spine(v)[1].is_apply().unwrap(), nat);
+        assert!(mentions(&fx, v, TRANSPPROOF));
+    }
+
+    /// `unglue` of a `transp` over a family that is *not* a `Glue` stays
+    /// stuck (upstream's `fallback`), rather than refusing or computing.
+    #[test]
+    fn unglue_of_transp_over_a_non_glue_family_is_stuck() {
+        let mut fx = glue_fix();
+        let l = fx.level0();
+        let ll = fx.lam(l);
+        let nat = fx.def(NAT, &[]);
+        let list = fx.def(LIST, &[nat]);
+        let fam = fx.lam(list);
+        let (r, u0) = (fx.var(1), fx.var(0));
+        let tr = fx.def(TRANSP, &[ll, fam, r, u0]);
+        let (phi, t, e) = (fx.var(4), fx.var(3), fx.var(2));
+        let ug = fx.def(UNGLUE, &[l, l, nat, phi, t, e, tr]);
+        let v = fx.whnf(ug);
+        assert_eq!(head(&fx, v), Some(UNGLUE));
     }
 }

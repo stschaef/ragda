@@ -1,0 +1,17 @@
+-- `AccUnglueHComp`'s wrong face: at a *variable* ψ the `hcomp` in `A` that
+-- `unglue (hcomp …)` computes to is stuck (`A` is a postulate), and it is
+-- **not** its base `unglue g`.  A `doGlueKanOp` that returned the base, or an
+-- `unglue` that looked through the `hcomp`, accepts this.
+G : Set
+G = primGlue A {i0} (λ _ → B) (λ _ → ee)
+
+postulate g : G
+
+ug : G → A
+ug = prim^unglue {A = A} {i0} {λ _ → B} {λ _ → ee}
+
+u : A
+u = ug (primHComp {φ = ψ} (λ i _ → g) g)
+
+postulate pu : PA u
+postulate ok : useA (ug g) pu

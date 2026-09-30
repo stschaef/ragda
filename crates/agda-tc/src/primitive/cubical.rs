@@ -18,10 +18,11 @@
 //! terms each equation produces are built by the pure builders at the bottom
 //! of this file (`doPiKanOp`, `doPathPKanOp`, `mkComp`, and `compData`'s
 //! `transp`-of-`hcomp`), with `combineSys` and `KanOperation` in [`base`].
-//! Two dispatch targets are **not** ported and refuse with
-//! `TCErr::NotImplemented` from inside the arm: `doGlueKanOp` (a family that
-//! is a `Glue` type) and `doHCompUKanOp` (an `hcomp` in the universe).  The
-//! rule stays the one this port runs on: a Kan operation that computed the
+//! The two remaining dispatch targets live in the submodules named after
+//! their upstream modules: `doGlueKanOp` and `mkGComp` (a family that is a
+//! `Glue` type) in [`glue`], `doHCompUKanOp` (an `hcomp` in the universe) in
+//! [`hcompu`], with `hfill`, `fiber`, `headStop` and `TermPosition` in
+//! [`base`].  The rule stays the one this port runs on: a Kan operation that computed the
 //! wrong face would be a *wrong accept*, so where an equation is missing it
 //! refuses, and where upstream answers `NoReduction` the term is stuck.
 

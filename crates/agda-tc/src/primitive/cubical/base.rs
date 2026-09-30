@@ -8,6 +8,7 @@
 
 use crate::monad::base::{Tc, TCErr, TCM};
 use crate::monad::builtin::{get_builtin, get_builtin_};
+use crate::primitive::build::{Build, Open};
 use crate::syntax_internal::{NodeTag, TermId, Tier, Type};
 use agda_syntax::builtin::BuiltinId;
 use agda_syntax::common::Cubical;
@@ -252,4 +253,182 @@ pub fn decompose_interval_consistent(
             bm.map(|bm| (bm, ts))
         })
         .collect())
+}
+
+/* -------------------------------------------------------------------------- */
+/* Glue and hcomp-in-the-universe: term positions, fibres, fillers            */
+/* -------------------------------------------------------------------------- */
+
+/// `TermPosition`: "for the Kan operations in @Glue@ and @hcomp {Type}@, we
+/// optimise evaluation a tiny bit by differentiating the term produced when
+/// evaluating a Kan operation by itself vs evaluating it under @unglue@."
+///
+/// ```haskell
+/// data TermPosition = Head | Eliminated
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TermPosition {
+    /// The Kan operation is being reduced by itself (`primTransHComp`).
+    Head,
+    /// The Kan operation is under an `unglue`/`unglueU`.
+    Eliminated,
+}
+
+/// `headStop`:
+///
+/// ```haskell
+/// headStop tpos phi
+///   | Head <- tpos = do
+///     phi <- intervalView =<< (reduce =<< phi)
+///     return $ not $ isIOne phi
+///   | otherwise = return False
+/// ```
+///
+/// "Kan operations for the 'unstable' type formers (@Glue@, @hcomp {Type}@)
+/// are computed 'negatively': they never actually produce a @glue φ t a@ term.
+/// Instead, we block the computation unless such a term would reduce further"
+/// — at `φ = i1`, or under an `unglue`.  `phi` is a term at the builder's
+/// depth 0, i.e. in the ambient context of the reduction, which is where
+/// upstream's `runNamesT []` evaluates it.
+pub fn head_stop(tc: &mut Tc<'_>, tpos: TermPosition, phi: TermId) -> TCM<bool> {
+    match tpos {
+        TermPosition::Head => {
+            let v = crate::reduce::whnf(tc, phi)?.ignore();
+            Ok(!matches!(interval_view(tc, v), IntervalView::IOne))
+        }
+        TermPosition::Eliminated => Ok(false),
+    }
+}
+
+/// `getTermLocal builtinEquivProof` / `getTermLocal builtinTranspProof`, in
+/// `doGlueKanOp`'s and `doHCompUKanOp`'s `transp` equations.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `getTerm` raises `ImpMissingDefinitions` when the builtin is
+/// unbound.  Here an unbound `EQUIVPROOF`/`TRANSPPROOF` is far more likely to
+/// mean that *this build* skipped the library definition the pragma names
+/// (`Agda.Builtin.Cubical.Equiv`'s `equivProof`, `HCompU`'s `transpProof`,
+/// both defined with pattern-matching lambdas under `where`) than that the
+/// user's library lacks it, so the error is a refusal
+/// ([`TCErr::NotImplemented`]) rather than a type error that would claim the
+/// program is wrong.
+pub fn get_proof_builtin(tc: &mut Tc<'_>, b: BuiltinId) -> TCM<TermId> {
+    match crate::monad::builtin::get_term(tc, b) {
+        Some(t) => Ok(t),
+        None => Err(TCErr::NotImplemented(match b {
+            BuiltinId::BuiltinEquivProof => {
+                "transp over a Glue type needs BUILTIN EQUIVPROOF, which is not bound (upstream \
+                 binds it in Agda.Builtin.Cubical.Equiv; this build may have skipped equivProof's \
+                 definition)"
+            }
+            _ => {
+                "transp over Glue or over an hcomp in the universe needs BUILTIN TRANSPPROOF, \
+                 which is not bound (upstream binds it in Agda.Builtin.Cubical.HCompU; this build \
+                 may have skipped transpProof's definition)"
+            }
+        })),
+    }
+}
+
+/// `open` a bound variable: the [`Open`] handle for the variable at de Bruijn
+/// level `level`, valid at the current depth and everywhere below it.  This
+/// is what a `NamesT` binder hands its body.
+pub fn open_var(b: &mut Build<'_, '_>, level: u32) -> Open {
+    let v = b.var(level);
+    b.open(v)
+}
+
+/// `fiber la lb bA bB f b`: the type of fibres of `f : A → B` over `b`,
+/// `Σ[ x ∈ A ] (f x ≡ b)`.
+///
+/// ```haskell
+/// fiber la lb bA bB f b = do
+///   tPath <- getTerm "fiber" builtinPath
+///   kit <- fromMaybe __IMPOSSIBLE__ <$> getSigmaKit
+///   pure (Def (sigmaName kit) [])
+///     <#> la <#> lb
+///     <@> bA
+///     <@> lam "a" (\ a -> pure tPath <#> lb <#> bB <@> (f <@> a) <@> b)
+/// ```
+pub fn fiber(
+    b: &mut Build<'_, '_>,
+    la: Open,
+    lb: Open,
+    ba: Open,
+    bb: Open,
+    f: Open,
+    y: Open,
+) -> TCM<TermId> {
+    let t_path = crate::monad::builtin::get_term_(b.tc, "fiber", BuiltinId::BuiltinPath)?;
+    let Some(kit) = crate::primitive::build::get_sigma_kit(b.tc)? else {
+        return crate::monad::base::impossible();
+    };
+    let sigma = b.tc.st.terms.def(Tier::Scratch, kit.name, &[]);
+    let fam = b.lam("a", |b, a| {
+        let lbv = b.get(lb);
+        let t = b.happ(t_path, lbv);
+        let bbv = b.get(bb);
+        let t = b.happ(t, bbv);
+        let fv = b.get(f);
+        let av = b.var(a);
+        let fa = b.app(fv, av);
+        let t = b.app(t, fa);
+        let yv = b.get(y);
+        Ok(b.app(t, yv))
+    })?;
+    let (lav, lbv, bav) = (b.get(la), b.get(lb), b.get(ba));
+    let t = b.happ(sigma, lav);
+    let t = b.happ(t, lbv);
+    let t = b.app(t, bav);
+    Ok(b.app(t, fam))
+}
+
+/// `hfill la bA phi u u0 i`: the filler of a composition problem, at
+/// position `i` along the cube.
+///
+/// ```haskell
+/// hfill la bA phi u u0 i = do
+///   tHComp <- getTerm "hfill" builtinHComp
+///   pure tHComp <#> la <#> bA <#> (imax phi (ineg i))
+///     <@> lam "j" (\ j -> combineSys la bA
+///         [ (phi,    ilam "o" (\o -> u <@> (imin i j) <..> o))
+///         , (ineg i, ilam "o" (\_ -> u0))
+///         ])
+///     <@> u0
+/// ```
+pub fn hfill(
+    b: &mut Build<'_, '_>,
+    la: Open,
+    ba: Open,
+    phi: Open,
+    u: Open,
+    u0: Open,
+    i: Open,
+) -> TCM<TermId> {
+    use agda_syntax::builtin::PrimitiveId;
+    let t_hcomp = crate::monad::builtin::get_term_(b.tc, "hfill", PrimitiveId::PrimHComp)?;
+    let side = b.lam("j", |b, j| {
+        let f1 = b.ilam("o", |b, o| {
+            let uv = b.get(u);
+            let (iv, jv) = (b.get(i), b.var(j));
+            let ij = imin(b.tc, iv, jv)?;
+            let t = b.app(uv, ij);
+            let ov = b.var(o);
+            Ok(b.iapp(t, ov))
+        })?;
+        let f2 = b.ilam("o", |b, _| Ok(b.get(u0)))?;
+        let (lav, bav, pv, iv) = (b.get(la), b.get(ba), b.get(phi), b.get(i));
+        let ni = ineg(b.tc, iv)?;
+        combine_sys(b, lav, bav, &[(pv, f1), (ni, f2)])
+    })?;
+    let (lav, bav, pv, iv) = (b.get(la), b.get(ba), b.get(phi), b.get(i));
+    let ni = ineg(b.tc, iv)?;
+    let ext = imax(b.tc, pv, ni)?;
+    let t = b.happ(t_hcomp, lav);
+    let t = b.happ(t, bav);
+    let t = b.happ(t, ext);
+    let t = b.app(t, side);
+    let u0v = b.get(u0);
+    Ok(b.app(t, u0v))
 }

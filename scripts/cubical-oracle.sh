@@ -163,6 +163,17 @@
 # of them.  `RejGlueOne`, `RejUnglueGlue`, `RejUnglueOneEquiv` and
 # `RejForallVar` are the four that would.
 #
+# `AccUnglueHComp` / `RejUnglueHCompBase` are the Kan-operation pair
+# (`doGlueKanOp`, reached through `prim^unglue`'s "case 3"): `unglue` of an
+# `hcomp` in a `Glue` type is an `hcomp` in the base, and never the base.
+# There is deliberately no `transp`-over-`Glue` row: upstream's `doGlueKanOp`
+# fetches `EQUIVPROOF` (and `TRANSPPROOF`) before it decides anything, and this
+# prelude binds neither, so `agda` would reject such a case for a reason that
+# has nothing to do with the face it computes.  The same holds for `transp`/
+# `hcomp` over an `hcomp` in the universe (`doHCompUKanOp`), which needs
+# `prim^unglueU` and `TRANSPPROOF` from `Agda.Builtin.Cubical.HCompU`; those
+# are covered by `reduce/kan.rs`'s unit tests instead.
+#
 # The prelude there declares the primitives itself rather than importing
 # `Agda/Builtin/Cubical/Glue.agda`; its own header says why, and the short form
 # is that the prim library's `Glue` is behind two unported things that have
