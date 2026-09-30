@@ -2632,7 +2632,10 @@ impl TCState {
 
     /// `addConstant`.  Journaled: definitions are added while checking a
     /// mutual block and a failed block must not leave them behind.
-    pub fn add_definition(&mut self, d: Definition) -> DefId {
+    pub fn add_definition(&mut self, mut d: Definition) -> DefId {
+        // A signature entry outlives its declaration: see
+        // `reclaim_scratch_at_boundary`.
+        d.the_def = self.promote_defn(d.the_def);
         let id = DefId(self.signature.defs.len() as u32);
         let name = d.name;
         let mutual = d.mutual;
@@ -2835,7 +2838,41 @@ impl TCState {
     }
 
     /// Fill in a staged `Defn` field, journaling the previous value.
+    /// Promote the term-carrying payloads of a [`Defn`] (clauses, a record's
+    /// telescope, a data type's or record's clause) to the persistent tier.
+    /// Already-persistent handles are returned as they are, so this is cheap
+    /// for the builders that promote themselves.
+    fn promote_defn(&mut self, d: Defn) -> Defn {
+        match d {
+            Defn::AbstractDefn(inner) => Defn::AbstractDefn(Box::new(self.promote_defn(*inner))),
+            Defn::Function(mut f) => {
+                f.clauses = f.clauses.iter().map(|c| self.terms.promote_clause(c)).collect();
+                Defn::Function(f)
+            }
+            Defn::Datatype(mut dd) => {
+                dd.clause = dd.clause.as_ref().map(|c| self.terms.promote_clause(c));
+                Defn::Datatype(dd)
+            }
+            Defn::Record(mut r) => {
+                r.tel = self.terms.promote_tele(&r.tel);
+                r.clause = r.clause.as_ref().map(|c| self.terms.promote_clause(c));
+                Defn::Record(r)
+            }
+            other => other,
+        }
+    }
+
     pub fn patch_defn(&mut self, d: DefId, patch: DefnPatch) {
+        // A signature entry outlives the declaration that writes it, so what
+        // it holds must not point into the scratch tier (see
+        // `reclaim_scratch_at_boundary`).
+        let patch = match patch {
+            DefnPatch::RecTel(tel) => DefnPatch::RecTel(self.terms.promote_tele(&tel)),
+            DefnPatch::FunClauses(cs) => {
+                DefnPatch::FunClauses(cs.iter().map(|c| self.terms.promote_clause(c)).collect())
+            }
+            p => p,
+        };
         let old = self.read_defn_field(d, &patch);
         self.push_undo(Undo::DefField(d, Box::new(old)));
         self.apply_defn_patch_raw(d, patch);

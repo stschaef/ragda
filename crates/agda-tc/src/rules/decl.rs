@@ -201,9 +201,18 @@ pub fn check_decls(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
     // context is below it and survives.
     let mut mark = tc.st.terms.scratch_mark();
     let mut meta_lo = tc.st.meta_count();
+    let stats = std::env::var_os("RAGDA_STATS").is_some();
     for d in ds {
+        let before = if stats { tc.st.terms.slab_sizes()[1].0 } else { 0 };
         check_decl(tc, d)?;
-        if std::env::var_os("RAGDA_RECLAIM").is_some() && tc.st.reclaim_scratch_at_boundary(mark, meta_lo) {
+        if stats {
+            let grew = tc.st.terms.slab_sizes()[1].0.saturating_sub(before);
+            if grew > 100_000 {
+                let r = agda_syntax::position::HasRange::range(d);
+                eprintln!("[stats] decl at {:?} grew scratch by {grew} nodes", r.start());
+            }
+        }
+        if std::env::var_os("RAGDA_NO_RECLAIM").is_none() && tc.st.reclaim_scratch_at_boundary(mark, meta_lo) {
             mark = tc.st.terms.scratch_mark();
             meta_lo = tc.st.meta_count();
         }

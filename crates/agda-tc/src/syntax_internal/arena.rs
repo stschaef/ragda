@@ -995,6 +995,88 @@ impl Terms {
         Persistent::assume(self.promote_term(t, &mut memo))
     }
 
+    /// Promote the terms inside a pattern list (`DotP`, `IApplyP`'s
+    /// endpoints); iterative, see `rules::def`'s caller for why.
+    pub fn promote_patterns(
+        &mut self,
+        ps: &[crate::syntax_internal::NamedArg<crate::syntax_internal::DeBruijnPattern>],
+    ) -> Vec<crate::syntax_internal::NamedArg<crate::syntax_internal::DeBruijnPattern>> {
+        use crate::syntax_internal::{DeBruijnPattern, NamedArg, Pattern};
+        enum Step {
+            /// Visit this node: promote it, or push its children.
+            Down(NamedArg<DeBruijnPattern>),
+            /// This node's `usize` children are on `done`, innermost last.
+            Up(NamedArg<DeBruijnPattern>, usize),
+        }
+
+        // Reversed, so that popping visits the arguments left to right and `done`
+        // comes back out in source order.
+        let mut work: Vec<Step> = ps.iter().rev().cloned().map(Step::Down).collect();
+        let mut done: Vec<NamedArg<DeBruijnPattern>> = Vec::with_capacity(ps.len());
+
+        while let Some(step) = work.pop() {
+            match step {
+                Step::Down(mut p) => match &mut p.thing.thing {
+                    Pattern::DotP(_, u) => {
+                        *u = self.promote(*u).get();
+                        done.push(p);
+                    }
+                    Pattern::IApplyP(_, x, y, _) => {
+                        *x = self.promote(*x).get();
+                        *y = self.promote(*y).get();
+                        done.push(p);
+                    }
+                    Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
+                        // Take the children out so the `Up` frame carries only the
+                        // shell; nothing is cloned twice.
+                        let qs = std::mem::replace(qs, Box::new([]));
+                        let n = qs.len();
+                        work.push(Step::Up(p, n));
+                        work.extend(qs.into_vec().into_iter().rev().map(Step::Down));
+                    }
+                    Pattern::VarP(..) | Pattern::LitP(..) | Pattern::ProjP(..) => done.push(p),
+                },
+                Step::Up(mut p, n) => {
+                    let kids: Vec<NamedArg<DeBruijnPattern>> = done.split_off(done.len() - n);
+                    match &mut p.thing.thing {
+                        Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
+                            *qs = kids.into_boxed_slice();
+                        }
+                        // `Up` is only ever pushed for those two.
+                        _ => unreachable!(),
+                    }
+                    done.push(p);
+                }
+            }
+        }
+        done
+    }
+
+    /// Promote everything a [`crate::syntax_internal::Clause`] points at.
+    pub fn promote_clause(&mut self, c: &crate::syntax_internal::Clause) -> crate::syntax_internal::Clause {
+        let mut c = c.clone();
+        c.tel = self.promote_tele(&c.tel);
+        c.named_pats = self.promote_patterns(&c.named_pats).into_boxed_slice();
+        c.body = c.body.map(|b| self.promote(b).get());
+        c.ty = c.ty.map(|a| a.map(|t| self.promote_ty(t).get()));
+        c
+    }
+
+    /// Promote a [`crate::syntax_internal::Telescope`]'s domains.
+    pub fn promote_tele(&mut self, tel: &crate::syntax_internal::Telescope) -> crate::syntax_internal::Telescope {
+        let mut memo = FxHashMap::default();
+        crate::syntax_internal::Tele {
+            entries: tel
+                .entries
+                .iter()
+                .map(|e| crate::syntax_internal::TeleEntry {
+                    name: e.name,
+                    dom: self.promote_dom(e.dom, &mut memo),
+                })
+                .collect(),
+        }
+    }
+
     /// Promote a meta's [`crate::telescope::Teletype`] (every domain and the
     /// body), sharing one memo.  Used when the scratch tier is reclaimed at a
     /// declaration boundary: a *solved* meta's type is otherwise the one piece

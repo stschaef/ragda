@@ -1672,54 +1672,7 @@ fn promote_patterns(
     tc: &mut Tc<'_>,
     ps: &[NamedArg<DeBruijnPattern>],
 ) -> Vec<NamedArg<DeBruijnPattern>> {
-    enum Step {
-        /// Visit this node: promote it, or push its children.
-        Down(NamedArg<DeBruijnPattern>),
-        /// This node's `usize` children are on `done`, innermost last.
-        Up(NamedArg<DeBruijnPattern>, usize),
-    }
-
-    // Reversed, so that popping visits the arguments left to right and `done`
-    // comes back out in source order.
-    let mut work: Vec<Step> = ps.iter().rev().cloned().map(Step::Down).collect();
-    let mut done: Vec<NamedArg<DeBruijnPattern>> = Vec::with_capacity(ps.len());
-
-    while let Some(step) = work.pop() {
-        match step {
-            Step::Down(mut p) => match &mut p.thing.thing {
-                Pattern::DotP(_, u) => {
-                    *u = tc.st.terms.promote(*u).get();
-                    done.push(p);
-                }
-                Pattern::IApplyP(_, x, y, _) => {
-                    *x = tc.st.terms.promote(*x).get();
-                    *y = tc.st.terms.promote(*y).get();
-                    done.push(p);
-                }
-                Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
-                    // Take the children out so the `Up` frame carries only the
-                    // shell; nothing is cloned twice.
-                    let qs = std::mem::replace(qs, Box::new([]));
-                    let n = qs.len();
-                    work.push(Step::Up(p, n));
-                    work.extend(qs.into_vec().into_iter().rev().map(Step::Down));
-                }
-                Pattern::VarP(..) | Pattern::LitP(..) | Pattern::ProjP(..) => done.push(p),
-            },
-            Step::Up(mut p, n) => {
-                let kids: Vec<NamedArg<DeBruijnPattern>> = done.split_off(done.len() - n);
-                match &mut p.thing.thing {
-                    Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
-                        *qs = kids.into_boxed_slice();
-                    }
-                    // `Up` is only ever pushed for those two.
-                    _ => unreachable!(),
-                }
-                done.push(p);
-            }
-        }
-    }
-    done
+    tc.st.terms.promote_patterns(ps)
 }
 
 /* -------------------------------------------------------------------------- */

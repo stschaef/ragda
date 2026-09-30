@@ -880,6 +880,15 @@ pub fn run_plans(
 
     for (q, plan) in plans {
         let q = *q;
+        if std::env::var_os("RAGDA_POS_TRACE").is_some() {
+            let kind = match plan {
+                DefPlan::Nothing => "nothing",
+                DefPlan::Gap(_) => "gap",
+                DefPlan::Function { .. } => "function",
+                _ => "other",
+            };
+            eprintln!("[pos] {:?} {kind}", st.terms.qname(q).name.concrete);
+        }
         // Every definition's occurrences start under `InDefOf q`.
         let root = a.paths_mut().push(PathId::ROOT, Step::InDefOf(q));
         let def_occ = mutual_def_occ(st, q);
