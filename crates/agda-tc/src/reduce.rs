@@ -3756,22 +3756,20 @@ mod kan;
 #[cfg(test)]
 mod tests;
 
-/// `allApplyElims`: the arguments, if **every** elimination is an `Apply`.
+/// `allApplyElims = mapM isApplyElim`: the arguments, if no elimination is a
+/// projection.  `isApplyElim (IApply _ _ r) = Just (defaultArg r)`, so an
+/// `IApply` counts as applying `r`, as upstream.
 ///
-/// `Nothing` for a spine with a projection or an `IApply` anywhere in it.  The
-/// distinction is load-bearing wherever a spine is read *positionally*, which
-/// is how both `prim^unglue` cases recognise a `glue` underneath them: with a
-/// projection in the spine, slot 7 is no longer the base.
-///
-/// Upstream's `IApply` is **not** an apply here, matching `allApplyElims`'s own
-/// `Apply` pattern — `SElim::applied` is the other predicate (`isApplyElim`),
-/// which does count it, and the two are genuinely different functions upstream.
+/// `Nothing` for a spine with a projection anywhere in it.  The distinction is
+/// load-bearing wherever a spine is read *positionally*, which is how both
+/// `prim^unglue` cases recognise a `glue` underneath them: with a projection
+/// in the spine, slot 7 is no longer the base.
 fn all_apply_elims(es: &[Elim]) -> Option<Vec<TermId>> {
     let mut out = Vec::with_capacity(es.len());
     for e in es {
         match e {
-            Elim::Apply(_, t) => out.push(*t),
-            Elim::Proj(..) | Elim::IApply(..) => return None,
+            Elim::Apply(_, t) | Elim::IApply(_, _, t) => out.push(*t),
+            Elim::Proj(..) => return None,
         }
     }
     Some(out)

@@ -276,6 +276,13 @@ pub struct LitId(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ArgInfoId(pub u32);
 
+impl ArgInfoId {
+    /// `defaultArgInfo`, which every arena interns first (see `Terms::new`),
+    /// so that code without arena access -- `allApplyElims`'s `IApply`
+    /// case, `defaultArg r` -- can name it.
+    pub const DEFAULT: ArgInfoId = ArgInfoId(0);
+}
+
 /// An interned `Maybe NamedName`; `NamedNameId::NONE` is `Nothing`.
 ///
 /// # Deviation from the Haskell original
@@ -1958,7 +1965,8 @@ impl Terms {
             literals: Vec::new(),
             con_head_intern: FxHashMap::default(),
             lit_intern: FxHashMap::default(),
-            arg_infos: Vec::new(),
+            // `ArgInfoId::DEFAULT` is slot 0.
+            arg_infos: vec![agda_syntax::common::default_arg_info()],
             qnames: QNames::new(),
             meta_ids: MetaIds::new(),
             named_names: vec![None],

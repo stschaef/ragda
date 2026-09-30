@@ -116,17 +116,39 @@ pub fn meta_tel_up_to(tc: &mut Tc<'_>, m: MetaId, n: usize) -> TCM<(Telescope, T
         let body = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &rest, tt.ty);
         return Ok((tel, body));
     }
-    // Fewer pending quantifiers than asked for: the extra `Pi`s are inside the
-    // body and have to be peeled off.
-    let extra = n - tt.tel.len();
-    // `telViewUpToPathBoundary n t`, whose `telViewUpTo'` **reduces** before it
-    // looks for the next `Pi` — see [`crate::telescope::tele_view_up_to_m`].
-    // The syntactic view reported "not enough Pis" for a meta whose type is a
-    // cubical `Partial φ A`, and `assign_meta` turned that into `Impossible`.
-    let (more, body) = crate::telescope::tele_view_up_to_m(tc, extra, tt.ty)?;
-    let mut tel = tt.tel;
-    tel.entries.extend(more.entries);
+    let (tel, body, _) = meta_tel_up_to_boundary(tc, m, n)?;
     Ok((tel, body))
+}
+
+/// `telViewUpToPathBoundary n (jMetaType …)`: [`meta_tel_up_to`] that also
+/// peels **path types**, reporting the endpoints of each one it peels.
+///
+/// A meta of type `A i0 ≡ B` applied with an `IApply` elimination has one
+/// more argument than its type has `Pi`s; the syntactic and the `Pi`-only
+/// view both stopped short, `assign` then saw "not enough Pis", and the
+/// constraint `B i =?= ?B ctx i` was never solved (the cubical Prelude's
+/// `compPathP-filler`).
+pub fn meta_tel_up_to_boundary(
+    tc: &mut Tc<'_>,
+    m: MetaId,
+    n: usize,
+) -> TCM<(Telescope, Type, crate::telescope::boundary::Boundary)> {
+    let tt = meta_teletype(tc, m);
+    if tt.tel.len() >= n {
+        let (tel, ty) = meta_tel_up_to(tc, m, n)?;
+        return Ok((tel, ty, crate::telescope::boundary::Boundary::default()));
+    }
+    // Fewer pending quantifiers than asked for: the extra `Pi`s (or paths)
+    // are inside the body and have to be peeled off.  The meta's type is
+    // closed, so it is viewed in the top context.
+    // `telViewUpToPathBoundary n t`, whose `telViewUpTo'` **reduces** before it
+    // looks for the next `Pi` — the syntactic view reported "not enough Pis"
+    // for a meta whose type is a cubical `Partial φ A`, and `assign_meta`
+    // turned that into `Impossible`.
+    let ty = tt.force(&mut tc.st.terms, Tier::Scratch);
+    tc.in_top_context(|tc| {
+        crate::telescope::boundary::tel_view_up_to_path_boundary(tc, Some(n), ty)
+    })
 }
 
 /// `isInstantiatedMeta'`: the solution, if there is one.
@@ -1019,7 +1041,7 @@ pub fn assign_meta(
 
     // The meta's own telescope, from its *type* rather than from `ids`: `ids`
     // may no longer be the complete variable list after pruning.
-    let (m_tel, residual) = meta_tel_up_to(tc, x, n)?;
+    let (m_tel, residual, bs) = meta_tel_up_to_boundary(tc, x, n)?;
     if m_tel.len() < n {
         // Agda issue 903: the type may not provide enough `Pi`s because it is
         // blocked by a meta.
@@ -1029,8 +1051,56 @@ pub fn assign_meta(
         }
         return pattern_violation(b);
     }
+    let v2 = block_on_boundary(tc, &m_tel, residual, &bs, v2)?;
     let tel = tele_to_args(tc, &m_tel);
     assign_term(tc, x, &tel, v2)
+}
+
+/// `blockOnBoundary`: a solution for a meta whose type ends in paths must
+/// agree with each path's endpoints, so it is blocked on those comparisons.
+///
+/// ```haskell
+/// blockOnBoundary (TelV tel t) (Boundary bs) v = addContext tel $
+///   blockTerm t $ do
+///     neg <- primINeg
+///     forM_ bs $ \ (i,(x,y)) -> do
+///       let r = var i
+///       equalTermOnFace (neg `apply1` r) t x v
+///       equalTermOnFace r  t y v
+///     return v
+/// ```
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream adds `tel` on top of the *current* context; the meta's type is
+/// closed, so the comparison is made in the top context extended by `tel`,
+/// which keeps the blocked meta's own telescope exactly `tel` and the
+/// solution closed over it.
+fn block_on_boundary(
+    tc: &mut Tc<'_>,
+    tel: &Telescope,
+    t: Type,
+    bs: &crate::telescope::boundary::Boundary,
+    v: TermId,
+) -> TCM<TermId> {
+    if bs.is_empty() {
+        return Ok(v);
+    }
+    let bs = bs.clone();
+    tc.in_top_context(|tc| {
+        tc.add_context_tele(tel, |tc| {
+            let pid = crate::constraints::new_problem(tc, |tc| {
+                for (i, (x, y)) in &bs.entries {
+                    let r = tc.st.terms.var(Tier::Scratch, *i, &[]);
+                    let nr = crate::primitive::cubical::base::ineg(tc, r)?;
+                    crate::conversion::cubical::equal_term_on_face(tc, nr, t, *x, v)?;
+                    crate::conversion::cubical::equal_term_on_face(tc, r, t, *y, v)?;
+                }
+                Ok(())
+            })?;
+            block_term_on_problem(tc, t, v, pid)
+        })
+    })
 }
 
 /// `telToArgs`: the argument info and names of a telescope, which is all

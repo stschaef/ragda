@@ -431,13 +431,21 @@ pub fn intersect_vars(
     Some(out)
 }
 
-/// All the eliminations, if the spine is applications only.
+/// `allApplyElims = mapM isApplyElim` (`Syntax/Internal/Elim.hs:61`): the
+/// arguments, if no elimination is a projection.
+///
+/// `isApplyElim (IApply _ _ r) = Just (defaultArg r)`: a path application
+/// counts as applying its interval argument.  This used to answer `None` for
+/// an `IApply`, so a meta applied to an interval variable -- `?B i =?= B i`
+/// when `compPathP`'s implicit path is inferred -- was not a pattern and was
+/// never solved (`Cubical.Foundations.Prelude`'s `compPathP-filler`).
 #[must_use]
 pub fn all_apply_elims(es: &[Elim]) -> Option<Vec<(crate::syntax_internal::ArgInfoId, TermId)>> {
     es.iter()
         .map(|e| match e {
             Elim::Apply(i, t) => Some((*i, *t)),
-            _ => None,
+            Elim::IApply(_, _, r) => Some((crate::syntax_internal::ArgInfoId::DEFAULT, *r)),
+            Elim::Proj(..) => None,
         })
         .collect()
 }

@@ -1595,6 +1595,15 @@ fn check_cubical_primitive_args(
     if vs.len() < arity {
         if crate::monad::base::debug_constraints_enabled() {
             eprintln!("[cubical-args] {p:?} with {} of {arity} arguments", vs.len());
+            if std::env::var_os("RAGDA_BT").is_some() {
+                eprintln!("{}", std::backtrace::Backtrace::force_capture());
+            }
+            for (_, u) in &vs {
+                eprintln!(
+                    "   arg: {}",
+                    agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, *u))
+                );
+            }
         }
         return type_error(tc, TypeError::CubicalPrimitiveNotFullyApplied(q));
     }

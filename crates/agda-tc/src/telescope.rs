@@ -49,7 +49,7 @@ use crate::syntax_internal::{
     Type,
 };
 
-mod boundary;
+pub mod boundary;
 pub use boundary::{
     full_boundary, path_view_as_pi_whnf, tel_view_path_boundary, tel_view_up_to_path_boundary,
     tel_view_up_to_path_boundary_, tele_elims, tele_patterns, Boundary,

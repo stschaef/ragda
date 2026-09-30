@@ -1424,7 +1424,17 @@ fn compute_generalization(
                 eprintln!("[generalize] unsolved non-generalised meta {m:?} : {ty}");
             }
             for c in tc.st.live_constraints().collect::<Vec<_>>() {
-                eprintln!("[generalize]   live constraint {c:?}: {:?}", tc.st.constraint(c).unblocker);
+                let pc = tc.st.constraint(c).clone();
+                let raw = |t: TermId| {
+                    agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, t))
+                };
+                let body = match &pc.constraint.value {
+                    crate::monad::state::Constraint::ValueCmp { cmp, lhs, rhs, .. } => {
+                        format!("ValueCmp {cmp:?} {} =?= {}", raw(lhs.get()), raw(rhs.get()))
+                    }
+                    other => format!("{other:?}").chars().take(200).collect(),
+                };
+                eprintln!("[generalize]   live {c:?} on {:?}: {body}", pc.unblocker);
             }
         }
         return Err(TCErr::NotImplemented(
