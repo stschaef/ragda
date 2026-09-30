@@ -1,0 +1,2 @@
+t : (x : Nat) → primComp (λ _ → Nat) {φ = i0} (λ _ → isOneEmpty) x ≡ x
+t x = refl

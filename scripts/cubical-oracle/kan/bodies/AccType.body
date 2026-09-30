@@ -1,0 +1,2 @@
+t : (A : Set) → transport refl A ≡ A
+t A = refl

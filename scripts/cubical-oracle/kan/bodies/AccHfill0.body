@@ -1,0 +1,4 @@
+hfill : {A : Set} {φ : I} (u : ∀ i → Partial φ A) (u0 : A) (i : I) → A
+hfill {A} {φ} u u0 i = primHComp {lzero} {A} {φ = primIMax φ (primINeg i)} (λ j → primPOr {lzero} φ (primINeg i) {λ _ → A} (λ o → u (primIMin i j) o) (λ _ → u0)) u0
+t : (u0 : Nat) → hfill {A = Nat} {φ = i0} (λ _ → isOneEmpty) u0 i0 ≡ u0
+t u0 = refl
