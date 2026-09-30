@@ -3046,6 +3046,52 @@ fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
     crate::conversion::equal_term(tc, ty, u, d.term)
 }
 
+/// `IsOne φ` is empty exactly when `φ` has no consistent face.
+///
+/// `Coverage.hs` `isDatatype`, the row `splitLast` reaches from
+/// `checkEmptyType`:
+///
+/// ```haskell
+/// Def d [Apply phi] | Just d == mIsOne -> do
+///   xs <- liftTCM $ decomposeInterval =<< reduce (unArg phi)
+///   if null xs
+///      then return $ (IsData, d, mkSSet 0, [phi], [], [], NotHIT)
+///      else throw NotADatatype
+/// ```
+///
+/// i.e. `IsOne φ` behaves as a data type with **no constructors** when
+/// `decomposeInterval` (which discards inconsistent conjuncts such as
+/// `i ∧ ~ i`) finds no face, so the split produces no clauses and the type is
+/// empty.  `Partial i0 A` is `.(IsOne i0) → A`, and this is what lets
+/// `λ { () }` inhabit it (`Cubical.Core.Primitives`'s `sys3`).
+///
+/// Only `φ` itself is reduced, and only to weak head normal form, as upstream
+/// does: `decomposeInterval` views each connective's operands without
+/// reducing them, so a `φ` whose emptiness only shows after reducing a
+/// subterm is *not* empty here -- in either implementation.
+fn is_empty_is_one(tc: &mut Tc<'_>, head: TermId) -> TCM<bool> {
+    let Term::Def(d, _) = tc.st.terms.term(head) else {
+        return Ok(false);
+    };
+    if crate::monad::builtin::get_builtin_name(tc.st, agda_syntax::builtin::BuiltinId::BuiltinIsOne)
+        != Some(d)
+    {
+        return Ok(false);
+    }
+    let es = tc.st.terms.spine(head).to_vec();
+    let [crate::syntax_internal::Elim::Apply(_, phi)] = es[..] else {
+        return Ok(false);
+    };
+    let phi = crate::reduce::reduce(tc, phi)?;
+    let faces = crate::conversion::cubical::decompose_interval(tc, phi)?;
+    // `decomposeInterval`'s `traverse BoolSet.toSingleton`: a conjunct that
+    // asks a variable to be both `i0` and `i1` is not a face.
+    let consistent = faces
+        .iter()
+        .any(|(bs, _)| bs.values().all(|b| b.to_singleton().is_some()));
+    Ok(!consistent)
+}
+
 /// `ensureEmptyType`, conservatively.
 ///
 /// Upstream runs the coverage checker's `isEmptyType`, which asks the unifier
@@ -3059,6 +3105,9 @@ fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
 fn ensure_empty_type(tc: &mut Tc<'_>, ty: Type) -> TCM<()> {
     let b = crate::reduce::whnf(tc, ty.term)?;
     let head = b.ignore();
+    if is_empty_is_one(tc, head)? {
+        return Ok(());
+    }
     let Term::Def(d, _) = tc.st.terms.term(head) else {
         return Err(TCErr::NotImplemented(
             "absurd pattern at a type that is not a datatype application",

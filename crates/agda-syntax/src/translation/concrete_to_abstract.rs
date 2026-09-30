@@ -272,6 +272,15 @@ fn read_options_pragmas(sm: &mut ScopeM<'_>, ps: &[c::Pragma]) {
 /// [`ImportResolver`]: crate::scope::monad::ImportResolver
 fn import_primitives(sm: &mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>> {
     if !sm.options.opt_import_sorts() {
+        // `--no-import-sorts` takes the *names* out of scope, not the
+        // builtins out of the table: `Agda.Primitive` is still loaded under
+        // `optLoadPrimitives`, and `canHaveSuffixTest` still answers for its
+        // sorts.  So `open import Agda.Primitive renaming (Set to Type)`
+        // followed by `Type₁` resolves -- which is how the cubical library's
+        // `Cubical.Core.Primitives` is written, under `--no-import-sorts`.
+        if sm.options.load_primitives {
+            record_primitive_sort_names(sm)?;
+        }
         return Ok(Vec::new());
     }
     let prim = CQName::Qual(
@@ -385,6 +394,44 @@ fn import_primitives(sm: &mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>> {
         }
     }
     Ok(Vec::new())
+}
+
+/// `canHaveSuffixTest`'s table, read off `Agda.Primitive` itself.
+///
+/// Upstream's test asks the builtin table for `BUILTIN PROP`, `TYPE`,
+/// `STRICTSET` and their ω forms, all of which `Agda/Primitive.agda` binds, so
+/// when primitives are loaded the answer is exactly that module's six sort
+/// names.  [`import_primitives`] records the ones it opens; this is the
+/// `--no-import-sorts` case, where nothing is opened but the table is the
+/// same.  A resolver that cannot supply `Agda.Primitive` records nothing,
+/// which only makes a suffixed name fail to resolve.
+fn record_primitive_sort_names(sm: &mut ScopeM<'_>) -> ScopeResult<()> {
+    let prim = CQName::Qual(
+        crate::concrete::name::simple_name("Agda"),
+        Box::new(CQName::QName(crate::concrete::name::simple_name("Primitive"))),
+    );
+    let Some(loaded) = sm.imports.resolve_import(&prim)? else {
+        return Ok(());
+    };
+    const SORTS: [&str; 6] = ["Prop", "Set", "SSet", "Propω", "Setω", "SSetω"];
+    for (mn, scope) in &loaded.modules {
+        if *mn != loaded.name {
+            continue;
+        }
+        let names: crate::scope::base::NamesInScope = scope.exported_names_in_scope();
+        for (x, ds) in names.iter() {
+            if !SORTS.contains(&x.to_string().as_str()) {
+                continue;
+            }
+            for d in ds.iter() {
+                sm.sort_names.insert(d.name.clone());
+            }
+        }
+    }
+    for (mn, s) in loaded.modules {
+        sm.scope.modules.entry(mn).or_insert(s);
+    }
+    Ok(())
 }
 
 /// `scopeCheckDeclarations`: nicify and then scope-check a declaration block.
