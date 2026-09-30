@@ -745,9 +745,196 @@ pub fn check_lambda(
             for x in &names {
                 crate::rules::modality::check_arg_irrelevance_allowed(tc, &x.info)?;
             }
+            // `possiblePath = numbinds == 1 && isUnderscore (unScope typ) &&
+            // isRelevant info && visible info`.
+            let possible_path = names.len() == 1
+                && scoped_expr(&tb.ty).is_underscore()
+                && common::is_relevant(&names[0].info)
+                && common::visible(&names[0].info);
+            if possible_path {
+                if let Some(v) = try_seeing_if_path(tc, cmp, b, &names[0], body, target)? {
+                    return Ok(v);
+                }
+            }
             check_lambda_binders(tc, cmp, &names, &tb.ty, body, target)
         }
     }
+}
+
+/// `checkLambda'`'s `trySeeingIfPath` arm, plus the `useTargetType` test that
+/// precedes it (`numbinds == 1 && not (null tel)`).
+///
+/// ```haskell
+/// trySeeingIfPath = do
+///   let postpone' blocker tgt =
+///         ifM (isNothing <$> cubicalOption) {-then-} (dontUseTargetType True)
+///                                           {-else-} $ postpone blocker tgt
+///   ifBlocked target postpone' $ \ _ t -> do
+///     ifNotM (isPathType <$> pathView t) (dontUseTargetType False) {-else-} do
+///       checkPath (List1.head xps) typ body t
+/// ```
+///
+/// `None` means "fall through to [`check_lambda_binders`]", which is this
+/// port's merged `useTargetType`/`dontUseTargetType`: the target is a `Pi`,
+/// or it is blocked without `--cubical`, or it is not a path type.
+fn try_seeing_if_path(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    b: &a::TypedBinding,
+    x: &NamedArg<a::Binder>,
+    body: &a::Expr,
+    target: Type,
+) -> TCM<Option<TermId>> {
+    let tgt = crate::reduce::whnf(tc, target.term)?;
+    if let Term::Pi(..) = tc.st.terms.term(*tgt.value()) {
+        return Ok(None);
+    }
+    if let crate::syntax_internal::Blocked::Blocked(blocker, _) = &tgt {
+        if tc.st.pragma_options().cubical.is_none() {
+            return Ok(None);
+        }
+        // `postpone blocker tgt = postponeTypeCheckingProblem (CheckExpr cmp
+        // (A.Lam A.exprNoRange (A.DomainFull b) body) tgt) blocker`.
+        let lam = a::Expr::Lam(Box::new(a::expr::Lam {
+            info: agda_syntax::info::expr_no_range(),
+            binding: a::LamBinding::DomainFull(Box::new(b.clone())),
+            body: body.clone(),
+        }));
+        let expr = tc.st.exprs.intern_owned(lam);
+        let ty = tc.st.terms.promote_ty(target);
+        let blocker = blocker.clone();
+        return crate::rules::postpone_type_checking_problem(
+            tc,
+            crate::monad::state::TypeCheckingProblem::CheckExpr { cmp, expr, ty },
+            blocker,
+        )
+        .map(Some);
+    }
+    let t = Type {
+        sort: target.sort,
+        term: tgt.ignore(),
+    };
+    if !crate::monad::builtin::path_view(tc, t).is_path_type() {
+        return Ok(None);
+    }
+    check_path(tc, x, body, t).map(Some)
+}
+
+/// `f `apply` [argN u]`.
+fn apply_arg_n(tc: &mut Tc<'_>, f: TermId, u: TermId) -> TermId {
+    let info = tc.st.terms.intern_arg_info(common::default_arg_info());
+    crate::substitute::apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        f,
+        &[crate::syntax_internal::Elim::Apply(info, u)],
+    )
+}
+
+/// `checkPath` (`Rules/Term.hs:466`): a lambda checked against a path type.
+///
+/// ```haskell
+/// checkPath xp typ body ty = do
+///   case (A.extractPattern $ namedArg xp) of
+///    Just{}  -> setCurrentRange xp $ typeError PatternInPathLambda
+///    Nothing -> do
+///     let x    = updateNamedArg (A.unBind . A.binderName) xp
+///         info = getArgInfo x
+///     PathType s path level typ lhs rhs <- pathView ty
+///     interval <- primIntervalType
+///     v <- addContext ([x], interval) $
+///            checkExpr body (El (raise 1 s) (raise 1 (unArg typ) `apply` [argN $ var 0]))
+///     iZero <- primIZero
+///     iOne  <- primIOne
+///     let lhs' = subst 0 iZero v
+///         rhs' = subst 0 iOne  v
+///     let t = Lam info $ Abs (namedArgName x) v
+///     let btyp i = El s (unArg typ `apply` [argN i])
+///     locallyTC eRange (const noRange) $ blockTerm ty $ setCurrentRange body $ do
+///       equalTerm (btyp iZero) lhs' (unArg lhs)
+///       equalTerm (btyp iOne) rhs' (unArg rhs)
+///       return t
+/// ```
+///
+/// The two `equalTerm`s are the whole content of a path: without them `λ i
+/// → e` would inhabit `PathP A a b` for *any* endpoints.
+///
+/// # Deviation from the Haskell original
+///
+/// `blockTerm ty` is not reproduced: this port runs the two endpoint
+/// comparisons directly, so a comparison that cannot be decided yet is left as
+/// a constraint on the enclosing problem rather than turned into a blocked
+/// term.  Both reject exactly the same programs -- an unsolvable endpoint
+/// constraint is an error either way -- and the one observable difference is
+/// *when* a postponed endpoint mismatch is reported, not whether.
+fn check_path(
+    tc: &mut Tc<'_>,
+    xp: &NamedArg<a::Binder>,
+    body: &a::Expr,
+    ty: Type,
+) -> TCM<TermId> {
+    if xp.thing.thing.pattern.is_some() {
+        return type_error(tc, TypeError::PatternInPathLambda);
+    }
+    let n = xp.thing.thing.name.un_bind().clone();
+    let xs = sym(&n.to_arg_name());
+    let crate::monad::builtin::PathView::PathType {
+        sort: s,
+        ty: (_, typ),
+        lhs: (_, lhs),
+        rhs: (_, rhs),
+        ..
+    } = crate::monad::builtin::path_view(tc, ty)
+    else {
+        return crate::monad::base::impossible();
+    };
+    let interval = crate::primitive::cubical::base::prim_interval_type(tc)?;
+    let info_id = tc.st.terms.intern_arg_info(xp.info.clone());
+    let dom = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            info: info_id,
+            name: crate::syntax_internal::NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: Some(interval.sort),
+            value: interval.term,
+        },
+    );
+    // `El (raise 1 s) (raise 1 (unArg typ) `apply` [argN $ var 0])`.
+    let body_ty = {
+        let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+        let s1 = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s);
+        let typ1 = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, typ);
+        let v0 = tc.st.terms.var(Tier::Scratch, 0, &[]);
+        let term = apply_arg_n(tc, typ1, v0);
+        Type { sort: s1, term }
+    };
+    let v = add_context_var(tc, Some(n.id), CxEntry { name: xs, dom }, |tc| {
+        check_expr(tc, body, body_ty)
+    })?;
+    let i0 = crate::primitive::cubical::base::prim_izero(tc)?;
+    let i1 = crate::primitive::cubical::base::prim_ione(tc)?;
+    let lhs2 = {
+        let rho = crate::substitute::singleton_s(&mut tc.st.terms, i0);
+        crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, v)
+    };
+    let rhs2 = {
+        let rho = crate::substitute::singleton_s(&mut tc.st.terms, i1);
+        crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, v)
+    };
+    let t = tc.st.terms.lam(Tier::Scratch, info_id, Abs::abs(xs, v));
+    let btyp0 = {
+        let term = apply_arg_n(tc, typ, i0);
+        Type { sort: s, term }
+    };
+    let btyp1 = {
+        let term = apply_arg_n(tc, typ, i1);
+        Type { sort: s, term }
+    };
+    crate::conversion::equal_term(tc, btyp0, lhs2, lhs)?;
+    crate::conversion::equal_term(tc, btyp1, rhs2, rhs)?;
+    Ok(t)
 }
 
 /// The worker: check `λ xs : typ → body` against `target`, one name at a time.

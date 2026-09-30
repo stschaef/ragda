@@ -203,6 +203,14 @@ type TypeOf = fn(&mut Tc<'_>) -> TCM<Type>;
 /// `BuiltinPrim`.
 type VerifyOf = fn(&mut Tc<'_>, crate::syntax_internal::TermId) -> TCM<()>;
 
+/// The `Term -> Type -> TCM ()` hook of `BuiltinUnknown`.
+type VerifyUnknownOf = fn(&mut Tc<'_>, crate::syntax_internal::TermId, Type) -> TCM<()>;
+
+/// `const $ const $ return ()`.
+fn verify_unknown_nothing(_: &mut Tc<'_>, _: crate::syntax_internal::TermId, _: Type) -> TCM<()> {
+    Ok(())
+}
+
 /// `BuiltinDescriptor`, restricted to the arms this port can discharge.
 ///
 /// `BuiltinUnknown` is **not** represented: every one of its upstream entries
@@ -227,26 +235,21 @@ pub enum BuiltinDescriptor {
     /// `BuiltinPostulate rel t`.
     Postulate(Relevance, TypeOf),
     /// `BuiltinUnknown (Just t) verify`: "Builtin of any kind", whose type is
-    /// *checked* against `t`.
+    /// *checked* against `t` and whose checked term is then handed to
+    /// `verify` together with `t`.
     ///
-    /// # Only the `Just`, and only the trivial hook
+    /// # Only the `Just`
     ///
     /// Upstream's constructor is `BuiltinUnknown (Maybe (TCM Type)) (Term ->
-    /// Type -> TCM ())`.  This variant is deliberately narrower on both fields,
-    /// and each narrowing is the same soundness argument the `Prim` variant's
-    /// doc makes:
+    /// Type -> TCM ())`.  `Nothing` means "infer the type", i.e. accept the
+    /// name at whatever type it happens to have.  No entry in this table needs
+    /// it, and one that did would be binding a builtin with *no* constraint on
+    /// the name at all -- so it is not representable here rather than
+    /// representable and unused.
     ///
-    /// * `Nothing` means "infer the type", i.e. accept the name at whatever
-    ///   type it happens to have.  No entry in this table needs it, and one
-    ///   that did would be binding a builtin with *no* constraint on the name
-    ///   at all — so it is not representable here rather than representable and
-    ///   unused.
-    /// * The hook is dropped, so an entry may go in **only if** its upstream
-    ///   hook is `const $ const $ return ()`.  Both entries that use this
-    ///   variant today (`EQUIV`, `EQUIVFUN`) have exactly that hook; an entry
-    ///   whose hook does real verification would be a wrong accept waiting to
-    ///   happen and does not go in the table, as the module header requires.
-    Unknown(TypeOf),
+    /// The hook is upstream's, transcribed: [`verify_unknown_nothing`] for
+    /// the `const $ const $ return ()` entries, [`verify_path`] for `PATH`.
+    Unknown(TypeOf, VerifyUnknownOf),
 }
 
 /// `findBuiltinInfo`, as a match rather than a `find` over a list.
@@ -527,6 +530,12 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         // `builtinPathPHook`, which `bind_builtin_info` runs; see
         // [`path_p_hook`].
         B::BuiltinPathP => D::Postulate(common::relevant(), t_path_p),
+        // `(builtinPath |-> BuiltinUnknown (Just $ requireCubical CWithoutGlue
+        //   >> …) verifyPath)`: `_≡_` is a *definition* the library writes
+        // (`_≡_ {A = A} = PathP (λ i → A)`), so the name is checked against
+        // the non-dependent path type and then [`verify_path`] demands that it
+        // actually *be* `PathP` at a constant family.
+        B::BuiltinPath => D::Unknown(t_path, verify_path),
         // `(builtinSub   |-> builtinPostulateC CWithoutGlue …)`
         // `(builtinSubIn |-> builtinPostulateC CWithoutGlue …)`
         B::BuiltinSub => D::Postulate(common::relevant(), t_sub),
@@ -556,8 +565,8 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         // either — `Agda/Builtin/Cubical/Equiv.agda` and `HCompU.agda` — stops
         // earlier on an unported extended lambda.  They go in when
         // `doGlueKanOp` does, and are verifiable the same day.
-        B::BuiltinEquiv => D::Unknown(t_equiv),
-        B::BuiltinEquivFun => D::Unknown(t_equiv_fun),
+        B::BuiltinEquiv => D::Unknown(t_equiv, verify_unknown_nothing),
+        B::BuiltinEquivFun => D::Unknown(t_equiv_fun, verify_unknown_nothing),
 
         _ => return None,
     })
@@ -573,7 +582,7 @@ pub fn builtin_kind_of_name(b: BuiltinId) -> Option<KindOfName> {
         BuiltinDescriptor::Prim(..) | BuiltinDescriptor::Sort(_) => KindOfName::PrimName,
         BuiltinDescriptor::Postulate(..) => KindOfName::AxiomName,
         // `BuiltinUnknown{} -> OtherDefName`.
-        BuiltinDescriptor::Unknown(_) => KindOfName::OtherDefName,
+        BuiltinDescriptor::Unknown(..) => KindOfName::OtherDefName,
     })
 }
 
@@ -932,6 +941,69 @@ fn t_path_p(tc: &mut Tc<'_>) -> TCM<Type> {
             let inner = b.arrow(dom2, res);
             Ok(b.arrow(dom, inner))
         })
+    })
+}
+
+/// ```haskell
+/// requireCubical CWithoutGlue >>
+/// hPi "a" (el primLevel) (
+///  hPi "A" (return $ sort $ varSort 0) $
+///  (El (varSort 1) <$> varM 0) -->
+///  (El (varSort 1) <$> varM 0) -->
+///  return (sort $ varSort 1))
+/// ```
+///
+/// i.e. `{a : Level} {A : Set a} → A → A → Set a`.
+fn t_path(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("a", lvl, |b, a| {
+        let av = b.var(a);
+        let s = b.tm_sort(av);
+        let set_a = b.sort_as_type(s);
+        b.hpi("A", set_a, |b, ba| {
+            let (av, bav) = (b.var(a), b.var(ba));
+            let dom = b.el_at(av, bav);
+            let (av, bav) = (b.var(a), b.var(ba));
+            let dom2 = b.el_at(av, bav);
+            let av = b.var(a);
+            let s = b.tm_sort(av);
+            let res = b.sort_as_type(s);
+            let inner = b.arrow(dom2, res);
+            Ok(b.arrow(dom, inner))
+        })
+    })
+}
+
+/// `verifyPath` (`Rules/Builtin.hs:590`):
+///
+/// ```haskell
+/// verifyPath path t = do
+///   let hlam n t = glam (setHiding Hidden defaultArgInfo) n t
+///   noConstraints $ equalTerm t path =<< runNamesT [] (
+///     hlam "l" $ \ l -> hlam "A" $ \ bA -> cl primPathP <#> l <@> lam "i" (\ _ -> bA))
+/// ```
+///
+/// Without it `BUILTIN PATH` would accept *any* function of the right type
+/// -- a constantly-`⊤` relation, say -- and every piece of the port that
+/// reads `primPath` (the `EQUIVPROOF`/`TRANSPPROOF` types, `pathView`) would
+/// then be reasoning about something that is not a path type.
+fn verify_path(tc: &mut Tc<'_>, path: crate::syntax_internal::TermId, t: Type) -> TCM<()> {
+    let path_p = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinPathP)?;
+    let expected = {
+        let mut b = Build::new(tc);
+        b.hlam("l", |b, l| {
+            b.hlam("A", |b, ba| {
+                let lv = b.var(l);
+                let f = b.happ(path_p, lv);
+                let fam = b.lam("i", |b, _| Ok(b.var(ba)))?;
+                Ok(b.app(f, fam))
+            })
+        })?
+    };
+    crate::constraints::no_constraints(tc, |tc| {
+        crate::conversion::equal_term(tc, t, path, expected)
     })
 }
 
@@ -2036,9 +2108,10 @@ fn bind_builtin_info(
         // check-then-bind.  In particular there is **no** `A.Def q` shape check:
         // upstream binds the term it checked, whatever it is, which is what
         // "builtin of any kind" means.
-        BuiltinDescriptor::Unknown(mk) => {
+        BuiltinDescriptor::Unknown(mk, verify) => {
             let t = mk(tc)?;
             let v = term::check_expr(tc, e, t)?;
+            verify(tc, v, t)?;
             bind_builtin_name(tc, b, v)
         }
 
@@ -2850,7 +2923,7 @@ inline: false,
         // `builtin_kind_of_name` answers `OtherDefName` for an `Unknown` — the
         // one kind that is *not* in `builtinsNoDef`.  An error rather than a
         // panic, because "unreachable" is a claim about another crate.
-        BuiltinDescriptor::Unknown(_) => Err(type_error(
+        BuiltinDescriptor::Unknown(..) => Err(type_error(
             "InvalidBuiltin",
             format!(
                 "BUILTIN {} needs a name that is already defined",

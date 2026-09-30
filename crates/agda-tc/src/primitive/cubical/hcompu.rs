@@ -10,53 +10,17 @@
 //! is a different shape, though, because the base is a `Sub` rather than a
 //! plain type, and that is what this module transcribes.
 //!
-//! # WITHHELD: neither of these two is registered
+//! # Registered since paths are checked
 //!
-//! `primitive_impl` does **not** dispatch to this module, and `computes` does
-//! not list `Prim_glueU` or `Prim_unglueU`.  Both are still refused by
-//! `not_ported`, exactly as before this file existed.
-//!
-//! The reason is measured, not suspected.  The types below are transcribed
-//! binder for binder from `HCompU.hs`, and `checkPrimitive` cannot match either
-//! of them against the very declaration they are transcribed from:
-//!
-//! ```agda
-//! {-# OPTIONS --cubical #-}
-//! module B2 where
-//! open import Agda.Primitive
-//! open import Agda.Primitive.Cubical
-//! open import Agda.Builtin.Cubical.Sub
-//! primitive
-//!   prim^glueU : {la : Level} {φ : I} {T : I → Partial φ (Set la)}
-//!                  {A : Sub (Set la) φ (T i0)} →
-//!                  PartialP φ (T i1) → primSubOut A → primHComp T (primSubOut A)
-//! ```
-//!
-//! `agda` 2.9.0 accepts that file; this port answers `[UnequalTerms]` at
-//! exit 42.  The same file with the primitive replaced by a `postulate` of the
-//! identical type **checks here**, so the surface spelling is right and the
-//! disagreement is between the declaration and what the builder below
-//! produces.  Dumped side by side (`raw_term`), the two are structurally
-//! identical binder for binder — same heads, same arities, same hiding, same
-//! de Bruijn indices — and differ only in that the declared side carries
-//! unsolved level and sort metas where this side has `lsuc la` and `Set la`
-//! written out.  The sibling primitives whose types have the *same* shape of
-//! meta (`primSubOut`, whose declaration contains four of them) match without
-//! trouble, so "meta solving" is not on its own the answer either, and the
-//! difference was not localised.
-//!
-//! Registering them anyway was considered and rejected.  It costs nothing
-//! measurable — the corpus scorecard is identical either way (961/4375 before
-//! and after) and no `Fail` case declares them — but it converts an honest
-//! "this port has not ported that" (exit 86) into a `[UnequalTerms]` at exit
-//! 42 that blames the user's program for a gap in the checker.  The `Fail`
-//! column is scored by error *name*; a refusal that lies about whose fault it
-//! is, is worse than a refusal.
-//!
-//! This is `Rules/Builtin.hs`'s `LIST`/`NIL`/`CONS` situation again, and the
-//! same disposition: **written, measured and withheld**.  Flipping them on is
-//! two lines in `primitive::primitive_impl` and two in `primitive::computes`,
-//! and the first thing to run afterwards is the file above.
+//! These two were withheld because `checkPrimitive` answered `[UnequalTerms]`
+//! on the very declaration they are transcribed from
+//! (`Agda/Builtin/Cubical/HCompU.agda`'s `prim^glueU`).  The declaration
+//! mentions `primHComp T (primSubOut A)`, and its sibling definitions in the
+//! same module are path lambdas and path applications, which this port could
+//! neither check (`rules::term::check_path` was missing) nor compare
+//! (`conversion::equal_path` and the `IApply` arms of `compareElims` were
+//! missing).  With those ported the declaration is matched, and the module
+//! now stops at the genuine gap: `primHComp` must compute.
 //!
 //! What is *not* withheld and does work: `primGlue`, `prim^glue`,
 //! `prim^unglue` (in [`super::glue`]) and `primFaceForall`, all four verified

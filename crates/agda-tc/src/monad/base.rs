@@ -685,6 +685,15 @@ pub enum TypeError {
     /// `--experimental-irrelevance` option gate, so only
     /// `IrrelevantRecordMatching` reaches the raise site today.
     SplitOnIrrelevant,
+    /// `SplitError SplitError` (`Monad/Base.hs`), the constructors of the
+    /// nested enum this port raises; see [`SplitError`].
+    SplitError(SplitError),
+    /// `TriedToCopyConstrainedPrim QName` (`Monad/Signature.hs:565`): a
+    /// module application would copy one of `constrainedPrims`.
+    TriedToCopyConstrainedPrim(QNameId),
+    /// `PatternInPathLambda` (`Rules/Term.hs:470`): `λ (p) → e` against a
+    /// path type.
+    PatternInPathLambda,
     /// `SplitOnPartial (Dom Type)` (`Rules/LHS.hs:1200`).
     ///
     /// `unless (domIsFinite dom) $ softTypeError $ SplitOnPartial dom`: a face
@@ -1950,6 +1959,29 @@ impl MetaAuxId {
     pub const NONE: MetaAuxId = MetaAuxId(0);
 }
 
+/// `SplitError` (`TypeChecking/Monad/Base.hs`), the reasons a split in a
+/// left-hand side or in coverage checking can fail.
+///
+/// Only the constructors with a raise site are here.  Upstream's
+/// `errorNameString` joins the outer and inner constructor with a dot, so the
+/// tag a golden records is [`SplitError::error_name`], never the bare
+/// `SplitError`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SplitError {
+    /// `NotADatatype (Closure Type)`: the type being split on is not a data
+    /// or record type (`Rules/LHS.hs` `isDataOrRecordType`'s `notData`).
+    NotADatatype,
+}
+
+impl SplitError {
+    /// `errorNameString` for `SplitError e`.
+    pub fn error_name(self) -> &'static str {
+        match self {
+            SplitError::NotADatatype => "SplitError.NotADatatype",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2127,3 +2159,4 @@ mod tests {
         assert!(agda.policy().rewriting && !mikan.policy().rewriting);
     }
 }
+

@@ -1082,6 +1082,74 @@ pub(crate) fn is_data_or_record_type(
     }
 }
 
+/// Is `d` the name `BUILTIN INTERVAL` is bound to?  `isInterval`
+/// (`TypeChecking/Primitive/Base.hs`) on a type already known to be `Def d _`.
+fn is_interval_name(tc: &Tc<'_>, d: QNameId) -> bool {
+    crate::monad::builtin::get_builtin_name(tc.st, agda_syntax::builtin::BuiltinId::BuiltinInterval)
+        == Some(d)
+}
+
+/// The rows of `isDataOrRecordType` (`Rules/LHS.hs:1667`) that end in
+/// `hardTypeError =<< notData` and whose verdict does not depend on this
+/// build's evaluator being complete:
+///
+/// | whnf of the type | upstream |
+/// |---|---|
+/// | `Pi{}`, `Sort{}` | `hardTypeError =<< notData` |
+/// | `Def d _`, `d` an `Axiom` | `hardTypeError =<< notData` |
+/// | `Def d _`, `d` a `Primitive`/`PrimitiveSort` | `hardTypeError =<< notData` |
+///
+/// [`check_lhs`] collects every non-`NotImplemented` failure and reports the
+/// first only when no other split succeeds.  For these rows that is the same
+/// verdict as upstream's immediate throw, because each type is rigid under
+/// every substitution a later split could apply: retrying after another split
+/// fails the same way.
+///
+/// # Deviation from the Haskell original
+///
+/// * **`Var{}` (`softTypeError =<< notData`) is not ported, and that was
+///   measured.**  It was, briefly, and `test/Fail/Issue2964` went from exit
+///   86 to **exit 0** -- a wrong accept.  The soft error lets the checker try
+///   the `refl` split first, which instantiates `A := Bool`, and the clauses
+///   then check; upstream rejects the file anyway, because *its* split tree
+///   splits `x` before `refl`, so the equation `test .fun Bool false x refl =
+///   false` is not definitional.  The fault is in this port's split order for
+///   copattern clauses, not in this row, but porting the row is what exposes
+///   it, so the row waits for that fix.  `test/Fail/IlltypedPattern` is the
+///   one case it would score.
+/// * Upstream's `Function{}` row (issue #2997: a `Def` that does not reduce)
+///   and its `StuckOn`/`AbsurdMatch`/`MissingClauses` rows are left out: each
+///   says "this did not reduce", and whether a term reduces depends on this
+///   build's evaluator being complete, so porting them would turn an evaluator
+///   gap into a confident rejection of a file `agda` accepts.
+///
+/// Everything left out keeps the `NotImplemented` refusal, which is never a
+/// wrong answer.
+fn not_data_by_shape(tc: &mut Tc<'_>, a: Type) -> TCM<bool> {
+    let b = crate::reduce::whnf(tc, a.term)?;
+    // `ifBlocked a0 blocked $ \case ReallyNotBlocked -> …`: every other
+    // `NotBlocked` reason (`StuckOn`, `AbsurdMatch`, `MissingClauses`) is a
+    // different row upstream, and a blocked type is the soft `BlockedType`.
+    if !matches!(
+        b,
+        crate::syntax_internal::Blocked::NotBlocked(
+            crate::syntax_internal::NotBlocked::ReallyNotBlocked,
+            _
+        )
+    ) {
+        return Ok(false);
+    }
+    let head = b.ignore();
+    Ok(match tc.st.terms.term(head) {
+        Term::Pi(..) | Term::Sort(_) => true,
+        Term::Def(d, _) => match tc.st.def_id(d).and_then(|i| tc.st.definition(i)) {
+            Some(def) => matches!(def.the_def, Defn::Axiom { .. } | Defn::Primitive(_)),
+            None => false,
+        },
+        _ => false,
+    })
+}
+
 /// `isDataOrRecordType`, restricted to `data`.
 ///
 /// Returns the data type's name, its parameters and its indices.
@@ -2494,13 +2562,35 @@ fn split_con(
     let (dr, d, pars, ixs) = {
         let r = tc.add_context_tele(&d1, |tc| is_data_or_record_type(tc, a))?;
         match r {
+            // `Datatype{} -> do whenM (isInterval a) $ hardTypeError =<<
+            // notData`: `I` is bound as a `data` type with `i0`/`i1` as its
+            // constructors (`Rules/Builtin.hs` `BuiltinData`), and this is the
+            // one line that keeps a clause from splitting on it --
+            // `test/Fail/NoSplitInterval`.  A split on the interval would
+            // give a function on `I` a non-path-respecting definition.
+            Some(x) if is_interval_name(tc, x.1) => {
+                return tc.add_context_tele(&d1, |tc| {
+                    crate::rules::type_error(
+                        tc,
+                        TypeError::SplitError(crate::monad::base::SplitError::NotADatatype),
+                    )
+                })
+            }
             Some(x) => x,
             None => {
+                if tc.add_context_tele(&d1, |tc| not_data_by_shape(tc, a))? {
+                    return tc.add_context_tele(&d1, |tc| {
+                        crate::rules::type_error(
+                            tc,
+                            TypeError::SplitError(crate::monad::base::SplitError::NotADatatype),
+                        )
+                    });
+                }
                 return Err(TCErr::NotImplemented(
                     "constructor pattern at a type that is neither a data nor a \
-                     record type (an unchecked signature, an abstract or \
-                     postulated type, or a Def this build does not reduce)",
-                ))
+                     record type (an unchecked signature, an abstract type, a \
+                     variable, or a Def this build does not reduce)",
+                ));
             }
         }
     };

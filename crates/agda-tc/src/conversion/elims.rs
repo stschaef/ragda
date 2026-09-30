@@ -314,66 +314,94 @@ fn compare_elims_go(
                 i2 += 1;
             }
 
-            // `IApply` against `IApply`, or mixed with `Apply`.
-            //
-            // Recognising a genuine `Path` type needs the builtin table
-            // (`pathView`), which is unported; when the head type is a `Pi`
-            // both cases degrade to ordinary application, which is exactly
-            // upstream's `OType t@(El _ Pi{})` branch and covers everything
-            // `etaContract` can produce.  A real `Path` head postpones.
-            (Some(Elim::IApply(_, _, r1)), Some(Elim::IApply(_, _, r2))) => {
+            // `IApply` against `IApply`, or mixed with `Apply`
+            // (`Conversion.hs:1018`-`:1068`).  "Mismatched IApply/Apply is
+            // possible: Cubical.Foundations.Prelude.compPathP, Issue3601.
+            // Either keep comparing as functions or as paths depending on the
+            // type of the head."  At a path type the interval arguments are
+            // compared at `I` and the spine continues at `El l (bA r)`; at a
+            // `Pi` (which `etaContract` can produce) an `IApply` is an
+            // ordinary application.
+            (Some(e1 @ Elim::IApply(..)), Some(e2 @ Elim::IApply(..)))
+            | (Some(e1 @ Elim::IApply(..)), Some(e2 @ Elim::Apply(..)))
+            | (Some(e1 @ Elim::Apply(..)), Some(e2 @ Elim::IApply(..))) => {
+                let r_of = |e: Elim| match e {
+                    Elim::IApply(_, _, r) | Elim::Apply(_, r) => r,
+                    Elim::Proj(..) => unreachable!(),
+                };
+                let (r1, r2) = (r_of(e1), r_of(e2));
                 let ab = abort_if_blocked(tc, a)?;
                 a = ab;
                 if let Term::Pi(dom, _) = tc.st.terms.term(a.term) {
+                    // `OType t@(El _ Pi{}) -> compareElims pols0 fors0 t v
+                    //   (Apply (defaultArg r1) : els1) (Apply (defaultArg r2) : els2)`
                     let info = tc.st.terms.dom(dom).info;
-                    return compare_elims_go(
-                        tc,
-                        pols,
-                        fors,
-                        a,
-                        v,
-                        &splice(&els1, i1, Elim::Apply(info, r1)),
-                        &splice(&els2, i2, Elim::Apply(info, r2)),
-                    );
+                    let l1 = if matches!(e1, Elim::IApply(..)) {
+                        splice(&els1, i1, Elim::Apply(info, r1))
+                    } else {
+                        els1[i1..].to_vec()
+                    };
+                    let l2 = if matches!(e2, Elim::IApply(..)) {
+                        splice(&els2, i2, Elim::Apply(info, r2))
+                    } else {
+                        els2[i2..].to_vec()
+                    };
+                    return compare_elims_go(tc, pols, fors, a, v, &l1, &l2);
                 }
-                let b = crate::meta_vars::unblock_on_any_meta_in_ty(tc, a)?;
-                return pattern_violation(b);
-            }
-            (Some(Elim::IApply(_, _, r1)), Some(Elim::Apply(..))) => {
-                let ab = abort_if_blocked(tc, a)?;
-                a = ab;
-                if let Term::Pi(dom, _) = tc.st.terms.term(a.term) {
-                    let info = tc.st.terms.dom(dom).info;
-                    return compare_elims_go(
-                        tc,
-                        pols,
-                        fors,
-                        a,
-                        v,
-                        &splice(&els1, i1, Elim::Apply(info, r1)),
-                        &els2[i2..],
-                    );
+                match crate::monad::builtin::path_view(tc, a) {
+                    crate::monad::builtin::PathView::PathType {
+                        level: (_, l),
+                        ty: (_, ba),
+                        ..
+                    } => {
+                        // `compareWithPol pol (flip compareTerm b) r1 r2`.
+                        let (pol, pols_rest) = next_polarity(pols);
+                        let ity = crate::primitive::cubical::base::prim_interval_type(tc)?;
+                        compare_with_pol(
+                            tc,
+                            pol,
+                            |tc, cmp, x, y| crate::conversion::compare_term(tc, cmp, ity, x, y),
+                            r1,
+                            r2,
+                        )?;
+                        // The `IApply` side is the one kept on `v`: upstream
+                        // writes `applyE v [e]` with `e` the `IApply`
+                        // eliminator in both mixed arms, and `r1` in the
+                        // `IApply`/`IApply` arm.
+                        let (e, r) = if matches!(e1, Elim::IApply(..)) {
+                            (e1, r1)
+                        } else {
+                            (e2, r2)
+                        };
+                        // `codom <- el' (pure l) (pure bA <@> pure r)`.
+                        let info = tc
+                            .st
+                            .terms
+                            .intern_arg_info(agda_syntax::common::default_arg_info());
+                        let term = crate::substitute::apply_elims(
+                            &mut tc.st.terms,
+                            Tier::Scratch,
+                            ba,
+                            &[Elim::Apply(info, r)],
+                        );
+                        let sort = crate::primitive::build::Build::new(tc).tm_sort(l);
+                        a = Type { sort, term };
+                        v = crate::substitute::apply_elims(
+                            &mut tc.st.terms,
+                            Tier::Scratch,
+                            v,
+                            &[e],
+                        );
+                        pols = pols_rest;
+                        // `compareElims pols [] codom …`: the forced list is dropped.
+                        fors = &[];
+                        i1 += 1;
+                        i2 += 1;
+                    }
+                    crate::monad::builtin::PathView::OType(_) => {
+                        return crate::monad::base::impossible();
+                    }
                 }
-                let b = crate::meta_vars::unblock_on_any_meta_in_ty(tc, a)?;
-                return pattern_violation(b);
-            }
-            (Some(Elim::Apply(..)), Some(Elim::IApply(_, _, r2))) => {
-                let ab = abort_if_blocked(tc, a)?;
-                a = ab;
-                if let Term::Pi(dom, _) = tc.st.terms.term(a.term) {
-                    let info = tc.st.terms.dom(dom).info;
-                    return compare_elims_go(
-                        tc,
-                        pols,
-                        fors,
-                        a,
-                        v,
-                        &els1[i1..],
-                        &splice(&els2, i2, Elim::Apply(info, r2)),
-                    );
-                }
-                let b = crate::meta_vars::unblock_on_any_meta_in_ty(tc, a)?;
-                return pattern_violation(b);
             }
 
             (Some(Elim::Proj(o, f)), Some(Elim::Proj(_, f2))) => {

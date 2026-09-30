@@ -1222,7 +1222,7 @@ fn check_arguments_e_go(
     let mut fun_type = t0;
     let mut i = 0usize;
 
-    while i < args.len() {
+    'args: while i < args.len() {
         let arg = args[i];
         let want_h = arg.info.hiding;
         let want_name = common::bare_name_of(arg);
@@ -1249,6 +1249,52 @@ fn check_arguments_e_go(
                     }))
                 }
                 PiView::NotPi => {
+                    // ```haskell
+                    // _ | visible info
+                    //   , PathType sort _ _ bA x y <- sPathView sFunType -> do
+                    //     u <- lift $ checkExpr (namedThing e) =<< primIntervalType
+                    //     let ca = CheckedArg { caElim = IApply (unArg x) (unArg y) u, … }
+                    //     addCheckedArgs cargs ca $ checkArgumentsE'
+                    //       s{ sChecked = NotCheckedTarget
+                    //        , sFunType = El sort $ unArg bA `apply` [argN u] }
+                    // ```
+                    //
+                    // Path application: `p r` for `p : PathP A x y` is the
+                    // `IApply x y r` eliminator, and the endpoints ride along
+                    // so that `p i0` reduces to `x` and `p i1` to `y`
+                    // without looking inside `p`.
+                    if common::visible(&want_h) {
+                        let w = crate::reduce::whnf(tc, fun_type.term)?.ignore();
+                        let tw = Type {
+                            sort: fun_type.sort,
+                            term: w,
+                        };
+                        if let crate::monad::builtin::PathView::PathType {
+                            sort,
+                            ty: (_, ba),
+                            lhs: (_, x),
+                            rhs: (_, y),
+                            ..
+                        } = crate::monad::builtin::path_view(tc, tw)
+                        {
+                            let ity = crate::primitive::cubical::base::prim_interval_type(tc)?;
+                            let u = check_named_arg(tc, arg, ity)?;
+                            elims.push(Elim::IApply(x, y, u));
+                            let info = tc
+                                .st
+                                .terms
+                                .intern_arg_info(common::default_arg_info());
+                            let term = crate::substitute::apply_elims(
+                                &mut tc.st.terms,
+                                Tier::Scratch,
+                                ba,
+                                &[Elim::Apply(info, u)],
+                            );
+                            fun_type = Type { sort, term };
+                            i += 1;
+                            continue 'args;
+                        }
+                    }
                     // Upstream's `shouldBePi` (`Rules/Application.hs:676`):
                     // we ran out of function types.  Three arms, and this
                     // port used to have none of them — it raised `ShouldBePi`,

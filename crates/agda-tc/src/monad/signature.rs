@@ -60,9 +60,6 @@
 //! * the `inverseComposeModality` rewrapping of the context — it is a no-op
 //!   for every modality this build produces, and refusing would be worse than
 //!   omitting a transformation that is the identity.  See [`copy_def`].
-//! * `TriedToCopyConstrainedPrim` — needs the builtin table's
-//!   `constrainedPrims`; a copy of a constrained primitive is refused as
-//!   [`TCErr::NotImplemented`] instead of accepted.
 
 use agda_syntax::abstract_syntax as a;
 use agda_syntax::abstract_syntax::name::{ModuleName, QName};
@@ -128,6 +125,32 @@ fn apply_section_(
     rd: &a::Ren<QName>,
     rm: &a::Ren<ModuleName>,
 ) -> TCM<()> {
+    // ```haskell
+    // noCopyList <- catMaybes <$> mapM getName' constrainedPrims
+    // for_ (Map.keys rd) $ \ q ->
+    //   when (q `elem` noCopyList) $ typeError (TriedToCopyConstrainedPrim q)
+    // ```
+    //
+    // A copy of `primPOr`, `primComp`, `primHComp`, `primTransp`, `prim^glue`
+    // or `prim^glueU` would be an ordinary definition that the reduction
+    // machinery keyed on the *original* name does not recognise, so the
+    // side conditions those primitives carry (their face constraints) would
+    // not be checked on the copy -- `test/Fail/Issue2446`.
+    let no_copy: Vec<QNameId> = crate::monad::builtin::CONSTRAINED_PRIMS
+        .iter()
+        .filter_map(|p| crate::monad::builtin::get_primitive_name(tc.st, *p))
+        .collect();
+    if !no_copy.is_empty() {
+        for x in rd.keys() {
+            let q = tc.st.terms.intern_qname(x.clone());
+            if no_copy.contains(&q) {
+                return crate::rules::type_error(
+                    tc,
+                    crate::monad::base::TypeError::TriedToCopyConstrainedPrim(q),
+                );
+            }
+        }
+    }
     for (x, ys) in rd {
         for y in ys.iter() {
             copy_def(tc, old, ts, rd, x, y)?;

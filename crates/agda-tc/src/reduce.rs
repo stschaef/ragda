@@ -72,9 +72,8 @@
 //!   branches themselves are produced by
 //!   [`crate::compiled_clause::compile_clauses`]' record-pattern translation,
 //!   which until it landed meant nothing ever reached this rule.
-//! * **`reduceIApply`** (§4.5) — `IApply` elims are carried, decoded and used
-//!   as applications, but the interval argument is not separately reduced and
-//!   its blocker is not propagated.
+//! * **`reduceIApply`** (§4.5) — ported as [`Machine::iapply_endpoint`]; the
+//!   interval argument's blocker is not propagated into a stuck result.
 //! * **Literal/constructor duality for naturals** is *implemented* but inert
 //!   until something says which `QName` is `zero` and which is `suc`:
 //!   `Monad/Builtin.hs` is unported, so there is no builtin table to ask.
@@ -1182,6 +1181,56 @@ impl Machine {
         }
     }
 
+    /// `reduceIApply'` (`Reduce.hs:567`):
+    ///
+    /// ```haskell
+    /// reduceIApply' red d (IApply x y r : es) = do
+    ///   view <- intervalView'
+    ///   r <- reduceB' r
+    ///   case view (ignoreBlocking r) of
+    ///    IZero -> red (applyE x es)
+    ///    IOne  -> red (applyE y es)
+    ///    _     -> fmap (<* r) (reduceIApply' red d es)
+    /// reduceIApply' red d (_ : es) = reduceIApply' red d es
+    /// reduceIApply' _   d [] = d
+    /// ```
+    ///
+    /// `p i0` is `x` and `p i1` is `y` for *any* `p : PathP A x y`, whatever
+    /// `p`'s head is: this is the rule that makes a neutral path agree with its
+    /// type's endpoints, and without it `sym p = λ i → p (~ i)` does not
+    /// check.  `Some` is the endpoint's continuation; `None` means no `IApply`
+    /// in the spine is at an endpoint and the caller carries on as before.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// The interval argument is reduced by a nested [`whnf`] rather than on
+    /// this machine's own stack: interval expressions are small and do not
+    /// recurse into user definitions in a way that could nest deeply, and it
+    /// keeps the change local.  Upstream's `<* r` -- blocking the stuck result
+    /// on `r`'s blocker -- is not reproduced; the stuck term is returned
+    /// unblocked, which can make a conversion fail where upstream would have
+    /// postponed it (an over-rejection), never succeed where upstream fails.
+    fn iapply_endpoint(&mut self, tc: &mut Tc<'_>, all: &Spine) -> TCM<Option<Focus>> {
+        if !all.iter().any(|s| matches!(s.elim, SElim::IApply(..))) {
+            return Ok(None);
+        }
+        for (k, s) in all.iter().enumerate() {
+            let SElim::IApply(x, y, r) = s.elim else {
+                continue;
+            };
+            let rt = self.quote(&mut tc.st.terms, r);
+            let rr = whnf(tc, rt)?.ignore();
+            let pick = match crate::conversion::cubical::interval_view(tc, rr) {
+                crate::conversion::cubical::IntervalView::IZero => x,
+                crate::conversion::cubical::IntervalView::IOne => y,
+                _ => continue,
+            };
+            let rest: Spine = all.iter().skip(k + 1).cloned().collect();
+            return self.force(pick, rest).map(Some);
+        }
+        Ok(None)
+    }
+
     fn value(&self, term: TermId) -> Focus {
         Focus::Value {
             term,
@@ -1208,6 +1257,9 @@ impl Machine {
                     let p = self.env_nth(env, i).expect("i < env_len");
                     self.force(p, all)
                 } else {
+                    if let Some(f) = self.iapply_endpoint(tc, &all)? {
+                        return Ok(f);
+                    }
                     let es = self.quote_spine(&mut tc.st.terms, &all);
                     let v = tc.st.terms.var(Tier::Scratch, i - n, &es);
                     Ok(self.value(v))
@@ -1255,6 +1307,11 @@ impl Machine {
             /* ---- iota: a projection applied to a record value ---- */
             Term::Con(c, ci, _) => {
                 let all = self.spine_of(tc, term, env, spine);
+                // `Con c ci es -> flip reduceIApply es $ …`: a path
+                // constructor applied at an endpoint is its boundary.
+                if let Some(f) = self.iapply_endpoint(tc, &all)? {
+                    return Ok(f);
+                }
                 if let Some(f) = self.project(tc, c, &all)? {
                     return Ok(f);
                 }
@@ -1279,6 +1336,11 @@ impl Machine {
             /* ---- delta ---- */
             Term::Def(f, _) => {
                 let all = self.spine_of(tc, term, env, spine);
+                // `Def f es -> flip reduceIApply es $ unfoldDefinitionE …`:
+                // the endpoint rule is tried *before* unfolding.
+                if let Some(fo) = self.iapply_endpoint(tc, &all)? {
+                    return Ok(fo);
+                }
                 self.unfold_def(tc, f, all)
             }
 
@@ -1296,6 +1358,10 @@ impl Machine {
                         })
                     }
                     _ => {
+                        // `MetaV x es -> iapp es`.
+                        if let Some(f) = self.iapply_endpoint(tc, &all)? {
+                            return Ok(f);
+                        }
                         let v = tc.st.terms.meta_v(Tier::Scratch, m, &es);
                         Ok(Focus::Value {
                             term: v,

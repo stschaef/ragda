@@ -267,6 +267,14 @@ impl<'b> Build<'_, 'b> {
         self.lam_general(Hiding::NotHidden, false, name, body)
     }
 
+    /// `glam (setHiding Hidden defaultArgInfo) n f`: a hidden lambda.
+    pub fn hlam<F>(&mut self, name: &str, body: F) -> TCM<TermId>
+    where
+        F: FnOnce(&mut Build<'_, 'b>, u32) -> TCM<TermId>,
+    {
+        self.lam_general(Hiding::Hidden, false, name, body)
+    }
+
     /// `ilam "o" f`: an *irrelevant* lambda, the shape of a partial element.
     pub fn ilam<F>(&mut self, name: &str, body: F) -> TCM<TermId>
     where

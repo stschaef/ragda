@@ -827,12 +827,82 @@ fn compare_term_at(
             }
             if is_eta_record(tc, r) {
                 compare_at_eta_record(tc, cmp, a, r, m, n)
+            } else if let crate::monad::builtin::PathView::PathType {
+                sort: ps,
+                ty: (_, pa),
+                lhs: (_, x),
+                rhs: (_, y),
+                ..
+            } = crate::monad::builtin::path_view(tc, a)
+            {
+                equal_path(tc, cmp, ps, pa, x, y, m, n)
             } else {
                 compare_atom(tc, cmp, CompareAs::AsTermsOf(a), m, n)
             }
         }
         _ => compare_atom(tc, cmp, CompareAs::AsTermsOf(a), m, n),
     })
+}
+
+/// `equalPath` (`Conversion.hs:472`): the eta rule for paths.
+///
+/// ```haskell
+/// equalPath (PathType s _ l a x y) _ m n = do
+///   interval <- el primInterval
+///   let (m', n') = raise 1 (m, n) `applyE`
+///                    [IApply (raise 1 $ unArg x) (raise 1 $ unArg y) (var 0)]
+///   addContext ("i", defaultDom interval) $ cutConversionErrors $
+///     compareTerm cmp (El (raise 1 s) $ raise 1 (unArg a) `apply` [argN $ var 0]) m' n'
+/// ```
+///
+/// Two paths are equal when they agree at a fresh interval variable.  Without
+/// this, `λ i → p i` and `p` are distinct and a path is only ever equal to
+/// itself syntactically.
+#[allow(clippy::too_many_arguments)]
+fn equal_path(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    s: crate::syntax_internal::SortId,
+    a: TermId,
+    x: TermId,
+    y: TermId,
+    m: TermId,
+    n: TermId,
+) -> TCM<()> {
+    let interval = crate::primitive::cubical::base::prim_interval_type(tc)?;
+    let terms = &mut tc.st.terms;
+    let r1 = crate::substitute::raise_s(terms, 1);
+    let (m1, n1, x1, y1, a1) = (
+        crate::substitute::apply_subst_term(terms, Tier::Scratch, r1, m),
+        crate::substitute::apply_subst_term(terms, Tier::Scratch, r1, n),
+        crate::substitute::apply_subst_term(terms, Tier::Scratch, r1, x),
+        crate::substitute::apply_subst_term(terms, Tier::Scratch, r1, y),
+        crate::substitute::apply_subst_term(terms, Tier::Scratch, r1, a),
+    );
+    let s1 = crate::substitute::apply_subst_sort(terms, Tier::Scratch, r1, s);
+    let v0 = terms.var(Tier::Scratch, 0, &[]);
+    let ia = [Elim::IApply(x1, y1, v0)];
+    let m2 = crate::substitute::apply_elims(terms, Tier::Scratch, m1, &ia);
+    let n2 = crate::substitute::apply_elims(terms, Tier::Scratch, n1, &ia);
+    let info = terms.intern_arg_info(agda_syntax::common::default_arg_info());
+    let body = crate::substitute::apply_elims(terms, Tier::Scratch, a1, &[Elim::Apply(info, v0)]);
+    let bt = Type { sort: s1, term: body };
+    let dom = terms.alloc_dom(
+        Tier::Scratch,
+        crate::syntax_internal::Dom {
+            info,
+            name: crate::syntax_internal::NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: Some(interval.sort),
+            value: interval.term,
+        },
+    );
+    let entry = crate::monad::context::CxEntry {
+        name: agda_utils::intern("i"),
+        dom,
+    };
+    tc.add_context(entry, |tc| compare_term(tc, cmp, bt, m2, n2))
 }
 
 /// Equality at a function type, accounting for eta.

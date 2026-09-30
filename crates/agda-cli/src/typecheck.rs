@@ -1057,6 +1057,10 @@ fn type_error_name(k: &agda_tc::monad::base::TypeError) -> Option<&'static str> 
         let dotted = w.error_name();
         return NAMES.iter().copied().find(|n| **n == *dotted);
     }
+    if let agda_tc::monad::base::TypeError::SplitError(w) = k {
+        let dotted = w.error_name();
+        return NAMES.iter().copied().find(|n| **n == *dotted);
+    }
     let head = constructor_head(k);
     NAMES.iter().copied().find(|n| **n == *head)
 }
@@ -1230,7 +1234,14 @@ const NAMES: &[&str] = &[
     "WrongHidingInLHS",
     "WrongNamedArgument",
     "SortOfSplitVarError",
-    "SplitError",
+    // Dotted, like `CannotQuote.*`: `type_error_name` looks the joined name
+    // up.  Raised from `rules::lhs::split_con` for a split on `I`
+    // (`test/Fail/NoSplitInterval`) and on a type that is rigidly not a
+    // data type (a function space, a sort, a postulate, a primitive).
+    "SplitError.NotADatatype",
+    // `agda_tc::monad::signature::apply_section_`, `applySection'`'s guard
+    // (`Monad/Signature.hs:565`) -- `test/Fail/Issue2446`.
+    "TriedToCopyConstrainedPrim",
     "MetaCannotDependOn",
     // `MetaOccursInItself` was here; upstream deleted the error in 2024 (see
     // the note at the end of this table).
