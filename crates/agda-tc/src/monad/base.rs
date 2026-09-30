@@ -1959,6 +1959,16 @@ impl MetaAuxId {
     pub const NONE: MetaAuxId = MetaAuxId(0);
 }
 
+/// `RAGDA_DEBUG_CONSTRAINTS`: trace meta assignments, constraint solving and
+/// problem wake-ups to stderr.  A developer diagnostic with no upstream
+/// counterpart (upstream has `-v tc.constr:…`); read once and cached, because
+/// it is consulted on hot paths.
+#[must_use]
+pub fn debug_constraints_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RAGDA_DEBUG_CONSTRAINTS").is_some())
+}
+
 /// `SplitError` (`TypeChecking/Monad/Base.hs`), the reasons a split in a
 /// left-hand side or in coverage checking can fail.
 ///

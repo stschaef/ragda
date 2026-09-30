@@ -2131,6 +2131,13 @@ impl TCState {
         self.metas.local[meta_slot(m)].info.modality = md;
     }
 
+    /// `mvTwin`: set by `blockTermOnProblem`; journaled.
+    pub fn set_meta_twin(&mut self, m: MetaId, twin: Option<MetaId>) {
+        let old = self.metas.local[meta_slot(m)].twin;
+        self.push_undo(Undo::MetaTwin(m, old));
+        self.metas.local[meta_slot(m)].twin = twin;
+    }
+
     /// `stPreImportedMetaStore`: a meta read out of an interface.
     ///
     /// These are in a map, not the dense `Vec`, because their ids are dense
@@ -2439,18 +2446,35 @@ impl TCState {
                 || self.constraints.awake.contains(&c))
     }
 
+    /// How many constraints have ever been added (live or not).  Diagnostic.
+    #[must_use]
+    pub fn constraint_arena_len(&self) -> usize {
+        self.constraints.arena.len()
+    }
+
     /// `getConstraintsForProblem`: the live constraints tagged with `pid`.
     ///
     /// Upstream filters the whole list; the `by_problem` index of §3.3 makes
     /// this proportional to the answer.
     #[must_use]
+    ///
+    /// **Membership only.**  `by_problem` also indexes constraints whose
+    /// *blocker* mentions `pid` (see [`Self::add_constraint`]), and those do
+    /// not belong to the problem: `blockTermOnProblem`'s `UnBlock x` waits on
+    /// `pid`, and counting it as one of `pid`'s constraints made `pid`
+    /// unsolvable for as long as the `UnBlock` waited -- a deadlock that left
+    /// `f : A ≃ B → …; g f = comp f` unsolved whenever `_≃_` unfolds to a
+    /// level-polymorphic type (`Cubical.Foundations.Equiv`'s `compEquiv-assoc`
+    /// and every generalised signature like it).
     pub fn constraints_for_problem(&self, pid: ProblemId) -> Vec<ConstraintId> {
         match self.constraints.by_problem.get(&pid) {
             None => Vec::new(),
             Some(v) => v
                 .iter()
                 .copied()
-                .filter(|c| self.constraint_is_live(*c))
+                .filter(|c| {
+                    self.constraint_is_live(*c) && self.constraint(*c).problems.contains(&pid)
+                })
                 .collect(),
         }
     }
@@ -2465,7 +2489,9 @@ impl TCState {
             Some(v) => v.clone(),
         };
         for c in cs {
-            if !self.constraint_is_live(c) {
+            // Membership only, as in `constraints_for_problem`: a constraint
+            // merely *blocked on* `pid` is not one of its constraints.
+            if !self.constraint_is_live(c) || !self.constraint(c).problems.contains(&pid) {
                 continue;
             }
             for &p in into {

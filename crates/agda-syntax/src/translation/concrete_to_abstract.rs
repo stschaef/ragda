@@ -1444,18 +1444,44 @@ fn to_abstract_binder(
 ) -> ScopeResult<NamedArg<a::Binder>> {
     let info = x.info;
     let outer = x.thing.name;
-    let b = x.thing.thing;
-    // The pattern of `x@p` is checked *before* `x` is bound, so `x` does not
-    // scope over it.
+    let mut b = x.thing.thing;
+    // ```haskell
+    // toAbstract (C.Binder p o n) = do
+    //   let name = C.boundName $ newName n
+    //   (n, o) <- if not (isNoName name && isJust p) then pure (n, o) else do
+    //     n' <- freshConcreteName (getRange $ newName n) 0 patternInTeleName
+    //     pure (fmap (\ n -> n { C.boundName = n' }) n, InsertedBinderName)
+    //   n <- toAbstract n
+    //   p <- traverse expandPunsOpt p
+    //   p <- traverse parsePattern p
+    //   p <- toAbstract p
+    //   checkPatternLinearity p $ \ys -> typeError $ RepeatedVariablesInPattern ys
+    //   bindVarsToBind
+    //   p <- toAbstract p
+    //   pure $ A.Binder p o n
+    // ```
+    //
+    // The name is bound first, then the pattern is translated in two phases
+    // with `bindVarsToBind` between them.  That call is what puts the
+    // pattern's variables in scope for the rest of the telescope and the body:
+    // without it `λ (lift x) → x` was `[NotInScope] x`, a false rejection
+    // (`Cubical/Data/Bool/Base.agda`, and so every module importing it).
+    if b.pattern.is_some() && b.name.name.is_no_name() {
+        let r = b.name.name.range();
+        b.name.name = sm.fresh_concrete_name(r, 0, PATTERN_IN_TELE_NAME)?;
+        b.name_origin = BinderNameOrigin::InsertedBinderName;
+    }
+    let name = new_bound_name(sm, src, &b.name);
     let pattern = match b.pattern {
         None => None,
         Some(p) => {
-            let p = to_abstract_pattern(sm, *p)?;
+            let p = to_abstract_pattern_c(sm, *p)?;
+            sm.bind_vars_to_bind();
+            let p = expand_dots(sm, p)?;
             check_pattern_linearity(&p)?;
             Some(Box::new(p))
         }
     };
-    let name = new_bound_name(sm, src, &b.name);
     Ok(Arg::new(
         info,
         Named::new(

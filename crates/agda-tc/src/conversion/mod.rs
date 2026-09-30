@@ -1156,8 +1156,125 @@ pub fn try_conversion_opt<T>(
 /// the subtyping check, which is what `coerce` degenerates to when neither
 /// applies.
 pub fn coerce(tc: &mut Tc<'_>, cmp: Comparison, v: TermId, t1: Type, t2: Type) -> TCM<TermId> {
-    compare_type(tc, cmp, t1, t2)?;
-    Ok(v)
+    // `blockTerm t2 $ do …`: the coerced term is only valid once the type
+    // comparison is discharged, so if it leaves constraints behind the result
+    // is a meta blocked on that problem rather than `v` itself.
+    //
+    // # This was missing, and its absence was a wrong accept
+    //
+    // `test/Fail/Issue1258`: `Beta = Alpha` checks `Alpha : Bool` against
+    // `Foo Alpha`, where `Alpha = _`.  `Bool =< Foo _15` cannot be decided,
+    // so upstream's `Beta` is a *blocked* meta, and a later `Beta == false`
+    // cannot see through it.  Here `Beta` was `Alpha` outright, the later
+    // comparison assigned `_15 := false`, the stuck constraint then solved,
+    // and the file was accepted -- which only stayed hidden while
+    // `constraints_for_problem` counted the `UnBlock` of a blocked term as
+    // one of its own problem's constraints and so never woke it.
+    let mut out = v;
+    let pid = crate::constraints::new_problem(tc, |tc| {
+        out = coerce_unblocked(tc, cmp, v, t1, t2)?;
+        Ok(())
+    })?;
+    crate::meta_vars::block_term_on_problem(tc, t2, out, pid)
+}
+
+/// The body of `coerce` under `blockTerm` (`Conversion.hs:1311`):
+///
+/// ```haskell
+/// TelV tel1 b1 <- telViewUpTo' (-1) notVisible t1
+/// TelV tel2 b2 <- telViewUpTo' (-1) notVisible t2
+/// let n = size tel1 - size tel2
+/// if n <= 0 then fallback else do
+///   ifBlocked b2 (\ _ _ -> fallback) $ \ _ _ -> do
+///     (args, t1') <- implicitArgs n notVisible t1
+///     let v' = v `apply` args
+///     v' <$ coerceSize cmp v' t1' t2
+/// where
+///   fallback = v <$ coerceSize cmp v t1 t2
+/// ```
+///
+/// `coerceSize` is `compareType` unless sized types are on; sized types are
+/// not ported (see the module header), so it is `compareType` here.
+fn coerce_unblocked(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    v: TermId,
+    t1: Type,
+    t2: Type,
+) -> TCM<TermId> {
+    let n1 = leading_not_visible(tc, t1)?;
+    let (n2, b2) = {
+        let mut t = t2;
+        let mut n = 0usize;
+        loop {
+            let b = crate::reduce::whnf(tc, t.term)?;
+            let head = *b.value();
+            let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
+                break (n, b);
+            };
+            let info = tc.st.terms.dom(dom).info;
+            if agda_syntax::common::visible(&tc.st.terms.arg_info(info).hiding) {
+                break (n, b);
+            }
+            n += 1;
+            // Only the count matters; the body is opened under a dummy so that
+            // a dependent codomain can still be inspected.
+            let d = tc.st.terms.dummy(Tier::Scratch, agda_utils::intern("coerce"), &[]);
+            t = crate::substitute::abs_app_ty(&mut tc.st.terms, Tier::Scratch, cod, d);
+        }
+    };
+    if n1 <= n2 || matches!(b2, crate::syntax_internal::Blocked::Blocked(..)) {
+        compare_type(tc, cmp, t1, t2)?;
+        return Ok(v);
+    }
+    let n = n1 - n2;
+    let (args, t1p) = implicit_args_n(tc, n, t1)?;
+    let vp = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, v, &args);
+    compare_type(tc, cmp, t1p, t2)?;
+    Ok(vp)
+}
+
+/// `size tel` of `telViewUpTo' (-1) notVisible t`.
+fn leading_not_visible(tc: &mut Tc<'_>, mut t: Type) -> TCM<usize> {
+    let mut n = 0usize;
+    loop {
+        let b = crate::reduce::whnf(tc, t.term)?;
+        let head = b.ignore();
+        let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
+            return Ok(n);
+        };
+        let info = tc.st.terms.dom(dom).info;
+        if agda_syntax::common::visible(&tc.st.terms.arg_info(info).hiding) {
+            return Ok(n);
+        }
+        n += 1;
+        let d = tc.st.terms.dummy(Tier::Scratch, agda_utils::intern("coerce"), &[]);
+        t = crate::substitute::abs_app_ty(&mut tc.st.terms, Tier::Scratch, cod, d);
+    }
+}
+
+/// `implicitArgs n notVisible t`: insert metas for the first `n` leading
+/// non-visible domains of `t`, with `newMetaArg`'s dispatch (an instance
+/// domain gets an instance meta).
+fn implicit_args_n(tc: &mut Tc<'_>, n: usize, mut t: Type) -> TCM<(Vec<Elim>, Type)> {
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let b = crate::reduce::whnf(tc, t.term)?;
+        let head = b.ignore();
+        let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
+            break;
+        };
+        let info = tc.st.terms.dom(dom).info;
+        let h = tc.st.terms.arg_info(info).hiding;
+        if agda_syntax::common::visible(&h) {
+            break;
+        }
+        let a = crate::rules::term::dom_type(tc, dom);
+        let (_, u) = crate::rules::application::inserted_meta(tc, h, a)?;
+        out.push(Elim::Apply(info, u));
+        t = crate::substitute::abs_app_ty(&mut tc.st.terms, Tier::Scratch, cod, u);
+    }
+    Ok((out, t))
 }
 
 /// Promote a [`CompareAs`] so that it can be stored in a constraint.

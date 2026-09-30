@@ -368,7 +368,48 @@ pub fn new_problem_dont_wake(
         },
         k,
     )?;
+    wake_if_problem_solved(tc, pid);
     Ok(pid)
+}
+
+/// `solvingProblem`'s epilogue:
+///
+/// ```haskell
+/// ifNotM (isProblemSolved pid) (return ()) $
+///   wakeConstraints (wakeIfBlockedOnProblem pid . constraintUnblocker)
+/// ```
+///
+/// Everything blocked on a problem that has just been discharged is moved to
+/// the awake queue.  `isProblemSolved` also requires the problem not to be
+/// active, which it cannot be here: every caller has left its scope.
+fn wake_if_problem_solved(tc: &mut Tc<'_>, pid: ProblemId) {
+    if tc
+        .env
+        .active_problems
+        .as_ref()
+        .is_some_and(|ps| ps.contains(&pid))
+    {
+        return;
+    }
+    if is_problem_solved(tc, pid) {
+        let w = tc.st.wake_constraints_on_problem(pid);
+        if crate::monad::base::debug_constraints_enabled() && !w.is_empty() {
+            eprintln!("[wake] problem {pid:?} solved: woke {w:?}");
+            let mut i = 0u32;
+            while (i as usize) < tc.st.constraint_arena_len() {
+                let c = crate::monad::state::ConstraintId(i);
+                let pc = tc.st.constraint(c);
+                eprintln!(
+                    "   c{i} live={} problems={:?} blocker={:?} {:?}",
+                    tc.st.constraint_is_live(c),
+                    pc.problems,
+                    pc.unblocker,
+                    format!("{:?}", pc.constraint.value).chars().take(60).collect::<String>()
+                );
+                i += 1;
+            }
+        }
+    }
 }
 
 /// `isProblemSolved`: does the problem have any live constraint left?
@@ -529,6 +570,18 @@ fn with_constraint_once(tc: &mut Tc<'_>, c: ConstraintId) -> TCM<Retry> {
         },
         |tc| solve_constraint(tc, value),
     );
+    if crate::monad::base::debug_constraints_enabled() {
+        eprintln!(
+            "[solve] c{} -> {}; live constraints now {}",
+            c.0,
+            match &r {
+                Ok(()) => "Ok".to_string(),
+                Err(TCErr::PatternErr(b)) => format!("PatternErr({b:?})"),
+                Err(e) => format!("Err({})", format!("{e:?}").chars().take(60).collect::<String>()),
+            },
+            tc.st.live_constraints().count()
+        );
+    }
     match r {
         // A constraint that blocks again goes back to sleep in the *same*
         // arena slot; see the module header.
@@ -544,7 +597,15 @@ fn with_constraint_once(tc: &mut Tc<'_>, c: ConstraintId) -> TCM<Retry> {
             }
         }
         Err(e) => Err(e),
-        Ok(()) => Ok(Retry::Done),
+        // `withConstraint` runs the constraint under `solvingProblems pids`,
+        // whose epilogue wakes whatever was blocked on each problem the
+        // constraint belonged to, if solving it discharged that problem.
+        Ok(()) => {
+            for p in pc.problems.iter() {
+                wake_if_problem_solved(tc, *p);
+            }
+            Ok(Retry::Done)
+        }
     }
 }
 

@@ -560,6 +560,12 @@ pub fn new_level_meta(tc: &mut Tc<'_>) -> TCM<LevelId> {
 /// parameters the body abstracts over, not a telescope of types.  See
 /// [`Instantiation`] for why the solution is not a closed lambda.
 pub fn assign_term(tc: &mut Tc<'_>, m: MetaId, tel: &[Arg<Symbol>], v: TermId) -> TCM<()> {
+    if crate::monad::base::debug_constraints_enabled() {
+        eprintln!(
+            "[assign] {m:?} := {}",
+            agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, v))
+        );
+    }
     if tc.st.meta(m).frozen == Frozen::Frozen {
         return impossible();
     }
@@ -1054,7 +1060,13 @@ pub fn block_term_on_problem(
         return Ok(v);
     }
     let tel = tc.context_telescope();
-    let body = tc.st.terms.promote(v);
+    // `BlockedConst $ abstract tel v`: the meta lives in the empty context at
+    // type `telePi_ tel t` and is returned applied to the context, so its body
+    // must be the *closed* `λ tel → v`.  Storing the open `v` made the unblocked
+    // value `v` applied to the whole context -- harmless only in an empty
+    // context, which is where every blocked term used to be made.
+    let closed = crate::telescope::tele_lam(&mut tc.st.terms, Tier::Scratch, &tel, v);
+    let body = tc.st.terms.promote(closed);
     let x = new_meta_with(
         tc,
         Judgement::HasType {
@@ -1070,7 +1082,56 @@ pub fn block_term_on_problem(
         crate::monad::state::Constraint::UnBlock(x),
     )?;
     let args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel);
-    Ok(tc.st.terms.meta_v(Tier::Scratch, x, &args))
+    let blocked = tc.st.terms.meta_v(Tier::Scratch, x, &args);
+    // ```haskell
+    // inst <- isInstantiatedMeta x
+    // if inst then instantiate (MetaV x es) else do
+    //   (m', v) <- newValueMeta DontRunMetaOccursCheck CmpLeq t
+    //   updateMetaVar m' (\mv -> mv { mvTwin = Just x })
+    //   cmp <- buildProblemConstraint_ (unblockOnMeta x)
+    //            (ValueCmp CmpEq (AsTermsOf t) v (MetaV x es))
+    //   listenToMeta (CheckConstraint i cmp) x
+    //   return v
+    // ```
+    //
+    // "We don't return the blocked term instead create a fresh metavariable
+    // that we compare against the blocked term once it's unblocked. This way
+    // blocked terms can be instantiated before they are unblocked, thus making
+    // constraint solving a bit more robust against instantiation order."
+    //
+    // The listener is an ordinary constraint blocked on `x` (see
+    // `monad::state::Constraints`), and it belongs to **no** problem, as
+    // `buildProblemConstraint_`'s empty problem set says: it must not keep the
+    // enclosing problem open.
+    //
+    // # Deviation from the Haskell original
+    //
+    // `DontRunMetaOccursCheck` is not reproduced: this port always runs the
+    // occurs check, which can only reject a solution upstream would accept
+    // (Agda issue 585), never the reverse.
+    if let MetaInstantiation::InstV(_) = tc.st.meta(x).instantiation {
+        return crate::reduce::instantiate(tc, blocked);
+    }
+    let (m2, v2) = new_value_meta(tc, ty)?;
+    tc.st.set_meta_twin(m2, Some(x));
+    let (as_kind, pty) = crate::conversion::promote_as(tc, crate::conversion::CompareAs::AsTermsOf(ty));
+    let lhs = tc.st.terms.promote(v2);
+    let rhs = tc.st.terms.promote(blocked);
+    let saved = tc.env.active_problems.take();
+    let r = crate::constraints::add_constraint(
+        tc,
+        Blocker::UnblockOnMeta(x),
+        crate::monad::state::Constraint::ValueCmp {
+            cmp: Comparison::CmpEq,
+            as_kind,
+            ty: pty,
+            lhs,
+            rhs,
+        },
+    );
+    tc.env.active_problems = saved;
+    r?;
+    Ok(v2)
 }
 
 /// `blockTypeOnProblem`.

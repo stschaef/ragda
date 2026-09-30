@@ -998,13 +998,16 @@ fn other_type_error(st: &TCState, k: &agda_tc::monad::base::TypeError) -> String
              `.err` in test/Fail contains [GenericError], so the constructor \
              carries no verdict this build will stand behind"
         ),
-        agda_tc::monad::base::TypeError::UnsolvedConstraints(cs) => format!(
+        agda_tc::monad::base::TypeError::UnsolvedConstraints(cs) => {
+            debug_constraints(st);
+            format!(
             "reported UnsolvedConstraints{{{}}}, but it is not a verdict this \
              build will stand behind (the constructor is not in agda-cli's \
              vetted table, so printing its name would be a guess at the \
              golden's tag)",
-            stuck_shapes(st, cs),
-        ),
+                stuck_shapes(st, cs),
+            )
+        }
         // `__IMPOSSIBLE__` carries the source location that raised it — that
         // is the whole point of `#[track_caller]` on
         // `monad::base::impossible` — and "Impossible" alone answers no
@@ -1086,6 +1089,32 @@ fn constructor_head(k: &agda_tc::monad::base::TypeError) -> String {
 fn head_of<T: std::fmt::Debug>(x: &T) -> String {
     let s = format!("{x:?}");
     s.split(['(', ' ', '{']).next().unwrap_or("").to_owned()
+}
+
+/// `RAGDA_DEBUG_CONSTRAINTS=1`: dump every live constraint to stderr, with its
+/// blocker and the raw terms it compares.  A diagnostic for this port's
+/// developers only; nothing reads its output.
+fn debug_constraints(st: &TCState) {
+    if !agda_tc::monad::base::debug_constraints_enabled() {
+        return;
+    }
+    use agda_tc::monad::state::Constraint as C;
+    let raw = |t: agda_tc::syntax_internal::TermId| {
+        agda_syntax::common::pretty::render(&agda_tc::pretty::raw_term(&st.terms, t))
+    };
+    for c in st.live_constraints() {
+        let pc = st.constraint(c);
+        let body = match &pc.constraint.value {
+            C::ValueCmp { cmp, ty, lhs, rhs, .. } => format!(
+                "ValueCmp {cmp:?} {} =?= {} : {}",
+                raw(lhs.get()),
+                raw(rhs.get()),
+                raw(ty.get().term)
+            ),
+            other => format!("{other:?}"),
+        };
+        eprintln!("[constraint {c:?}] problems {:?} blocked on {:?}: {body}", pc.problems, pc.unblocker);
+    }
 }
 
 /// The constructor and blocker of every constraint an `UnsolvedConstraints`
