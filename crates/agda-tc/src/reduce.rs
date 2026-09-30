@@ -2811,6 +2811,15 @@ impl Machine {
             _ => {
                 // Neutral or blocked.  `fallThrough` says a non-canonical
                 // scrutinee may still take the catch-all.
+                if crate::monad::base::debug_constraints_enabled() {
+                    eprintln!(
+                        "[match] stuck scrutinee in {:?}: fall_through={:?} catchall={} cons={}",
+                        m.f,
+                        bs.fall_through,
+                        bs.catchall_branch.is_some(),
+                        bs.con_branches.len()
+                    );
+                }
                 if bs.fall_through == Some(true) && bs.catchall_branch.is_some() {
                     return self.take_catchall_or_backtrack(tc, m, bs);
                 }

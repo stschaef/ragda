@@ -1276,9 +1276,13 @@ fn check_positivity(
             Positivity::NotStrictlyPositive { .. } => {
                 return type_error(tc, TypeError::NotStrictlyPositive(q));
             }
-            Positivity::CannotDecide { .. } => {
+            Positivity::CannotDecide { why, .. } => {
+                if crate::monad::base::debug_constraints_enabled() {
+                    eprintln!("[positivity] cannot decide {q:?}: {why:?}");
+                }
                 return Err(TCErr::NotImplemented(
-                    "the positivity checker met syntax it cannot analyse                      (TypeChecking/Positivity.hs); see Incompleteness",
+                    "the positivity checker met syntax it cannot analyse \
+                     (TypeChecking/Positivity.hs); see Incompleteness",
                 ));
             }
         }

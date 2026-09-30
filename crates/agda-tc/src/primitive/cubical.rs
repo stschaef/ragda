@@ -81,7 +81,7 @@ pub(super) fn lsuc(b: &mut Build<'_, '_>, l: TermId) -> TCM<TermId> {
 /// makes the result a partial element rather than a function.  Dropping either
 /// would make `Partial` a plain function type and silently admit a total
 /// element where a partial one is required.
-pub(super) fn ppi<F>(b: &mut Build<'_, '_>, name: &str, phi: TermId, body: F) -> TCM<Type>
+pub(crate) fn ppi<F>(b: &mut Build<'_, '_>, name: &str, phi: TermId, body: F) -> TCM<Type>
 where
     F: FnOnce(&mut Build<'_, '_>, u32) -> TCM<Type>,
 {

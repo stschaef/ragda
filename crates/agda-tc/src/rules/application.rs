@@ -877,7 +877,10 @@ fn infer_application_(
             return Ok((v, t));
         }
     };
-    let v = apply_head(tc, f, &st.elims)?;
+    // Issue #8683: the side conditions are checked in inference mode too
+    // (`Rules/Application.hs:265`).
+    let es = check_cubical_primitive_args(tc, f, st.elims)?;
+    let v = apply_head(tc, f, &es)?;
     Ok((v, st.fun_type))
 }
 
@@ -1112,6 +1115,8 @@ fn check_arguments_(
         Ok(st) => {
             let mut es = prefix.to_vec();
             es.extend_from_slice(&st.elims);
+            // `checkCubicalPrimitiveArgs mk st` (`Rules/Application.hs:439`).
+            let es = check_cubical_primitive_args(tc, k.head(), es)?;
             let v = apply_head(tc, k.head(), &es)?;
             match k {
                 ArgsContinuation::ApplyHead(_) => Ok(v),
@@ -1524,6 +1529,397 @@ fn persist_elims(tc: &mut Tc<'_>, es: &[Elim]) -> Box<[Elim]> {
 /* -------------------------------------------------------------------------- */
 /* Tests                                                                      */
 /* -------------------------------------------------------------------------- */
+
+
+/* -------------------------------------------------------------------------- */
+/* Cubical                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `cubicalPrimitiveArgsCheck` + `checkCubicalPrimitiveArgs`
+/// (`Rules/Application.hs:451`/`:473`): the side conditions on the arguments
+/// of the constrained cubical primitives.
+///
+/// ```haskell
+/// cubicalPrimitiveArgsCheck hd = case unScope hd of
+///     A.Def c -> loop c
+///       [ (builtinComp  , checkPrimComp )
+///       , (builtinHComp , checkPrimHComp)
+///       , (builtinTrans , checkPrimTrans)
+///       , (builtinPOr   , checkPOr      )
+///       , (builtin_glue , check_glue    )
+///       , (builtin_glueU, check_glueU   ) ]
+/// ```
+///
+/// These are soundness conditions, not decoration: without them
+/// `hcomp (λ i → λ { (i0 = i0) → a }) b` would inhabit `A` for any `a ≠ b`,
+/// `transp (λ i → Bool→Nat i) i1 x` would "transport" along a non-constant
+/// line at `φ = i1`, and a `primPOr` of two disagreeing systems would pick one.
+/// Each check is transcribed from its upstream function below; the argument
+/// whose correctness it certifies is replaced by a term blocked on the check,
+/// as `blockArg` does.
+///
+/// The head is recognised as upstream recognises it: an `A.Def` whose name is
+/// the one the primitive is bound to (`getNameOfConstrained`), which
+/// [`HeadApp::Def`] is.
+fn check_cubical_primitive_args(
+    tc: &mut Tc<'_>,
+    head: crate::monad::state::HeadApp,
+    es: Vec<Elim>,
+) -> TCM<Vec<Elim>> {
+    use agda_syntax::builtin::PrimitiveId as P;
+    let crate::monad::state::HeadApp::Def(q) = head else {
+        return Ok(es);
+    };
+    let Some(p) = [P::PrimComp, P::PrimHComp, P::PrimTrans, P::PrimPOr, P::Prim_glue, P::Prim_glueU]
+        .into_iter()
+        .find(|p| crate::monad::builtin::get_primitive_name(tc.st, *p) == Some(q))
+    else {
+        return Ok(es);
+    };
+    // `vs <- allApplyElims $ map' caElim cas`: an `IApply` or a projection in
+    // the spine means the check does not apply (`Nothing -> pure st`).
+    let mut vs: Vec<(crate::syntax_internal::ArgInfoId, TermId)> = Vec::with_capacity(es.len());
+    for e in &es {
+        match *e {
+            Elim::Apply(i, u) => vs.push((i, u)),
+            _ => return Ok(es),
+        }
+    }
+    let arity = match p {
+        P::PrimComp | P::PrimHComp => 5,
+        P::PrimTrans => 3,
+        P::PrimPOr => 6,
+        P::Prim_glue => 8,
+        _ => 6,
+    };
+    if vs.len() < arity {
+        return type_error(tc, TypeError::CubicalPrimitiveNotFullyApplied(q));
+    }
+    match p {
+        P::PrimComp => check_prim_comp(tc, &mut vs)?,
+        P::PrimHComp => check_prim_hcomp(tc, &mut vs)?,
+        P::PrimTrans => check_prim_trans(tc, &mut vs)?,
+        P::PrimPOr => check_p_or(tc, &mut vs)?,
+        P::Prim_glue => check_glue(tc, &mut vs)?,
+        _ => check_glue_u(tc, &mut vs)?,
+    }
+    Ok(vs.into_iter().map(|(i, u)| Elim::Apply(i, u)).collect())
+}
+
+/// `blockArg t r a m = fmap (a $>) $ blockTerm t $ m >> return (unArg a)`.
+fn block_arg(
+    tc: &mut Tc<'_>,
+    t: Type,
+    a: TermId,
+    m: impl FnOnce(&mut Tc<'_>) -> TCM<()>,
+) -> TCM<TermId> {
+    let pid = crate::constraints::new_problem(tc, m)?;
+    crate::meta_vars::block_term_on_problem(tc, t, a, pid)
+}
+
+/// `f `apply` [argN x]` (a visible, relevant application).
+fn apply_n(tc: &mut Tc<'_>, f: TermId, x: TermId) -> TermId {
+    let info = tc.st.terms.intern_arg_info(common::default_arg_info());
+    crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, f, &[Elim::Apply(info, x)])
+}
+
+/// `Lam info $ NoAbs "_" t`.
+fn const_lam(tc: &mut Tc<'_>, irrelevant: bool, t: TermId) -> TermId {
+    let info = crate::primitive::build::Build::new(tc).info(common::Hiding::NotHidden, irrelevant);
+    tc.st
+        .terms
+        .lam(Tier::Scratch, info, crate::syntax_internal::Abs::no_abs(agda_utils::intern("_"), t))
+}
+
+/// `el's l (primPartial <#> l <@> phi <@> a)`: `Partial φ A` at `SSet l`.
+fn partial_type(tc: &mut Tc<'_>, l: TermId, phi: TermId, a: TermId) -> TCM<Type> {
+    let partial =
+        crate::monad::builtin::get_builtin_(tc.st, agda_syntax::builtin::BuiltinId::BuiltinPartial)?;
+    let mut b = crate::primitive::build::Build::new(tc);
+    let t1 = b.happ(partial, l);
+    let t2 = b.app(t1, phi);
+    let t3 = b.app(t2, a);
+    Ok(b.els_at(l, t3))
+}
+
+/// ```haskell
+/// checkPrimComp c rs vs _ = case vs of
+///   l : a : phi : u : a0 : rest -> do
+///     iz <- Arg defaultArgInfo <$> intervalUnview IZero
+///     let lz = unArg l `apply` [iz]
+///         az = unArg a `apply` [iz]
+///     ty <- el's (pure lz) $ primPartial <#> pure lz <@> pure (unArg phi) <@> pure az
+///     bAz <- el' (pure $ lz) (pure $ az)
+///     a0 <- blockArg bAz (rs !!! 4) a0 $ do
+///       equalTerm ty (Lam defaultArgInfo $ NoAbs "_" $ unArg a0) (apply (unArg u) [iz])
+///     return $ l : a : phi : u : a0 : rest
+/// ```
+fn check_prim_comp(
+    tc: &mut Tc<'_>,
+    vs: &mut [(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let (l, a, phi, u, a0) = (vs[0].1, vs[1].1, vs[2].1, vs[3].1, vs[4].1);
+    let iz = crate::primitive::cubical::base::prim_izero(tc)?;
+    let lz = apply_n(tc, l, iz);
+    let az = apply_n(tc, a, iz);
+    let ty = partial_type(tc, lz, phi, az)?;
+    let baz = crate::primitive::build::Build::new(tc).el_at(lz, az);
+    let lhs = const_lam(tc, false, a0);
+    let rhs = apply_n(tc, u, iz);
+    vs[4].1 = block_arg(tc, baz, a0, |tc| crate::conversion::equal_term(tc, ty, lhs, rhs))?;
+    Ok(())
+}
+
+/// ```haskell
+/// checkPrimHComp c rs vs _ = case vs of
+///   l : a : phi : u : a0 : rest -> do
+///     iz <- Arg defaultArgInfo <$> intervalUnview IZero
+///     ty <- el's (pure (unArg l)) $ primPartial <#> pure (unArg l) <@> pure (unArg phi) <@> pure (unArg a)
+///     bA <- el' (pure $ unArg l) (pure $ unArg a)
+///     a0 <- blockArg bA (rs !!! 4) a0 $ do
+///       equalTerm ty (Lam defaultArgInfo $ NoAbs "_" $ unArg a0) (apply (unArg u) [iz])
+///     return $ l : a : phi : u : a0 : rest
+/// ```
+fn check_prim_hcomp(
+    tc: &mut Tc<'_>,
+    vs: &mut [(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let (l, a, phi, u, a0) = (vs[0].1, vs[1].1, vs[2].1, vs[3].1, vs[4].1);
+    let iz = crate::primitive::cubical::base::prim_izero(tc)?;
+    let ty = partial_type(tc, l, phi, a)?;
+    let ba = crate::primitive::build::Build::new(tc).el_at(l, a);
+    let lhs = const_lam(tc, false, a0);
+    let rhs = apply_n(tc, u, iz);
+    vs[4].1 = block_arg(tc, ba, a0, |tc| crate::conversion::equal_term(tc, ty, lhs, rhs))?;
+    Ok(())
+}
+
+/// ```haskell
+/// checkPrimTrans c rs vs _ = case vs of
+///   l : a : phi : rest -> do
+///     iz <- Arg defaultArgInfo <$> intervalUnview IZero
+///     ty <- runNamesT [] $ do
+///       l <- open $ unArg l
+///       nPi' "i" primIntervalType $ \ i -> (sort . tmSort <$> (l <@> i))
+///     a <- blockArg ty (rs !!! 1) a $ do
+///       equalTermOnFace (unArg phi) ty (unArg a) (Lam defaultArgInfo $ NoAbs "_" $ apply (unArg a) [iz])
+///     return $ l : a : phi : rest
+/// ```
+fn check_prim_trans(
+    tc: &mut Tc<'_>,
+    vs: &mut [(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let (l, a, phi) = (vs[0].1, vs[1].1, vs[2].1);
+    let iz = crate::primitive::cubical::base::prim_izero(tc)?;
+    let ity = crate::primitive::cubical::base::prim_interval_type(tc)?;
+    let ty = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let lo = b.open(l);
+        b.npi("i", ity, |b, i| {
+            let lv = b.get(lo);
+            let iv = b.var(i);
+            let li = b.app(lv, iv);
+            let s = b.tm_sort(li);
+            Ok(b.sort_as_type(s))
+        })?
+    };
+    let az = apply_n(tc, a, iz);
+    let rhs = const_lam(tc, false, az);
+    vs[1].1 = block_arg(tc, ty, a, |tc| {
+        crate::conversion::equal_term_on_face(tc, phi, ty, a, rhs)
+    })?;
+    Ok(())
+}
+
+/// ```haskell
+/// checkPOr c rs vs _ = case vs of
+///   l : phi1 : phi2 : a : u : v : rest -> do
+///     phi <- intervalUnview (IMin phi1 phi2)
+///     t1 <- runNamesT [] $ do
+///       l <- open . unArg $ l;  a <- open . unArg $ a
+///       psi <- open =<< intervalUnview (IMax phi1 phi2)
+///       pPi' "o" psi $ \ o -> el' l (a <..> o)
+///     tv <- runNamesT [] $ do
+///       … pPi' "o" phi2 $ \ o -> el' l (a <..> (cl primIsOne2 <@> phi1 <@> phi2 <@> o))
+///     v <- blockArg tv (rs !!! 5) v $ equalTermOnFace phi t1 (unArg u) (unArg v)
+///     return $ l : phi1 : phi2 : a : u : v : rest
+/// ```
+fn check_p_or(
+    tc: &mut Tc<'_>,
+    vs: &mut [(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let (l, phi1, phi2, a, u, v) = (vs[0].1, vs[1].1, vs[2].1, vs[3].1, vs[4].1, vs[5].1);
+    let phi = crate::primitive::cubical::base::imin(tc, phi1, phi2)?;
+    let psi = crate::primitive::cubical::base::imax(tc, phi1, phi2)?;
+    let t1 = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let (lo, ao) = (b.open(l), b.open(a));
+        crate::primitive::cubical::ppi(&mut b, "o", psi, |b, o| {
+            let (lv, av, ov) = (b.get(lo), b.get(ao), b.var(o));
+            let ao2 = b.iapp(av, ov);
+            Ok(b.el_at(lv, ao2))
+        })?
+    };
+    let is_one2 =
+        crate::monad::builtin::get_builtin_(tc.st, agda_syntax::builtin::BuiltinId::BuiltinIsOne2)?;
+    let tv = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let (lo, ao, p1, p2) = (b.open(l), b.open(a), b.open(phi1), b.open(phi2));
+        crate::primitive::cubical::ppi(&mut b, "o", phi2, |b, o| {
+            let (lv, av, p1v, p2v, ov) = (b.get(lo), b.get(ao), b.get(p1), b.get(p2), b.var(o));
+            let w = b.app(is_one2, p1v);
+            let w = b.app(w, p2v);
+            let w = b.app(w, ov);
+            let ao2 = b.iapp(av, w);
+            Ok(b.el_at(lv, ao2))
+        })?
+    };
+    vs[5].1 = block_arg(tc, tv, v, |tc| {
+        crate::conversion::equal_term_on_face(tc, phi, t1, u, v)
+    })?;
+    Ok(())
+}
+
+/// ```haskell
+/// check_glue c rs vs _ = case vs of
+///   la : lb : bA : phi : bT : e : t : a : rest -> do
+///     v <- runNamesT [] $ do
+///       …
+///       let f o = cl primEquivFun <#> lb <#> la <#> (bT <..> o) <#> bA <@> (e <..> o)
+///       glam defaultIrrelevantArgInfo "o" $ \ o -> f o <@> (t <..> o)
+///     ty <- runNamesT [] $ do
+///       … el's lb $ cl primPartialP <#> lb <@> phi <@> glam defaultIrrelevantArgInfo "o" (\ _ -> bA)
+///     let a' = Lam defaultIrrelevantArgInfo (NoAbs "o" $ unArg a)
+///     ta <- el' (pure $ unArg la) (pure $ unArg bA)
+///     a <- blockArg ta (rs !!! 7) a $ equalTerm ty a' v
+///     return $ la : lb : bA : phi : bT : e : t : a : rest
+/// ```
+fn check_glue(
+    tc: &mut Tc<'_>,
+    vs: &mut [(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let (la, lb, ba, phi, bt, e, t, a) = (
+        vs[0].1, vs[1].1, vs[2].1, vs[3].1, vs[4].1, vs[5].1, vs[6].1, vs[7].1,
+    );
+    let equiv_fun =
+        crate::monad::builtin::get_builtin_(tc.st, agda_syntax::builtin::BuiltinId::BuiltinEquivFun)?;
+    let partial_p =
+        crate::monad::builtin::get_builtin_(tc.st, agda_syntax::builtin::BuiltinId::BuiltinPartialP)?;
+    let v = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let (lao, lbo, bao, bto, eo, to) =
+            (b.open(la), b.open(lb), b.open(ba), b.open(bt), b.open(e), b.open(t));
+        b.ilam("o", |b, o| {
+            let (lav, lbv, bav, btv, ev, tv, ov) =
+                (b.get(lao), b.get(lbo), b.get(bao), b.get(bto), b.get(eo), b.get(to), b.var(o));
+            let f = b.happ(equiv_fun, lbv);
+            let f = b.happ(f, lav);
+            let bto_ = b.iapp(btv, ov);
+            let f = b.happ(f, bto_);
+            let f = b.happ(f, bav);
+            let eo_ = b.iapp(ev, ov);
+            let f = b.app(f, eo_);
+            let to_ = b.iapp(tv, ov);
+            Ok(b.app(f, to_))
+        })?
+    };
+    let ty = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let bao = b.open(ba);
+        let fam = b.ilam("o", |b, _| Ok(b.get(bao)))?;
+        let t1 = b.happ(partial_p, lb);
+        let t2 = b.app(t1, phi);
+        let t3 = b.app(t2, fam);
+        b.els_at(lb, t3)
+    };
+    let a2 = const_lam(tc, true, a);
+    let ta = crate::primitive::build::Build::new(tc).el_at(la, ba);
+    vs[7].1 = block_arg(tc, ta, a, |tc| crate::conversion::equal_term(tc, ty, a2, v))?;
+    Ok(())
+}
+
+/// ```haskell
+/// check_glueU c rs vs _ = case vs of
+///   la : phi : bT : bA : t : a : rest -> do
+///     v <- runNamesT [] $ do
+///       …
+///       let f o = cl primTrans <#> lam "i" (const la)
+///                   <@> lam "i" (\ i -> bT <@> (cl primINeg <@> i) <..> o) <@> cl primIZero
+///       glam defaultIrrelevantArgInfo "o" $ \ o -> f o <@> (t <..> o)
+///     ty <- runNamesT [] $ do … pPi' "o" phi $ \ o -> el' la (bT <@> cl primIZero <..> o)
+///     let a' = Lam defaultIrrelevantArgInfo (NoAbs "o" $ unArg a)
+///     ta <- runNamesT [] $ do
+///       … el' la (cl primSubOut <#> (cl primLevelSuc <@> la) <#> (Sort . tmSort <$> la)
+///                              <#> phi <#> (bT <@> cl primIZero) <@> bA)
+///     a <- blockArg ta (rs !!! 5) a $ equalTerm ty a' v
+///     return $ la : phi : bT : bA : t : a : rest
+/// ```
+fn check_glue_u(
+    tc: &mut Tc<'_>,
+    vs: &mut [(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    use agda_syntax::builtin::PrimitiveId as P;
+    let (la, phi, bt, ba, t, a) = (vs[0].1, vs[1].1, vs[2].1, vs[3].1, vs[4].1, vs[5].1);
+    let prim = |tc: &mut Tc<'_>, p: P| -> TCM<TermId> {
+        let Some(q) = crate::monad::builtin::get_primitive_name(tc.st, p) else {
+            return Err(TCErr::NotImplemented(
+                "prim^glueU's side condition needs primTransp, primINeg and primSubOut bound",
+            ));
+        };
+        Ok(tc.st.terms.def(Tier::Scratch, q, &[]))
+    };
+    let trans = prim(tc, P::PrimTrans)?;
+    let ineg = prim(tc, P::PrimINeg)?;
+    let sub_out = prim(tc, P::PrimSubOut)?;
+    let iz = crate::primitive::cubical::base::prim_izero(tc)?;
+    let lsuc = crate::monad::builtin::get_builtin_(tc.st, agda_syntax::builtin::BuiltinId::BuiltinLevelSuc)?;
+    let v = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let (lao, bto, to) = (b.open(la), b.open(bt), b.open(t));
+        b.ilam("o", |b, o| {
+            let fam_l = b.lam("i", |b, _| Ok(b.get(lao)))?;
+            let fam = b.lam("i", |b, i| {
+                let (btv, iv) = (b.get(bto), b.var(i));
+                let ni = b.app(ineg, iv);
+                let t1 = b.app(btv, ni);
+                let ov = b.var(o);
+                Ok(b.iapp(t1, ov))
+            })?;
+            let f = b.happ(trans, fam_l);
+            let f = b.app(f, fam);
+            let f = b.app(f, iz);
+            let (tv, ov) = (b.get(to), b.var(o));
+            let to_ = b.iapp(tv, ov);
+            Ok(b.app(f, to_))
+        })?
+    };
+    let ty = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let (lao, bto) = (b.open(la), b.open(bt));
+        crate::primitive::cubical::ppi(&mut b, "o", phi, |b, o| {
+            let (lav, btv, ov) = (b.get(lao), b.get(bto), b.var(o));
+            let t1 = b.app(btv, iz);
+            let t2 = b.iapp(t1, ov);
+            Ok(b.el_at(lav, t2))
+        })?
+    };
+    let a2 = const_lam(tc, true, a);
+    let ta = {
+        let mut b = crate::primitive::build::Build::new(tc);
+        let sl = b.app(lsuc, la);
+        let s = b.tm_sort(la);
+        let set_la = b.tc.st.terms.sort_term(Tier::Scratch, s);
+        let bt0 = b.app(bt, iz);
+        let t1 = b.happ(sub_out, sl);
+        let t2 = b.happ(t1, set_la);
+        let t3 = b.happ(t2, phi);
+        let t4 = b.happ(t3, bt0);
+        let t5 = b.app(t4, ba);
+        b.el_at(la, t5)
+    };
+    vs[5].1 = block_arg(tc, ta, a, |tc| crate::conversion::equal_term(tc, ty, a2, v))?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

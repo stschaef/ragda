@@ -917,9 +917,23 @@ fn equal_fun(
 ) -> TCM<()> {
     let d = *tc.st.terms.dom(dom);
     if d.is_finite {
-        // A partial type `IsOne φ → B`: elements are compared on the face φ.
-        // Recognising `primIsOne` needs the builtin table, so this falls back
-        // to the ordinary function case; see `cubical`'s module header.
+        // ```haskell
+        // equalFun s a@(Pi dom b) m n | domIsFinite dom = do
+        //    mp <- fmap getPrimName <$> getBuiltin' builtinIsOne
+        //    let dom' = set dIsFinite False dom
+        //    let asFn = El s (Pi dom' b)
+        //    case unEl $ unDom dom of
+        //       Def q [Apply phi]
+        //           | Just q == mp -> compareTermOnFace cmp (unArg phi) asFn m n
+        //       _                  -> equalFun s (unEl asFn) m n
+        // ```
+        //
+        // A partial element `u : Partial φ A` is only defined on the face `φ`,
+        // so two of them are equal when they agree *there*.  Comparing them
+        // everywhere rejected `hcomp (doubleComp-faces p r i) (q i)` in
+        // `Cubical.Foundations.Prelude`, whose faces agree with the base only
+        // on `i ∨ ~ i` -- a false rejection of the cubical library's first
+        // real definition.
         let dom2 = tc.st.terms.alloc_dom(
             Tier::Scratch,
             crate::syntax_internal::Dom {
@@ -927,6 +941,20 @@ fn equal_fun(
                 ..d
             },
         );
+        let is_one = crate::monad::builtin::get_builtin_name(
+            tc.st,
+            agda_syntax::builtin::BuiltinId::BuiltinIsOne,
+        );
+        let dt = tc.st.terms.dom(dom).as_type().term;
+        if let Term::Def(q, _) = tc.st.terms.term(dt) {
+            if Some(q) == is_one {
+                if let [Elim::Apply(_, phi)] = tc.st.terms.spine(dt)[..] {
+                    let pi = tc.st.terms.pi(Tier::Scratch, dom2, cod);
+                    let as_fn = Type { sort: s, term: pi };
+                    return compare_term_on_face(tc, cmp, phi, as_fn, m, n);
+                }
+            }
+        }
         return equal_fun_plain(tc, cmp, s, dom2, cod, m, n);
     }
     equal_fun_plain(tc, cmp, s, dom, cod, m, n)

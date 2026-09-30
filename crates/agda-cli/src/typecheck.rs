@@ -909,6 +909,23 @@ fn verdict_with(
     // upstream's", and printing an `ErrorName` that no golden contains is the
     // same mistake in a different place.
     if let TCErr::TypeError(data) = &err {
+        if agda_tc::monad::base::debug_constraints_enabled() {
+            eprintln!(
+                "[type error] {:?} at {:?}\n  call: {}",
+                data.kind,
+                st.side.range(data.range),
+                format!("{:?}", data.call).chars().take(2000).collect::<String>()
+            );
+            if let agda_tc::monad::base::TypeError::UnequalTerms { lhs, rhs, ty, .. } = &data.kind {
+                let raw = |t: agda_tc::syntax_internal::TermId| {
+                    agda_syntax::common::pretty::render(&agda_tc::pretty::raw_term(&st.terms, t))
+                };
+                eprintln!("  lhs: {}\n  rhs: {}", raw(lhs.get()), raw(rhs.get()));
+                if let Some(t) = ty {
+                    eprintln!("  ty:  {}", raw(t.get().term));
+                }
+            }
+        }
         if let Some(name) = type_error_name(&data.kind) {
             return Verdict::Error {
                 name,
@@ -1111,6 +1128,11 @@ fn debug_constraints(st: &TCState) {
                 raw(rhs.get()),
                 raw(ty.get().term)
             ),
+            C::LevelCmp { cmp, lhs, rhs } => format!(
+                "LevelCmp {cmp:?} {} =?= {}",
+                raw(lhs.get()),
+                raw(rhs.get())
+            ),
             other => format!("{other:?}"),
         };
         eprintln!("[constraint {c:?}] problems {:?} blocked on {:?}: {body}", pc.problems, pc.unblocker);
@@ -1271,6 +1293,9 @@ const NAMES: &[&str] = &[
     // `agda_tc::monad::signature::apply_section_`, `applySection'`'s guard
     // (`Monad/Signature.hs:565`) -- `test/Fail/Issue2446`.
     "TriedToCopyConstrainedPrim",
+    // `rules::application::check_cubical_primitive_args`, upstream's
+    // `checkPrimComp` & co.'s `_ ->` arm.
+    "CubicalPrimitiveNotFullyApplied",
     "MetaCannotDependOn",
     // `MetaOccursInItself` was here; upstream deleted the error in 2024 (see
     // the note at the end of this table).

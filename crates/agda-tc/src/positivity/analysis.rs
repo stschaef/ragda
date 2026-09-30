@@ -185,7 +185,7 @@ pub struct Start {
 /* -------------------------------------------------------------------------- */
 
 /// One item of the traversal's worklist.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Work {
     Term(TermId, Ctx),
     Type(Type, Ctx),
@@ -193,6 +193,38 @@ enum Work {
     Level(LevelId, Ctx),
     Dom(DomId, Ctx),
     Elim(Elim, Ctx),
+    /// `unSpine (h es[..end])`, analysed without building it; see
+    /// [`SpineHead`].
+    Spined(SpineHead, std::rc::Rc<[Elim]>, usize, Ctx),
+}
+
+/// The head of a spine that `unSpine` has to take apart: `hasElims`'s three
+/// cases.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `occurrences` begins with `unSpine`, which rewrites
+/// `h [as, Proj p, bs]` into `Def p [Apply (h as), bs]`.  This traversal is
+/// read-only over the arena and cannot build that term, so the rewrite is
+/// represented instead: `Spined(h, es, end)` stands for `unSpine (h es[..end])`,
+/// and an argument that would be the rebuilt inner application is an
+/// [`SArg::Inner`] pointing at a shorter prefix of the same spine.  The
+/// occurrences found are the ones upstream finds: each argument is attributed
+/// to the definition `unSpine` would make it an argument of.
+#[derive(Clone, Copy, Debug)]
+enum SpineHead {
+    Var(u32),
+    Def(QNameId),
+    MetaV,
+}
+
+/// One argument of a (possibly unspined) application.
+#[derive(Clone, Debug)]
+enum SArg {
+    E(Elim),
+    /// `Apply (h es[..end])`, the application `unSpine` moves under a
+    /// projection.
+    Inner(SpineHead, std::rc::Rc<[Elim]>, usize),
 }
 
 /* -------------------------------------------------------------------------- */
@@ -378,6 +410,7 @@ impl<'a> Analyser<'a> {
                 Work::Level(l, ctx) => self.level(l, ctx),
                 Work::Dom(d, ctx) => self.dom(d, ctx),
                 Work::Elim(e, ctx) => self.elim(e, ctx),
+                Work::Spined(h, es, end, ctx) => self.spined(h, &es, end, ctx),
             }
         }
     }
@@ -417,18 +450,52 @@ impl<'a> Analyser<'a> {
         }
     }
 
-    /// Does this spine contain a projection?
+    /// Push one argument for analysis under `ctx`.
+    fn push_arg(&mut self, a: &SArg, ctx: Ctx) {
+        match a {
+            SArg::E(e) => self.work.push(Work::Elim(*e, ctx)),
+            SArg::Inner(h, es, end) => self.work.push(Work::Spined(*h, es.clone(), *end, ctx)),
+        }
+    }
+
+    /// `occurrences (unSpine (h es[..end]))`:
     ///
-    /// Upstream's `unSpine` rewrites `Def f [.., Proj p, ..]` into
-    /// `Def p [Apply (Def f [..]), ..]`, which changes *which* definition each
-    /// remaining argument belongs to.  Emulating that faithfully means
-    /// allocating terms, which this read-only traversal cannot do, and
-    /// pretending the projection is not there would attribute arguments to the
-    /// wrong definition — in either direction, so not conservatively.
+    /// ```haskell
+    /// loop h res (Proj o f : es') = loop (Def f) [Apply (h (reverse res))] es'
+    /// ```
     ///
-    /// So a spine with a projection is a gap.  It is recorded as one.
-    fn spine_has_projection(&self, es: &[Elim]) -> bool {
-        es.iter().any(|e| matches!(e, Elim::Proj(_, _)))
+    /// The *last* projection in the prefix is the outermost head: everything
+    /// before it becomes that projection's first argument, everything after it
+    /// its remaining arguments.
+    fn spined(&mut self, h: SpineHead, es: &std::rc::Rc<[Elim]>, end: usize, ctx: Ctx) {
+        let last_proj = es[..end]
+            .iter()
+            .rposition(|e| matches!(e, Elim::Proj(..)));
+        match last_proj {
+            None => {
+                let args: Vec<SArg> = es[..end].iter().map(|e| SArg::E(*e)).collect();
+                match h {
+                    SpineHead::Var(x) => self.var(x, &args, ctx),
+                    SpineHead::Def(q) => self.def(q, &args, ctx),
+                    SpineHead::MetaV => {
+                        // `MetaV m es -> underPathSetOcc MetaArg Mixed (occurrences es)`.
+                        let c = self.under_path_set_occ(ctx, Step::MetaArg, Occurrence::Mixed);
+                        for a in &args {
+                            self.push_arg(a, c);
+                        }
+                    }
+                }
+            }
+            Some(k) => {
+                let Elim::Proj(_, p) = es[k] else {
+                    unreachable!("rposition found a projection")
+                };
+                let mut args: Vec<SArg> = Vec::with_capacity(end - k);
+                args.push(SArg::Inner(h, es.clone(), k));
+                args.extend(es[k + 1..end].iter().map(|e| SArg::E(*e)));
+                self.def(p, &args, ctx);
+            }
+        }
     }
 
     fn term(&mut self, t: TermId, ctx: Ctx) {
@@ -436,20 +503,14 @@ impl<'a> Analyser<'a> {
         let tier = Tier::of(t.raw());
         match term {
             Term::Var(x, es) => {
-                let es: Vec<Elim> = self.st.terms.elims(tier, es).to_vec();
-                if self.spine_has_projection(&es) {
-                    self.give_up(Incompleteness::Unported("projection in a Var spine"), ctx);
-                    return;
-                }
-                self.var(x, &es, ctx);
+                let es: std::rc::Rc<[Elim]> = self.st.terms.elims(tier, es).into();
+                let n = es.len();
+                self.spined(SpineHead::Var(x), &es, n, ctx);
             }
             Term::Def(q, es) => {
-                let es: Vec<Elim> = self.st.terms.elims(tier, es).to_vec();
-                if self.spine_has_projection(&es) {
-                    self.give_up(Incompleteness::Unported("projection in a Def spine"), ctx);
-                    return;
-                }
-                self.def(q, &es, ctx);
+                let es: std::rc::Rc<[Elim]> = self.st.terms.elims(tier, es).into();
+                let n = es.len();
+                self.spined(SpineHead::Def(q), &es, n, ctx);
             }
             Term::Con(_, _, es) => {
                 // `Con _ _ es -> occurrences es`: the constructor head
@@ -464,12 +525,9 @@ impl<'a> Analyser<'a> {
                 }
             }
             Term::MetaV(_, es) => {
-                // `MetaV m es -> underPathSetOcc MetaArg Mixed (occurrences es)`.
-                let es: Vec<Elim> = self.st.terms.elims(tier, es).to_vec();
-                let ctx = self.under_path_set_occ(ctx, Step::MetaArg, Occurrence::Mixed);
-                for e in es {
-                    self.work.push(Work::Elim(e, ctx));
-                }
+                let es: std::rc::Rc<[Elim]> = self.st.terms.elims(tier, es).into();
+                let n = es.len();
+                self.spined(SpineHead::MetaV, &es, n, ctx);
             }
             Term::Pi(d, b) => {
                 // `Pi a b -> underPathOcc LeftOfArrow JustNeg (occurrences a)
@@ -509,7 +567,7 @@ impl<'a> Analyser<'a> {
     }
 
     /// `Var x es`.
-    fn var(&mut self, x: u32, es: &[Elim], ctx: Ctx) {
+    fn var(&mut self, x: u32, es: &[SArg], ctx: Ctx) {
         if x < ctx.locals {
             // A locally bound variable: we record no occurrence for the
             // variable itself, and every argument is `Mixed` — we know nothing
@@ -518,7 +576,7 @@ impl<'a> Analyser<'a> {
             for (i, e) in es.iter().enumerate() {
                 let i = u32::try_from(i).unwrap_or(u32::MAX);
                 let c = self.under_path(inner, Step::VarArg(i, Occurrence::Mixed));
-                self.work.push(Work::Elim(*e, c));
+                self.push_arg(e, c);
             }
             return;
         }
@@ -550,19 +608,19 @@ impl<'a> Analyser<'a> {
                 continue;
             }
             let c = self.under_path_occ(ctx, Step::VarArg(iu, p), p);
-            self.work.push(Work::Elim(*e, c));
+            self.push_arg(e, c);
         }
     }
 
     /// `Def d es`.
-    fn def(&mut self, d: QNameId, es: &[Elim], ctx: Ctx) {
+    fn def(&mut self, d: QNameId, es: &[SArg], ctx: Ctx) {
         // `∞`: its principal argument is guarded.
         if self.inf == Some(d) {
             match es.len() {
                 0 | 1 => {}
                 2 => {
                     let c = self.under_path_occ(ctx, Step::UnderInf, Occurrence::GuardPos);
-                    self.work.push(Work::Elim(es[1], c));
+                    self.push_arg(&es[1], c);
                 }
                 _ => self.give_up(Incompleteness::UnsupportedTerm("over-applied ∞"), ctx),
             }
@@ -577,7 +635,7 @@ impl<'a> Analyser<'a> {
     }
 
     /// A definition in the same mutual block.
-    fn def_mutual(&mut self, d: QNameId, arity: u32, es: &[Elim], ctx: Ctx) {
+    fn def_mutual(&mut self, d: QNameId, arity: u32, es: &[SArg], ctx: Ctx) {
         let range = Range::default();
         self.add_edge(range.clone(), Node::DefNode(d), ctx);
         if es.is_empty() {
@@ -609,13 +667,13 @@ impl<'a> Analyser<'a> {
             }
             let mut c = self.under_path_set_occ(ctx, Step::MutDefArg(d, iu), def_occ);
             c.target = Node::ArgNode(d, iu);
-            self.work.push(Work::Elim(*e, c));
+            self.push_arg(e, c);
         }
     }
 
     /// A definition from outside the block: its `defArgOccurrences` are
     /// already known.
-    fn def_external(&mut self, d: QNameId, es: &[Elim], ctx: Ctx) {
+    fn def_external(&mut self, d: QNameId, es: &[SArg], ctx: Ctx) {
         let Some(def) = self.st.def_id(d).and_then(|i| self.st.definition(i)) else {
             self.give_up(Incompleteness::MissingDefinition("applied definition"), ctx);
             return;
@@ -626,7 +684,7 @@ impl<'a> Analyser<'a> {
             for (i, e) in es.iter().enumerate() {
                 let iu = u32::try_from(i).unwrap_or(u32::MAX);
                 let c = self.under_path_occ(ctx, Step::DefArg(d, iu), Occurrence::StrictPos);
-                self.work.push(Work::Elim(*e, c));
+                self.push_arg(e, c);
             }
             return;
         }
@@ -650,7 +708,7 @@ impl<'a> Analyser<'a> {
                 continue;
             }
             let c = self.under_path_occ(outer, Step::DefArg(d, iu), p);
-            self.work.push(Work::Elim(*e, c));
+            self.push_arg(e, c);
         }
     }
 
@@ -714,12 +772,9 @@ impl<'a> Analyser<'a> {
                 }
             }
             Sort::DefS(q, es) => {
-                let es: Vec<Elim> = self.st.terms.elims(tier, es).to_vec();
-                if self.spine_has_projection(&es) {
-                    self.give_up(Incompleteness::Unported("projection in a DefS spine"), ctx);
-                    return;
-                }
-                self.def(q, &es, ctx);
+                let es: std::rc::Rc<[Elim]> = self.st.terms.elims(tier, es).into();
+                let n = es.len();
+                self.spined(SpineHead::Def(q), &es, n, ctx);
             }
             Sort::DummyS(_) => {}
         }

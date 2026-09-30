@@ -1410,6 +1410,23 @@ fn compute_generalization(
     // generalised.  Refuse rather than skip it: without the rewrite those metas
     // keep a dependency on the record variable that is about to disappear.
     if sorted.len() != all_sorted.len() {
+        if crate::monad::base::debug_constraints_enabled() {
+            for m in all_sorted.iter().filter(|m| !gen_set.contains(m)) {
+                let ty = match &tc.st.meta(*m).judgement {
+                    crate::monad::base::Judgement::HasType { ty, .. } => {
+                        agda_syntax::common::pretty::render(&crate::pretty::raw_term(
+                            &tc.st.terms,
+                            ty.ty.term,
+                        ))
+                    }
+                    _ => "(sort)".to_owned(),
+                };
+                eprintln!("[generalize] unsolved non-generalised meta {m:?} : {ty}");
+            }
+            for c in tc.st.live_constraints().collect::<Vec<_>>() {
+                eprintln!("[generalize]   live constraint {c:?}: {:?}", tc.st.constraint(c).unblocker);
+            }
+        }
         return Err(TCErr::NotImplemented(
             "generalisation that leaves an unsolved meta behind \
              (Generalize.hs pruneUnsolvedMetas, issue #3672)",

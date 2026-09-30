@@ -1089,10 +1089,25 @@ fn is_lazy_con(p: &Pattern<Symbol>) -> bool {
 /// `splitOn`.
 fn split_on(tc: &mut Tc<'_>, single: bool, n: usize, cs: &[Cl]) -> TCM<Case<Vec<Cl>>> {
     let expanded = expand_catchalls(tc, single, n, cs)?;
+    // `mconcat` is `foldr (<>) mempty`: `c1 <> (c2 <> (… <> mempty))`.
+    //
+    // **The fold direction is observable**, because `<>` on `fallThrough` is
+    // left-biased (`combine Nothing b' = b` returns the *left* `Nothing`).  A
+    // left fold from `mempty` put `mempty`'s `Nothing` on the left of every
+    // merge and so erased every `fallThrough = Just True` a face pattern
+    // contributed: a system such as
+    //
+    //     f φ i a (φ = i1) = a ; f φ i a (i = i0) = a
+    //
+    // was stuck on a neutral `φ` instead of falling through to its `(i = i0)`
+    // clause, and `hfill` in `Cubical.Core.Primitives` failed its `hcomp`
+    // side condition.  Folding from the right keeps `mempty` on the right,
+    // where it is the identity, and keeps the clauses in order in every
+    // merged branch.
     let mut acc: Case<Vec<Cl>> = Case::empty();
-    for cl in expanded {
+    for cl in expanded.into_iter().rev() {
         let one = split_c(&tc.st.terms, n, cl).map(&mut |c: Cl| vec![c]);
-        acc = acc.union(one, &mut |mut a: Vec<Cl>, b: Vec<Cl>| {
+        acc = one.union(acc, &mut |mut a: Vec<Cl>, b: Vec<Cl>| {
             a.extend(b);
             a
         });

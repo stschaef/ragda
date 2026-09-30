@@ -694,6 +694,10 @@ pub enum TypeError {
     /// `PatternInPathLambda` (`Rules/Term.hs:470`): `λ (p) → e` against a
     /// path type.
     PatternInPathLambda,
+    /// `CubicalPrimitiveNotFullyApplied QName` (`Rules/Application.hs`): a
+    /// constrained cubical primitive applied to too few arguments for its
+    /// side condition to be checked.
+    CubicalPrimitiveNotFullyApplied(QNameId),
     /// `SplitOnPartial (Dom Type)` (`Rules/LHS.hs:1200`).
     ///
     /// `unless (domIsFinite dom) $ softTypeError $ SplitOnPartial dom`: a face

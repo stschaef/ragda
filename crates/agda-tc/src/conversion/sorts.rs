@@ -1234,6 +1234,18 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
             };
             t
         }
+        // `MetaV x es -> do a <- metaType x; sortOfE a (MetaV x) es`.
+        //
+        // # This arm was missing
+        //
+        // A generalisable `variable A : Set ℓ` is a *meta* while the signature
+        // that mentions it is checked, so `x ≡ x` for `x : A` solves `_≡_`'s
+        // implicit `?B := A` with a meta as the solution.  `checkSolutionSort`
+        // is what then gives `?l := ℓ`, and without this arm it saw `None` and
+        // did nothing: `?l` was generalised as a *further* variable, abstracted
+        // over `x`, and every use of the definition left an unsolvable
+        // `LevelCmp` behind (`Cubical.Foundations.Prelude`'s `_∙∙_∙∙_`).
+        Term::MetaV(x, _) => crate::meta_vars::meta_type(tc, x)?,
         _ => return Ok(None),
     };
     // `sortOfE`: apply the eliminations one at a time, reducing the type
