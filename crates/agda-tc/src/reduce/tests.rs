@@ -240,7 +240,7 @@ impl Fix {
 /// third wrong claim in the design document was "route through the pretty
 /// printer", and a test that depends on the printer's layout is a test of the
 /// printer.
-fn show_term(terms: &Terms, t: TermId) -> String {
+pub(super) fn show_term(terms: &Terms, t: TermId) -> String {
     let mut s = String::new();
     go(terms, t, &mut s);
     fn go(terms: &Terms, t: TermId, out: &mut String) {

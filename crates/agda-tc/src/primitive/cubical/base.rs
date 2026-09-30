@@ -105,3 +105,151 @@ pub fn ineg(tc: &mut Tc<'_>, x: TermId) -> TCM<TermId> {
     interval_unview(tc, IntervalView::INeg(x))
         .ok_or(TCErr::NotImplemented("primINeg is not bound"))
 }
+
+/* -------------------------------------------------------------------------- */
+/* Kan operations: the data, and the system builder                           */
+/* -------------------------------------------------------------------------- */
+
+/// `Command`: which of the two Kan operations `primTransHComp` is running.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Command {
+    DoTransp,
+    DoHComp,
+}
+
+/// `KanOperation`: the data of a `transp` or an `hcomp` problem.
+///
+/// ```haskell
+/// data KanOperation
+///   = TranspOp { kanOpCofib :: Blocked (Arg Term), kanOpBase :: Arg Term }
+///   | HCompOp  { kanOpCofib :: Blocked (Arg Term), kanOpSides :: Arg Term
+///              , kanOpBase  :: Arg Term }
+/// ```
+///
+/// # Deviation from the Haskell original
+///
+/// The cofibration's `Blocked` wrapper and the `Arg`s are dropped: every
+/// reader of a `KanOperation` in the ported builders (`doPiKanOp`,
+/// `doPathPKanOp`) uses `unArg . ignoreBlocking` of the cofibration and
+/// `unArg` of the rest, and the blocking information is kept by the caller in
+/// [`crate::reduce`], which is where a stuck result is assembled.
+#[derive(Clone, Copy, Debug)]
+pub enum KanOperation {
+    TranspOp {
+        /// `kanOpCofib`: where the transport is the identity.
+        cofib: TermId,
+        /// `kanOpBase`: the element of the fibre over `i0`.
+        base: TermId,
+    },
+    HCompOp {
+        /// `kanOpCofib`: the extent of the partial element.
+        cofib: TermId,
+        /// `kanOpSides`: the partial element.
+        sides: TermId,
+        /// `kanOpBase`.
+        base: TermId,
+    },
+}
+
+impl KanOperation {
+    /// `kanOpCofib`, with the blocking ignored.
+    #[must_use]
+    pub fn cofib(self) -> TermId {
+        match self {
+            KanOperation::TranspOp { cofib, .. } | KanOperation::HCompOp { cofib, .. } => cofib,
+        }
+    }
+    /// `kanOpBase`.
+    #[must_use]
+    pub fn base(self) -> TermId {
+        match self {
+            KanOperation::TranspOp { base, .. } | KanOperation::HCompOp { base, .. } => base,
+        }
+    }
+    /// `kanOpName`, for messages.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            KanOperation::TranspOp { .. } => "primTransp",
+            KanOperation::HCompOp { .. } => "primHComp",
+        }
+    }
+}
+
+/// `combineSys' l ty xs`: build a partial element out of a list of
+/// `(ψ, PartialP ψ (λ o → ty))` faces, and compute its extent.
+///
+/// ```haskell
+/// combine [] = (iz,) <$> (pure tEmpty <#> l <#> ilam "o" (\ _ -> ty))
+/// combine [(psi, u)] = (,) <$> psi <*> u
+/// combine ((psi, u):xs) = do
+///   (phi, c) <- combine xs
+///   (,) <$> imax psi (pure phi) <*> pOr l ty psi (pure phi) u (pure c)
+/// pOr l ty phi psi u0 u1 = pure tPOr <#> l <@> phi <@> psi <#> ilam "o" (\ _ -> ty)
+///                            <@> u0 <@> u1
+/// ```
+///
+/// Every term passed in must be valid at the builder's current depth, and so
+/// is the result.  The fold runs right to left over the slice, as upstream's
+/// recursion does, but as a loop.
+pub fn combine_sys_prime(
+    b: &mut crate::primitive::build::Build<'_, '_>,
+    l: TermId,
+    ty: TermId,
+    xs: &[(TermId, TermId)],
+) -> TCM<(TermId, TermId)> {
+    use agda_syntax::builtin::PrimitiveId;
+    let Some((&(last_psi, last_u), init)) = xs.split_last() else {
+        let empty = get_builtin_(b.tc.st, BuiltinId::BuiltinIsOneEmpty)?;
+        let iz = prim_izero(b.tc)?;
+        let ty_o = b.open(ty);
+        let fam = b.ilam("o", |b, _| Ok(b.get(ty_o)))?;
+        let t = b.happ(empty, l);
+        let t = b.happ(t, fam);
+        return Ok((iz, t));
+    };
+    let por = crate::monad::builtin::get_term_(b.tc, "combineSys", PrimitiveId::PrimPOr)?;
+    let (mut phi, mut c) = (last_psi, last_u);
+    for &(psi, u) in init.iter().rev() {
+        let ty_o = b.open(ty);
+        let fam = b.ilam("o", |b, _| Ok(b.get(ty_o)))?;
+        let t = b.happ(por, l);
+        let t = b.app(t, psi);
+        let t = b.app(t, phi);
+        let t = b.happ(t, fam);
+        let t = b.app(t, u);
+        c = b.app(t, c);
+        phi = imax(b.tc, psi, phi)?;
+    }
+    Ok((phi, c))
+}
+
+/// `combineSys l ty xs = snd <$> combineSys' l ty xs`.
+pub fn combine_sys(
+    b: &mut crate::primitive::build::Build<'_, '_>,
+    l: TermId,
+    ty: TermId,
+    xs: &[(TermId, TermId)],
+) -> TCM<TermId> {
+    Ok(combine_sys_prime(b, l, ty, xs)?.1)
+}
+
+/// `decomposeInterval`: [`crate::conversion::cubical::decompose_interval`]
+/// with the inconsistent conjuncts (a variable forced to both endpoints)
+/// discarded and each surviving constraint set flattened to `var ↦ Bool`.
+pub fn decompose_interval_consistent(
+    tc: &mut Tc<'_>,
+    t: TermId,
+) -> TCM<Vec<(std::collections::BTreeMap<u32, bool>, Vec<TermId>)>> {
+    let raw = crate::conversion::cubical::decompose_interval(tc, t)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|(bsm, ts)| {
+            let bm: Option<std::collections::BTreeMap<u32, bool>> = bsm
+                .into_iter()
+                .map(|(k, v)| v.to_singleton().map(|b| (k, b)))
+                .collect();
+            bm.map(|bm| (bm, ts))
+        })
+        .collect())
+}

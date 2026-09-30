@@ -1,0 +1,2 @@
+t : (f : Nat → Nat) (x : Nat) → primComp {λ _ → lzero} (λ _ → Nat → Nat) {φ = i0} (λ _ → isOneEmpty {lzero}) f x ≡ hc0 {φ = i0} (λ _ → isOneEmpty {lzero}) (f x)
+t f x = refl

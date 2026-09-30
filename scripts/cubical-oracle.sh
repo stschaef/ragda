@@ -306,6 +306,26 @@ for b in "$src"/glue/bodies/*.body; do
   } > "$work/$stem.agda"
 done
 
+# The Kan-operation half lives in `kan/`, with a third prelude that imports
+# `Nat`, `Bool` and `Path`: these are value tests of `primTransHComp` and
+# `primComp` (`reduce/kan.rs`) -- which face a `transp`/`hcomp`/`comp`
+# computes to in `Nat`, `Bool`, `Set`, a Pi type and a path type, and that a
+# Kan operation whose base is neutral stays stuck rather than returning its
+# base.  The Pi cases pin their levels (`tr0`, `hc0`, `_≡0_`) because
+# `f ≡ f` at a function type leaves its level meta unsolved in this build,
+# which is a separate gap.  Stems are prefixed `Kan` so they cannot collide
+# with the cases above.
+for b in "$src"/kan/bodies/*.body; do
+  base="$(basename "$b" .body)"
+  stem="${base:0:3}Kan${base:3}"
+  {
+    printf '{-# OPTIONS --cubical #-}\n\nmodule %s where\n\n' "$stem"
+    cat "$src/kan/prelude.inc"
+    printf '\n'
+    cat "$b"
+  } > "$work/$stem.agda"
+done
+
 fail=0
 for f in "$work"/*.agda; do
   stem="$(basename "$f" .agda)"

@@ -1,0 +1,2 @@
+t : (f : Nat → Nat → Nat) (x y : Nat) → tr0 (λ _ → Nat → Nat → Nat) i0 f x y ≡ f x y
+t f x y = refl

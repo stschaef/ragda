@@ -1,0 +1,2 @@
+t : (x : Nat) (p : x ≡ x) → transport refl p ≡ p
+t x p = refl

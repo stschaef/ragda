@@ -1,0 +1,2 @@
+t : (φ : I) (x : Nat) → primTransp (λ _ → Nat) φ x ≡ x
+t φ x = refl

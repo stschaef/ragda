@@ -2249,92 +2249,14 @@ impl Machine {
                 }
             }
 
-            // `primTransHComp`'s `IOne` case, for both commands, and nothing
-            // else of it.
-            //
-            // ```haskell
-            // (l,bA,phi,u,u0) <- case (cmd,ts) of
-            //   (DoTransp, [l, bA, phi, u0])   -> (IsFam l, IsFam bA, phi, Nothing, u0)
-            //   (DoHComp,  [l, bA, phi, u, u0]) -> (IsNot l, IsNot bA, phi, Just u, u0)
-            // sphi <- reduceB' phi
-            // case intervalView (ignoreBlocking sphi) of
-            //   IOne -> redReturn =<< case cmd of
-            //     -- "If we're composing, then we definitely had a partial
-            //     -- element to extend.  But now it's just a total element, so
-            //     -- we can just.. return it:"
-            //     DoHComp  -> u <@> clP builtinIOne <..> clP builtinItIsOne
-            //     -- "Otherwise we're in the constant part of the line to
-            //     -- transport over, so we must return the argument unchanged."
-            //     DoTransp -> pure $ unArg u0
-            //   _ -> …
-            // ```
-            //
-            // # Why *this* equation and not the rest
-            //
-            // It is the only part of `primTransHComp` that does not look at the
-            // type.  Everything past the `IOne` case dispatches on the head of
-            // the family — `Pi`, `Sort`, `Glue`, `hcomp`-in-the-universe,
-            // `PathP`, a record, a data type — and each of those has its own
-            // face equations that a partial transcription would get wrong
-            // *silently*: a Kan operation that lands on the wrong face still
-            // produces a well-typed term of exactly the right type.  So the
-            // `_` arm below **refuses** rather than approximating, and refuses
-            // rather than falling back to `NoReduction`, because upstream's
-            // fallback there is only sound in company with the cases above it.
-            // `scripts/cubical-oracle.sh`'s `RejHCompBase`,
-            // `RejTranspIdentity`, `RejCompBase` and `RejHCompEmpty` are the
-            // cases that would see the difference.
-            P::PrimTrans | P::PrimHComp => {
-                // `phi` is argument 2 under both arities (`[l, bA, phi, u0]`
-                // and `[l, bA, phi, u, u0]`).
-                if !self.prim_reduced(&spine, 2) {
-                    return self.prim_force(p, f, arity, spine, 2);
-                }
-                let phi = self.prim_arg(tc, &spine, 2);
-                if !matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
-                    return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
-                }
-                if p == P::PrimTrans {
-                    let u0 = self.prim_arg_unreduced(tc, &spine, 3);
-                    return self.prim_return(u0, arity, spine);
-                }
-                let u = self.prim_arg_unreduced(tc, &spine, 3);
-                let v = apply_one_is_one(tc, u, true)?;
-                self.prim_return(v, arity, spine)
-            }
+            // `primTransHComp` (`TypeChecking/Primitive/Cubical.hs`), for both
+            // commands: the `IOne` case, the `NoReduction` fallback, and the
+            // dispatch on the family's head.  See `reduce/kan.rs`.
+            P::PrimTrans | P::PrimHComp => self.trans_hcomp(tc, p, f, arity, spine),
 
-            // ```haskell
-            // case vphi of
-            //   -- "Though we short-circuit evaluation for the rule
-            //   --    comp A i1 (λ _ .1=1 → u) u ==> u
-            //   --  rather than going through the motions of hcomp and transp."
-            //   IOne -> redReturn (unArg u `apply` [argN io, argN one])
-            //   _    -> redReturnNoSimpl =<< mkComp …
-            // ```
-            //
-            // `mkComp` is a pure term builder over `primHComp` and `primTransp`
-            // and could be transcribed today, but the term it built would be
-            // stuck on the two operations that do not compute past `φ = i1`,
-            // and the file would fail with a conversion error naming `hcomp`
-            // rather than with "this port does not implement `comp`".
-            // Refusing at the head is the honest answer and the one a census
-            // can act on.
-            //
-            // Note `argN` and not `<..>`: upstream applies `primComp`'s system
-            // to `itIsOne` **relevantly** here, where `primHComp`'s `IOne` case
-            // uses `<..>`.  Transcribed as written, per site.
-            P::PrimComp => {
-                if !self.prim_reduced(&spine, 2) {
-                    return self.prim_force(p, f, arity, spine, 2);
-                }
-                let phi = self.prim_arg(tc, &spine, 2);
-                if !matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
-                    return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
-                }
-                let u = self.prim_arg_unreduced(tc, &spine, 3);
-                let v = apply_one_is_one(tc, u, false)?;
-                self.prim_return(v, arity, spine)
-            }
+            // `primComp`: the `IOne` short-circuit, and otherwise `mkComp`,
+            // i.e. `hcomp` of `transp`s.  See `reduce/kan.rs`.
+            P::PrimComp => self.prim_comp(tc, p, f, arity, spine),
 
             // ```haskell
             // [a,bA,phi,u,x] -> do
@@ -2495,12 +2417,12 @@ impl Machine {
             // port, so the term `doGlueKanOp` returned would be stuck on the
             // face it was supposed to decide.  **Those two refuse.**
             //
-            // Both refusals are unreachable today, and that is a derivation
-            // rather than a hope: to *see* a `Def primTransp …` in `b`, the
-            // machine must first reduce `b` to whnf, and `primTransp` at
-            // `φ ≠ i1` raises `NotImplemented` from its own arm before it can
-            // return a stuck `Def`.  They are written because they are the two
-            // cases, and they go live the moment a Kan operation can go stuck.
+            // These refusals used to be unreachable, because `primTransp` at
+            // `φ ≠ i1` refused before it could return a stuck `Def`.  Since
+            // `reduce/kan.rs` a Kan operation *can* go stuck (upstream's
+            // `NoReduction`), so they are live: an `unglue` of a stuck
+            // `transp`/`hcomp` refuses here.  (A `transp` whose family *is* a
+            // `Glue` refuses earlier, in `kan.rs`'s own `doGlueKanOp` arm.)
             P::Prim_unglue => {
                 if !self.prim_reduced(&spine, 3) {
                     return self.prim_force(p, f, arity, spine, 3);
@@ -3234,11 +3156,12 @@ pub(crate) fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
 /// a slice of the whole corpus.  Seven `Fail` cases that had been rejected with
 /// their golden's error name went to exit 86.
 ///
-/// So the set is exactly the cubical operations whose *whole content* is that
-/// they compute, and for which a stuck term is an approximation rather than a
-/// neutral: the two Kan operations, `comp`, `Sub`'s eliminator, and the
-/// `Glue` family.  Everything else falls through to the case tree it already
-/// used, which is what it did before any of this landed.
+/// So the set is the cubical operations whose *whole content* is that they
+/// compute and for which a stuck term would be an approximation rather than a
+/// neutral.  It once held the two Kan operations, `comp`, `Sub`'s eliminator
+/// and the `Glue` family; each left it as its equations were ported whole, and
+/// today it is empty (see the comment in the body).  Everything else falls
+/// through to the case tree it already used.
 pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId) -> bool {
     use agda_syntax::builtin::PrimitiveId as P;
     matches!(
@@ -3257,9 +3180,19 @@ pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId
         // stuck term an approximation of an answer this port owes": a `Glue`
         // type at `φ ≠ i1` is a type former with no face to land on, so going
         // stuck there is upstream's own behaviour.
-        P::PrimTrans | P::PrimHComp | P::PrimComp
+        //
+        // And, since `reduce/kan.rs`, neither are `primTransp`, `primHComp` and
+        // `primComp`: `primTransHComp` and `primComp` are ported whole, so the
+        // `NoReduction` they give back is upstream's `NoReduction` — a real
+        // neutral, not an approximation.  The two pieces of them that are
+        // *not* ported (`doGlueKanOp`, `doHCompUKanOp`) and the kit
+        // applications refuse from inside `kan.rs`'s own arms, which is the
+        // move the `Glue` family made above.  The set is empty today; it is
+        // kept, with its rule, for the next primitive that needs it.
+        P::PrimTrans | P::PrimHComp | P::PrimComp if false
     )
 }
+
 
 /// `u <@> primIOne <..> primItIsOne`, i.e. a system applied at `i1` and at the
 /// proof that `i1` is `1`.
@@ -3808,6 +3741,8 @@ fn expand_instantiation(tc: &mut Tc<'_>, id: InstantiationId, es: &[Elim]) -> TC
     let inst = apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, lam_body);
     Ok(apply_elims(&mut tc.st.terms, Tier::Scratch, inst, es2))
 }
+
+mod kan;
 
 #[cfg(test)]
 mod tests;

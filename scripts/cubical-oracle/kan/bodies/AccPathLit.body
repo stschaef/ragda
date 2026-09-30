@@ -1,0 +1,2 @@
+t : transport (λ _ → Path0) (λ _ → 0) ≡ (λ _ → 0)
+t = refl

@@ -77,9 +77,11 @@
 //! and each reader is accounted for:
 //!
 //! * every `Primitive/Cubical.hs` site is inside the reduction of `primTransp`,
-//!   `primHComp` or `primComp`, and [`crate::reduce`]'s `kan_op_unimplemented`
-//!   refuses all three rather than reducing them — so a program that could
-//!   observe an empty `conComp` is refused before it can;
+//!   `primHComp` or `primComp`, which `reduce/kan.rs` now ports: an empty
+//!   `conComp` is read there exactly as upstream reads a `Nothing` kit, by
+//!   going stuck, and a stuck Kan operation is a neutral that is convertible
+//!   only with itself — so an empty kit can make `agda`'s equations fail to
+//!   hold here (over-rejection) but never make a new one hold;
 //! * `Coverage/Cubical.hs` is reached from `computeHCompSplit`, which
 //!   [`crate::coverage::split`]'s `compute_neighbourhoods` now refuses for
 //!   exactly the families that reach it;

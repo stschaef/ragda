@@ -1,0 +1,3 @@
+record Unit : Set where
+t : (φ : I) (x : Unit) → primTransp (λ _ → Unit) φ x ≡ x
+t φ x = refl

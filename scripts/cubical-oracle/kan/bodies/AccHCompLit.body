@@ -1,0 +1,2 @@
+t : primHComp {A = Nat} {φ = i0} (λ _ → isOneEmpty) 5 ≡ 5
+t = refl
