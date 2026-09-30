@@ -20,11 +20,11 @@
 //!   every node on every path and is precisely the hazard the pretty-printer
 //!   port was OOM-killed by.
 //!
-//!   What is lost: under `YesUnfold` the check succeeds on the *reduct* while
-//!   the solution recorded is the *unreduced* term, so a forbidden variable
-//!   sitting in a position that reduction erases makes the subsequent
-//!   `fvs ⊆ boundVars` test in `assign` fail and the constraint is postponed
-//!   or pruned instead of solved.  Sound, less complete.
+//!   Under `YesUnfold` the check succeeds on the *reduct*, and
+//!   [`occurs_check`] then returns the normal form rather than the input, so
+//!   that a forbidden variable which reduction erases does not survive into
+//!   the solution (and into `assign`'s `fvs ⊆ boundVars` test).  The
+//!   non-reducing pass, the common case, still returns its input unchanged.
 //!
 //! ## The two Rust-specific wins §3.5 asks for
 //!
@@ -195,7 +195,18 @@ pub fn occurs_check(
         Ok(()) => Ok(v),
         Err(TCErr::PatternErr(_)) if !irrelevant_meta => {
             match run(tc, m, xs, v, Unfold::YesUnfold, modality) {
-                Ok(()) => Ok(v),
+                // Upstream's `occurs` under `YesUnfold` returns the term it
+                // rebuilt while reducing at every node, i.e. the reduct in
+                // which the forbidden variables that reduction erases are
+                // gone.  Returning `v` itself (see the module header) made
+                // `assign`'s `fvs ⊆ boundVars` test fail on exactly those
+                // variables — `?A =?= B (refl {x = x} i)` with `i` not in
+                // `?A`'s scope was postponed forever instead of solved with
+                // `B x`.  This pass only runs after the non-reducing one has
+                // failed, so the normalisation is paid only where it is
+                // needed, and `assign` re-checks the free variables of what
+                // is returned.
+                Ok(()) => crate::reduce::normalise(tc, v),
                 Err(e) => Err(e),
             }
         }

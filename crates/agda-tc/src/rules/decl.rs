@@ -195,8 +195,26 @@ use crate::syntax_internal::{Blocker, Elim, QNameId, Term, TermId, Tier, Type};
 /// recursion over that.  The nesting is pushed onto an explicit stack in
 /// [`check_decl`] instead.
 pub fn check_decls(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
+    // A reset point per declaration: see [`crate::monad::state::TCState::reclaim_scratch_at_boundary`].
+    // The mark is taken *inside* whatever context this block of declarations
+    // lives in (a module's parameters, a `where` block's clause), so that
+    // context is below it and survives.
+    let mut mark = tc.st.terms.scratch_mark();
+    let mut meta_lo = tc.st.meta_count();
     for d in ds {
         check_decl(tc, d)?;
+        if std::env::var_os("RAGDA_RECLAIM").is_some() && tc.st.reclaim_scratch_at_boundary(mark, meta_lo) {
+            mark = tc.st.terms.scratch_mark();
+            meta_lo = tc.st.meta_count();
+        }
+    }
+    if std::env::var_os("RAGDA_STATS").is_some() {
+        let [p, s] = tc.st.terms.slab_sizes();
+        eprintln!(
+            "[stats] persistent {p:?} scratch {s:?} metas {} intern {}",
+            tc.st.meta_count(),
+            tc.st.terms.intern_size()
+        );
     }
     Ok(())
 }
@@ -1591,14 +1609,53 @@ pub fn check_sig(
     // missing the binders.  Until then a `variable` mentioned in a `data` or
     // `record` signature reaches `Generalize.hs`'s `generalized_var`, which
     // refuses it because no bracket covers it.
-    if !gtel.vars.is_empty() {
-        return Err(TCErr::NotImplemented(
-            "generalisable variables in a signature (TypeChecking/Generalize.hs \
-             generalizeTelescope)",
-        ));
-    }
     let mut info = common::default_arg_info();
     info.modality.quantity = erased.as_quantity();
+    // `checkAxiom (Just gentel)`:
+    //
+    // ```haskell
+    // checkGeneralizeTelescope fromData Nothing gentel $ \genParams ptel -> do
+    //   t <- workOnTypes $ isType_ e
+    //   return (genParams, size ptel, abstract ptel t)
+    // ```
+    if !gtel.vars.is_empty() {
+        let names = generalizable_names(tc, gtel.vars.keys());
+        let outer_len = tc.env.context.len();
+        let outer_bound = tc.env.vars.as_ref().map_or(0, |v| v.bound);
+        let qid = tc.st.terms.intern_qname(name.clone());
+        return check_axiom_with(
+            tc,
+            kind,
+            &info,
+            name,
+            |tc| {
+                crate::generalize::generalize_telescope(
+                    tc,
+                    &names,
+                    &gtel.vars,
+                    |tc| {
+                        check_telescope(tc, &gtel.telescope, |tc| {
+                            crate::generalize::capture_checked_tel(tc, outer_len + 1, outer_bound + 1)
+                        })
+                    },
+                    |tc, gen_ids| {
+                        let t = modality::work_on_types(tc, |tc| term::is_type_(tc, ty))?;
+                        let n = (tc.env.context.len() - outer_len) as usize;
+                        let inner = tc.env.context.entries_inner_first();
+                        let mut ptel = crate::syntax_internal::Tele::empty();
+                        for e in inner[..n].iter().rev() {
+                            ptel.entries.push(crate::syntax_internal::TeleEntry { name: e.name, dom: e.dom });
+                        }
+                        let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &ptel, t);
+                        tc.st.generalized_param_ids.insert(qid, gen_ids.to_vec());
+                        Ok((t, n as u32))
+                    },
+                )
+            },
+            &common::IsInstance::NotInstanceDef,
+            &common::Access::PublicAccess,
+        );
+    }
     check_axiom(
         tc,
         kind,
@@ -1675,6 +1732,49 @@ pub fn check_axiom(
     // stand in for `candidate`'s missing `isNameInScope` filter.
     access: &common::Access,
 ) -> TCM<()> {
+    // `applyCohesionToContext c $ workOnTypes $ isType_ e`.
+    //
+    // `applyWhen polarityEnabled (applyPolarityToContext p)` is *not* here:
+    // `polarityEnabled` is `optPolarity`, which is off by default upstream, and
+    // `rules::modality` exports no `apply_polarity_to_context` (only
+    // `work_on_types`' internal use of it).  Under default flags this is the
+    // identity, so omitting it is faithful rather than a gap — but it becomes
+    // one the moment `--polarity` is threaded in.
+    // `npars`, upstream's `size ptel`.  `check_pi_telescope` fuses the
+    // telescope into the `Pi` rather than materialising it, so the count comes
+    // from the abstract binders; [`data::sig_n_pars`] counts exactly the ones
+    // that become a `Pi`, which is what `bindParameters` will strip back off.
+    let n_pars = tel.map_or(0, crate::rules::data::sig_n_pars);
+    check_axiom_with(
+        tc,
+        kind,
+        info0,
+        x,
+        |tc| {
+            let ty = modality::work_on_types(tc, |tc| match tel {
+                None => term::is_type_(tc, e),
+                Some(tel) => term::check_pi_telescope(tc, tel, e),
+            })?;
+            Ok((ty, n_pars))
+        },
+        is_instance,
+        access,
+    )
+}
+
+/// The part of [`check_axiom`] after the type is checked, with the type and
+/// its parameter count computed by `check_type` under
+/// `applyCohesionToContext c` — shared by the plain path and `check_sig`'s
+/// generalising one.
+fn check_axiom_with(
+    tc: &mut Tc<'_>,
+    kind: KindOfName,
+    info0: &ArgInfo,
+    x: &a::name::QName,
+    check_type: impl FnOnce(&mut Tc<'_>) -> TCM<(Type, u32)>,
+    is_instance: &common::IsInstance,
+    access: &common::Access,
+) -> TCM<()> {
     // `rel <- max (getRelevance info0) <$> viewTC eRelevance` (issue #610).
     // `composeRelevance` coincides with `max` — see `common::compose_relevance`.
     let rel = common::compose_relevance(&info0.modality.relevance, &tc.env.cold.modality.relevance);
@@ -1691,27 +1791,7 @@ pub fn check_axiom(
         cohesion: c,
         polarity: p,
     };
-
-    // `applyCohesionToContext c $ workOnTypes $ isType_ e`.
-    //
-    // `applyWhen polarityEnabled (applyPolarityToContext p)` is *not* here:
-    // `polarityEnabled` is `optPolarity`, which is off by default upstream, and
-    // `rules::modality` exports no `apply_polarity_to_context` (only
-    // `work_on_types`' internal use of it).  Under default flags this is the
-    // identity, so omitting it is faithful rather than a gap — but it becomes
-    // one the moment `--polarity` is threaded in.
-    let ty = modality::apply_cohesion_to_context(tc, c, |tc| {
-        modality::work_on_types(tc, |tc| match tel {
-            None => term::is_type_(tc, e),
-            Some(tel) => term::check_pi_telescope(tc, tel, e),
-        })
-    })?;
-
-    // `npars`, upstream's `size ptel`.  `check_pi_telescope` fuses the
-    // telescope into the `Pi` rather than materialising it, so the count comes
-    // from the abstract binders; [`data::sig_n_pars`] counts exactly the ones
-    // that become a `Pi`, which is what `bindParameters` will strip back off.
-    let n_pars = tel.map_or(0, crate::rules::data::sig_n_pars);
+    let (ty, n_pars) = modality::apply_cohesion_to_context(tc, c, check_type)?;
 
     add_constant(tc, x, ty, md, kind, n_pars)?;
 
@@ -2273,17 +2353,29 @@ pub fn check_section(
     gtel: &a::GeneralizeTelescope,
     ds: &[a::Declaration],
 ) -> TCM<()> {
-    // Unreachable for the same reason as `check_sig`'s twin above, and kept for
-    // the same reason.  `generalizeTelescope` needs `updateContext` to re-enter
-    // a rewritten context and to carry `let` bindings and anonymous modules
-    // across it (`#3470`, `#6916`); this port has no such primitive.
-    if !gtel.vars.is_empty() {
-        return Err(TCErr::NotImplemented(
-            "generalisable variables in a module telescope \
-             (TypeChecking/Generalize.hs generalizeTelescope)",
-        ));
-    }
     let m = tc.st.side.intern_module(name.clone());
+    // `checkGeneralizeTelescope ModTelNotData (Just m) gtel`, with variables:
+    // `generalizeTelescope vars (checkTelescope o tel) ret`.
+    if !gtel.vars.is_empty() {
+        let names = generalizable_names(tc, gtel.vars.keys());
+        let outer_len = tc.env.context.len();
+        let outer_bound = tc.env.vars.as_ref().map_or(0, |v| v.bound);
+        return crate::generalize::generalize_telescope(
+            tc,
+            &names,
+            &gtel.vars,
+            |tc| {
+                // `withGenRecVar` has pushed `(r : R)` since these were read.
+                check_telescope(tc, &gtel.telescope, |tc| {
+                    crate::generalize::capture_checked_tel(tc, outer_len + 1, outer_bound + 1)
+                })
+            },
+            |tc, _| {
+                add_section(tc, m)?;
+                with_current_module(tc, m, |tc| check_decls(tc, ds))
+            },
+        );
+    }
     // `checkGeneralizeTelescope ModTelNotData (Just m) gtel $ \ _ tel' -> do
     //    addSection m; withCurrentModule m cont`.
     //

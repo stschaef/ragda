@@ -697,7 +697,7 @@ fn retrieve_data_or_rec_name(
     sm: &mut ScopeM<'_>,
     kind: DataOrRec,
     x: &CName,
-) -> ScopeResult<(Access, QName)> {
+) -> ScopeResult<(Access, QName, crate::abstract_syntax::name::NameMetadata)> {
     let q = CQName::QName(x.clone());
     let (p, ax) = match sm.resolve_name(&q)? {
         ResolvedName::DefinedName(p, d, _) => (p, *d),
@@ -741,7 +741,32 @@ fn retrieve_data_or_rec_name(
     // "Check that the generated module doesn't clash with a previously
     // defined module."
     check_for_module_clash(sm, x)?;
-    Ok((p, ax.name))
+    Ok((p, ax.name, ax.metadata))
+}
+
+/// `bindGeneralizablesIfInserted`: "bind generalizable variables if data or
+/// record decl was split by the system (origin == Inserted)".
+///
+/// ```haskell
+/// bindGeneralizablesIfInserted Inserted y = bound <$ bindGeneralizables gvars
+///   where gvars = nameDataGeneralizedVars $ anameMetadata y
+///         bound = Set.fromList (Map.elems gvars)
+/// bindGeneralizablesIfInserted UserWritten _ = return Set.empty
+/// ```
+fn bind_generalizables_if_inserted(
+    sm: &mut ScopeM<'_>,
+    origin: &crate::common::Origin,
+    meta: &crate::abstract_syntax::name::NameMetadata,
+) -> std::collections::BTreeSet<Name> {
+    if !matches!(origin, crate::common::Origin::Inserted) {
+        return Default::default();
+    }
+    let mut bound = std::collections::BTreeSet::new();
+    for (q, y) in &meta.generalized_vars {
+        sm.bind_variable(BindingSource::LambdaBound, q.name.concrete.clone(), y.clone());
+        bound.insert(y.clone());
+    }
+    bound
 }
 
 /// `Agda.Utils.List.duplicates`: the elements that occur more than once,
@@ -1572,26 +1597,76 @@ fn un_generalized(e: a::Expr) -> (std::collections::BTreeSet<a::name::QName>, a:
 ///
 /// # What is not ported
 ///
-/// Upstream's `collectAndBindGeneralizables` *binds* each collected `variable`
-/// as a local variable with a fresh `Name`, and that `Map QName Name` is
-/// `A.GeneralizeTel`'s first field.  It is left empty here because the
-/// consumer — `Generalize.hs`'s `generalizeTelescope`, which is what puts those
-/// binders into the *module* telescope — is not ported; `rules/decl.rs`'s
-/// `check_section` and `check_sig` refuse a non-empty map, and a `variable`
-/// mentioned in a telescope resolves to a `Def` of a `GeneralizableVar`, which
-/// `Generalize.hs`'s `generalized_var` refuses because no bracket covers it.
-/// So the situation is rejected either way; filling the map in would change
-/// *which* refusal, not whether there is one.
+/// `collectAndBindGeneralizables m`: run `m` collecting the `variable`s it
+/// mentions, then bind each one as a fresh local *underneath* the locals `m`
+/// bound (issue #3735: `outsideLocalVars`), returning the binding map.
+fn collect_and_bind_generalizables<T>(
+    sm: &mut ScopeM<'_>,
+    m: impl FnOnce(&mut ScopeM<'_>) -> T,
+) -> (std::collections::BTreeMap<QName, Name>, T) {
+    let fv_before = sm.local_vars().len();
+    let (vars, res) = sm.collect_generalizables(m);
+    let fv_after = sm.local_vars().len();
+    // `createBoundNamesForGeneralizables`.
+    let mut binds: std::collections::BTreeMap<QName, Name> = Default::default();
+    for q in vars {
+        let y = sm.fresh_abstract_name(q.name.fixity.clone(), q.name.concrete.clone());
+        binds.insert(q, y);
+    }
+    sm.outside_local_vars(fv_after.saturating_sub(fv_before), |sm| {
+        for (q, y) in &binds {
+            sm.bind_variable(BindingSource::LambdaBound, q.name.concrete.clone(), y.clone());
+        }
+    });
+    (binds, res)
+}
+
+/// `toAbstract (GenTel tel) = uncurry A.GeneralizeTel <$>
+/// collectAndBindGeneralizables (catMaybes <$> toAbstract tel)`.
+///
+/// ```haskell
+/// collectAndBindGeneralizables m = do
+///   fvBefore <- length <$> getLocalVars
+///   (s, res) <- collectGeneralizables m
+///   fvAfter  <- length <$> getLocalVars
+///   binds <- createBoundNamesForGeneralizables s
+///   -- Issue #3735: bind the generalizable variables outside any variables bound by `m`.
+///   outsideLocalVars (fvAfter - fvBefore) $ bindGeneralizables binds
+///   return (binds, res)
+/// ```
+///
+/// Each `variable` the telescope mentions gets a fresh abstract name, bound as
+/// a local *underneath* the telescope's own binders (so that a binder with the
+/// same name, `module _ {A : Set ℓ}` under `variable A`, still shadows it).
+/// Inside the module the name resolves to that local, which is the binder
+/// `rules::decl`'s `check_section` introduces for it through
+/// `Generalize.hs`'s `generalizeTelescope`.
 fn to_abstract_gen_tel(
     sm: &mut ScopeM<'_>,
     tel: &c::Telescope,
 ) -> ScopeResult<a::GeneralizeTelescope> {
-    // `collectAndBindGeneralizables`: the telescope is one of the three places
-    // a generalisable `variable` may be mentioned.
-    let (_vars, telescope) = sm.collect_generalizables(|sm| to_abstract_telescope(sm, tel));
+    let fv_before = sm.local_vars().len();
+    let (vars, telescope) = sm.collect_generalizables(|sm| to_abstract_telescope(sm, tel));
+    let telescope = telescope?;
+    let fv_after = sm.local_vars().len();
+    // `createBoundNamesForGeneralizables`.
+    let mut binds: std::collections::BTreeMap<QName, Name> = Default::default();
+    for q in vars {
+        let x = q.name.concrete.clone();
+        let fx = q.name.fixity.clone();
+        let y = sm.fresh_abstract_name(fx, x);
+        binds.insert(q, y);
+    }
+    // `outsideLocalVars (fvAfter - fvBefore) $ bindGeneralizables binds`.
+    let n = fv_after.saturating_sub(fv_before);
+    sm.outside_local_vars(n, |sm| {
+        for (q, y) in &binds {
+            sm.bind_variable(BindingSource::LambdaBound, q.name.concrete.clone(), y.clone());
+        }
+    });
     Ok(a::GeneralizeTelescope {
-        vars: Default::default(),
-        telescope: telescope?.into(),
+        vars: binds,
+        telescope: telescope.into(),
     })
 }
 
@@ -4334,18 +4409,42 @@ fn scope_check_data_or_rec_sig(
     t: c::Expr,
 ) -> ScopeResult<a::Declaration> {
     ensure_no_let_stms(&ls)?;
-    // `GenTelAndType`: a `data`/`record` signature generalises over the
-    // `variable`s its parameters and its type mention.
-    // The collected set is dropped for the reason given on
-    // [`to_abstract_gen_tel`]: `generalizeTelescope` is not ported, and a
-    // `variable` mentioned here is refused by the type checker either way.
-    let (tel, ty) = sm.with_local_vars(|sm| {
-        let (_vars, r) = sm.collect_generalizables(|sm| {
-            let tel = to_abstract_params(sm, ls)?;
-            let ty = to_abstract_ctx(sm, Precedence::TopCtx, t)?;
-            Ok::<_, ScopeError>((tel, ty))
-        });
-        r
+    // ```haskell
+    // withLocalVars $ withCheckNoShadowing $ case dataOrRec of
+    //   IsData -> (,) <$> toAbstract (GenTel $ map makeDomainFull ls)
+    //                 <*> toAbstract (C.Generalized t)
+    //   IsRecord _ ->
+    //     -- "Minor hack: record types don't have indices so we include t when
+    //     -- computing generalised parameters, but in the type checker any named
+    //     -- generalizable arguments in the sort should be bound variables."
+    //     (,) <$> (fst <$> toAbstract (GenTelAndType (map makeDomainFull ls) t))
+    //         <*> toAbstract t
+    // ```
+    //
+    // In both cases the type is scoped **after** the telescope's
+    // generalisable variables have been bound as locals, so a `variable` the
+    // parameters mention is the bound parameter in the type, and only a data
+    // type's index-only variables generalise there (through the type's own
+    // `C.Generalized`).
+    let (binds, tel, ty) = sm.with_local_vars(|sm| {
+        sm.with_check_no_shadowing(|sm| match kind {
+            DataOrRec::Data => {
+                let (binds, tel) = collect_and_bind_generalizables(sm, |sm| to_abstract_params(sm, ls));
+                let tel = tel?;
+                let ty = to_abstract_ctx(sm, Precedence::TopCtx, c::Expr::Generalized(Box::new(t.clone())))?;
+                Ok::<_, ScopeError>((binds, tel, ty))
+            }
+            DataOrRec::Record => {
+                let (binds, r) = collect_and_bind_generalizables(sm, |sm| {
+                    let tel = to_abstract_params(sm, ls)?;
+                    let _ = to_abstract_ctx(sm, Precedence::TopCtx, t.clone())?;
+                    Ok::<_, ScopeError>(tel)
+                });
+                let tel = r?;
+                let ty = to_abstract_ctx(sm, Precedence::TopCtx, t.clone())?;
+                Ok((binds, tel, ty))
+            }
+        })
     })?;
     let fx = sm.concrete_fixity(&x);
     let y = sm.fresh_abstract_qname(fx.clone(), x.clone());
@@ -4353,7 +4452,14 @@ fn scope_check_data_or_rec_sig(
         DataOrRec::Data => KindOfName::DataName,
         DataOrRec::Record => KindOfName::RecName,
     };
-    sm.bind_name(access.clone(), kind_of_name, x.clone(), y.clone())?;
+    // `bindName'' p namekind (generalizedVarsMetadata $ generalizeTelVars ls') x x'`:
+    // the definition half reads the variables back off the name when the
+    // nicifier split the declaration (`bindGeneralizablesIfInserted`).
+    let meta = crate::abstract_syntax::name::NameMetadata {
+        generalized_vars: binds.clone(),
+        ..Default::default()
+    };
+    sm.bind_name_(access.clone(), kind_of_name, meta, x.clone(), y.clone())?;
     // # The data/record module is **not** created here
     //
     // `scopeCheckDataOrRecSig` binds only the name.  It is
@@ -4392,7 +4498,7 @@ fn scope_check_data_or_rec_sig(
 
     let info = DefInfo::new(y.name.clone(), fx, access, is_abstract, r);
     let telescope = a::GeneralizeTelescope {
-        vars: Default::default(),
+        vars: binds,
         telescope: tel.into(),
     };
     Ok(match kind {
@@ -4419,7 +4525,8 @@ fn scope_check_data_def(
     r: Range,
     def: crate::concrete::definitions::types::NiceDataDef,
 ) -> ScopeResult<a::Declaration> {
-    let (p, x) = retrieve_data_or_rec_name(sm, DataOrRec::Data, &def.name)?;
+    let (p, x, meta) = retrieve_data_or_rec_name(sm, DataOrRec::Data, &def.name)?;
+    let mut gvars: std::collections::BTreeSet<Name> = Default::default();
     // `retrieveDataOrRecName`: the definition completes a signature, so it
     // must be in the module the signature was declared in (issue #2862).
     lives_in_current_module(sm, &x)?;
@@ -4545,6 +4652,8 @@ fn scope_check_data_def(
     // would be an unmeasured change.
     let kind = crate::scope::base::con_kind_of_name(crate::common::Induction::Inductive);
     let (params, acons) = sm.with_local_vars(|sm| {
+        // `gvars <- bindGeneralizablesIfInserted o ax`, before the parameters.
+        gvars = bind_generalizables_if_inserted(sm, &def.origin, &meta);
         let params = bind_def_params(sm, &def.params)?;
         let mut acons = Vec::new();
         for con in def.constructors {
@@ -4595,7 +4704,7 @@ fn scope_check_data_def(
         positivity_check: def.pos_check,
         universe_check: def.uni_check,
         params: a::DataDefParams {
-            generalized_params: Default::default(),
+            generalized_params: gvars,
             params: params.into(),
         },
         constructors: acons.into(),
@@ -4778,7 +4887,8 @@ fn scope_check_rec_def(
     r: Range,
     def: crate::concrete::definitions::types::NiceRecDef,
 ) -> ScopeResult<a::Declaration> {
-    let (p, x) = retrieve_data_or_rec_name(sm, DataOrRec::Record, &def.name)?;
+    let (p, x, meta) = retrieve_data_or_rec_name(sm, DataOrRec::Record, &def.name)?;
+    let mut gvars: std::collections::BTreeSet<Name> = Default::default();
     // `retrieveDataOrRecName`, issue #2862: as for `data`.
     lives_in_current_module(sm, &x)?;
     // "Use the name `x'` of the record type also as name of the new record
@@ -4819,6 +4929,8 @@ fn scope_check_rec_def(
     sm.bind_module(p, def.name.clone(), m.clone());
 
     let params = sm.with_local_vars(|sm| {
+        // `gvars <- bindGeneralizablesIfInserted o ax`, before the parameters.
+        gvars = bind_generalizables_if_inserted(sm, &def.origin, &meta);
         let params = bind_def_params(sm, &def.params)?;
         // "We scope check the fields a first time when putting together the
         // type of the constructor":
@@ -4925,7 +5037,7 @@ fn scope_check_rec_def(
         eta: def.force_eta,
         directives,
         params: a::DataDefParams {
-            generalized_params: Default::default(),
+            generalized_params: gvars,
             params: params.into(),
         },
         // `contel`: the constructor's type, a `Pi` over the fields with a

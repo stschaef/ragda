@@ -843,7 +843,14 @@ pub fn raw_sort(terms: &Terms, s: SortId) -> Doc {
         Sort::LockUniv => text("LockUniv"),
         Sort::LevelUniv => text("LevelUniv"),
         Sort::IntervalUniv => text("IntervalUniv"),
-        Sort::PiSort(..) => text("<piSort>"),
+        Sort::PiSort(d, s1, cod) => hsep([
+            text("<piSort"),
+            raw_term(terms, terms.dom(d).value),
+            raw_sort(terms, s1),
+            text(format!("(\\{} ->", cod.name)),
+            raw_sort(terms, cod.body),
+            text(")>"),
+        ]),
         Sort::FunSort(a, b) => hsep([
             text("<funSort"),
             raw_sort(terms, a),

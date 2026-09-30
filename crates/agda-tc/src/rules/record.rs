@@ -214,11 +214,8 @@ fn check_rec_def_go(
     decls: &[a::Declaration],
     check_decl: CheckDecl<'_>,
 ) -> TCM<()> {
-    if !params.generalized_params.is_empty() {
-        return Err(TCErr::NotImplemented(
-            "generalized parameters of a record type (bindGeneralizedParameters)",
-        ));
-    }
+    // `parNames <- getGeneralizedParameters gpars name`.
+    let gen_ids = crate::rules::data::get_generalized_parameters(tc, &params.generalized_params, name);
 
     // The fields, and whatever follows them.
     let mut flat: Vec<&a::Declaration> = Vec::new();
@@ -322,8 +319,11 @@ fn check_rec_def_go(
     };
 
     let mut tel_acc = Tele::empty();
-    bind_parameters(
+    // `bindGeneralizedParameters parNames t $ \ gtel t0 ->
+    //  bindParameters (npars - length parNames) ps t0 $ \ ptel t0 -> …`.
+    crate::rules::data::bind_generalized_parameters(
         tc,
+        &gen_ids,
         npars,
         &params.params,
         t,

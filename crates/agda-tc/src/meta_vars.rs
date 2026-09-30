@@ -655,6 +655,9 @@ fn assign_go(
         crate::conversion::sorts::has_bigger_sort(tc, s)?;
     }
 
+    if crate::monad::base::debug_constraints_enabled() {
+        eprintln!("[assign-target] {x:?} as {target:?}");
+    }
     check_solution_sort(tc, x, args, v, target)?;
 
     // Frozen metas are never instantiated.
@@ -668,7 +671,15 @@ fn assign_go(
     // The occurs check, which also prunes.
     let spine: Vec<Elim> = args.iter().map(|(i, t)| Elim::Apply(*i, *t)).collect();
     let vars = crate::free::free_var_map(&tc.st.terms, &spine);
-    let v = occurs::occurs_check(tc, x, &vars, v)?;
+    let v = match occurs::occurs_check(tc, x, &vars, v) {
+        Ok(v) => v,
+        Err(e) => {
+            if crate::monad::base::debug_constraints_enabled() {
+                eprintln!("[assign-occurs] {x:?}: {e:?}");
+            }
+            return Err(e);
+        }
+    };
 
     let fvs = crate::free::free_var_set(&tc.st.terms, &v);
     let n = args.len();
@@ -676,13 +687,29 @@ fn assign_go(
 
     let no_prune = fvs.clone();
 
+    let mut v = v;
     let mids = match inverse_subst(tc, &m_tel, args)? {
         Ok(ids) => {
             let bound: VarSet = ids.iter().map(|(i, _)| *i as usize).collect();
             if fvs.iter().all(|i| bound.member(i)) {
                 Some(ids)
             } else {
-                None
+                // The occurs check's reducing pass exists to remove a
+                // forbidden variable that reduction erases, but its
+                // non-reducing pass does not look inside every sort (a
+                // `PiSort`'s domain), so a solution like `Set (piSort (P y p)
+                // …)` for a meta that cannot see `p` passes it unreduced and
+                // fails here.  One normalisation, re-tested, is what upstream's
+                // `YesUnfold` traversal would have produced
+                // (`Cubical.Foundations.Prelude`'s `ΠQ : … → x ≡ y → _`).
+                let vn = crate::reduce::normalise(tc, v)?;
+                let fvn = crate::free::free_var_set(&tc.st.terms, &vn);
+                if vn != v && fvn.iter().all(|i| bound.member(i)) {
+                    v = vn;
+                    Some(ids)
+                } else {
+                    None
+                }
             }
         }
         // Proper values in the spine could be *matched on*, so pruning is
@@ -696,8 +723,17 @@ fn assign_go(
     };
 
     let Some(ids) = mids else {
+        if crate::monad::base::debug_constraints_enabled() {
+            eprintln!(
+                "[assign-fvs] {x:?}: solution {} has variables outside the spine {fvs:?}",
+                agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, v))
+            );
+        }
         let b = unblock_on_any_meta_in(tc, v)?;
         let b = crate::constraints::update_blocker(tc, b)?;
+        if crate::monad::base::debug_constraints_enabled() {
+            eprintln!("[assign-fvs] {x:?}: blocking on {b:?}");
+        }
         return pattern_violation(b);
     };
 
@@ -807,6 +843,14 @@ fn check_solution_sort(
         // nothing to check here.
         return Ok(());
     };
+    if crate::monad::base::debug_constraints_enabled() {
+        eprintln!("[solution-sort] {x:?}: {:?} vs {:?}", tc.st.terms.sort(sv), tc.st.terms.sort(s));
+        let r = crate::conversion::sorts::compare_sort(tc, Comparison::CmpEq, sv, s);
+        if let Err(e) = &r {
+            eprintln!("[solution-sort] {x:?} failed: {e:?}");
+        }
+        return r;
+    }
     crate::conversion::sorts::compare_sort(tc, Comparison::CmpEq, sv, s)
 }
 

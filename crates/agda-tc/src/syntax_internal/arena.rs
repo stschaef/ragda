@@ -995,6 +995,29 @@ impl Terms {
         Persistent::assume(self.promote_term(t, &mut memo))
     }
 
+    /// Promote a meta's [`crate::telescope::Teletype`] (every domain and the
+    /// body), sharing one memo.  Used when the scratch tier is reclaimed at a
+    /// declaration boundary: a *solved* meta's type is otherwise the one piece
+    /// of long-lived state that still points into scratch.
+    pub fn promote_teletype(&mut self, tt: &crate::telescope::Teletype) -> crate::telescope::Teletype {
+        let mut memo = FxHashMap::default();
+        let entries = tt
+            .tel
+            .entries
+            .iter()
+            .map(|e| crate::syntax_internal::TeleEntry {
+                name: e.name,
+                dom: self.promote_dom(e.dom, &mut memo),
+            })
+            .collect();
+        let sort = self.promote_sort_in(tt.ty.sort, &mut memo);
+        let term = self.promote_term(tt.ty.term, &mut memo);
+        crate::telescope::Teletype {
+            tel: crate::syntax_internal::Tele { entries },
+            ty: Type { sort, term },
+        }
+    }
+
     /// Promote a [`Type`], sharing the memo across its two components.
     pub fn promote_ty(&mut self, t: Type) -> Persistent<Type> {
         let mut memo = FxHashMap::default();

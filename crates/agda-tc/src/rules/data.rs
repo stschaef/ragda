@@ -476,11 +476,8 @@ fn check_data_def_go(
     params: &a::DataDefParams,
     cs: &[a::Constructor],
 ) -> TCM<()> {
-    if !params.generalized_params.is_empty() {
-        return Err(TCErr::NotImplemented(
-            "generalized parameters of a data type (bindGeneralizedParameters)",
-        ));
-    }
+    // `parNames <- getGeneralizedParameters gpars name`.
+    let gen_ids = get_generalized_parameters(tc, &params.generalized_params, name);
 
     // `addSection (qnameToMName name)`: the *datatype module*.
     //
@@ -585,8 +582,12 @@ fn check_data_def_go(
     };
 
     let mut tel_acc = Tele::empty();
-    let (cons, has_path_cons) = bind_parameters(
+    // `bindGeneralizedParameters parNames t $ \ gtel t0 ->
+    //  bindParameters (npars - length parNames) ps t0 $ \ ptel t0 -> …`, with
+    // `abstract gtel ptel` the accumulated telescope.
+    let (cons, has_path_cons) = bind_generalized_parameters(
         tc,
+        &gen_ids,
         npars,
         &params.params,
         t,
@@ -905,6 +906,64 @@ fn bind_parameter<R>(
     let body = term::body_of(tc, cod);
     add_context_var(tc, xid, CxEntry { name: x, dom }, |tc| {
         bind_parameters(tc, npars - 1, ps, body, acc, k)
+    })
+}
+
+
+/// `getGeneralizedParameters gpars name`: the definition's generalised
+/// parameters, as name ids, with those the definition does not bring into
+/// scope (a split `data` whose definition half is user-written) as `None`.
+///
+/// ```haskell
+/// getGeneralizedParameters gpars name | Set.null gpars = return []
+/// getGeneralizedParameters gpars name = do
+///   let inscope x = x <$ guard (Set.member x gpars)
+///   map' (>>= inscope) . defGeneralizedParams <$> (instantiateDef =<< getConstInfo name)
+/// ```
+pub(crate) fn get_generalized_parameters(
+    tc: &mut Tc<'_>,
+    gpars: &std::collections::BTreeSet<a::name::Name>,
+    name: &a::name::QName,
+) -> Vec<Option<a::name::NameId>> {
+    if gpars.is_empty() {
+        return Vec::new();
+    }
+    let qid = tc.st.terms.intern_qname(name.clone());
+    let ids = tc.st.generalized_param_ids.get(&qid).cloned().unwrap_or_default();
+    ids.into_iter()
+        .map(|x| x.filter(|i| gpars.iter().any(|n| n.id == *i)))
+        .collect()
+}
+
+/// `bindGeneralizedParameters names t ret` followed by
+/// [`bind_parameters`]: the first `|names|` `Pi`s of the signature are the
+/// generalised parameters, bound under the names the scope checker gave them
+/// (upstream's `addContext (x, a)`), or under the `Pi`'s own name when the
+/// definition does not bring one into scope.  Recursion depth is the number
+/// of generalised parameters, which the source bounds.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bind_generalized_parameters<R>(
+    tc: &mut Tc<'_>,
+    names: &[Option<a::name::NameId>],
+    npars: u32,
+    ps: &[a::LamBinding],
+    t: Type,
+    acc: &mut Telescope,
+    k: &mut dyn FnMut(&mut Tc<'_>, &Telescope, Type) -> TCM<R>,
+) -> TCM<R> {
+    let Some((x, rest)) = names.split_first() else {
+        return bind_parameters(tc, npars, ps, t, acc, k);
+    };
+    let Term::Pi(dom, cod) = tc.st.terms.term(t.term) else {
+        return crate::monad::base::impossible();
+    };
+    if npars == 0 {
+        return crate::monad::base::impossible();
+    }
+    acc.extend(cod.name, dom);
+    let body = term::body_of(tc, cod);
+    add_context_var(tc, *x, CxEntry { name: cod.name, dom }, |tc| {
+        bind_generalized_parameters(tc, rest, npars - 1, ps, body, acc, k)
     })
 }
 

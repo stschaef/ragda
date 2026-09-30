@@ -479,7 +479,20 @@ pub fn normalise(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
                         jobs.push(Job::Norm(dv));
                         continue;
                     }
-                    Term::Lit(_) | Term::Sort(_) | Term::Level(_) => {
+                    // `Sort s -> Sort <$> normalise' s`: a sort is reduced
+                    // too.  Leaving it alone kept `Set (piSort (P y p) …)`
+                    // mentioning `p` after every meta in it was solved, which
+                    // is what `assign`'s free-variable test then refused.
+                    Term::Sort(s) => {
+                        let s2 = *crate::conversion::sorts::reduce_sort(tc, s)?.value();
+                        if s2 == s {
+                            vals.push(t);
+                        } else {
+                            vals.push(tc.st.terms.sort_term(Tier::Scratch, s2));
+                        }
+                        continue;
+                    }
+                    Term::Lit(_) | Term::Level(_) => {
                         vals.push(t);
                         continue;
                     }

@@ -2586,6 +2586,12 @@ impl Terms {
             + grew(&self.scratch.doms, mark.doms)
     }
 
+    /// Slab lengths per tier, `(nodes, elims, plus, doms)`, for `RAGDA_STATS`.
+    pub fn slab_sizes(&self) -> [(usize, usize, usize, usize); 2] {
+        let f = |t: &Tier1| (t.nodes.len(), t.elims.len(), t.plus.len(), t.doms.len());
+        [f(&self.persistent), f(&self.scratch)]
+    }
+
     /// Nodes live in each tier: the §6.2 counters.
     pub fn node_counts(&self) -> (usize, usize) {
         (self.persistent.nodes.len(), self.scratch.nodes.len())

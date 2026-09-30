@@ -2093,7 +2093,12 @@ mod audit {
                 MetaInstantiation::InstV(_) => {}
                 MetaInstantiation::OpenMeta(_)
                 | MetaInstantiation::BlockedConst(_)
-                | MetaInstantiation::PostponedTypeCheckingProblem(_) => open += 1,
+                | MetaInstantiation::PostponedTypeCheckingProblem(_) => {
+                    open += 1;
+                    if agda_tc::monad::base::debug_constraints_enabled() {
+                        eprintln!("[unsolved] {m:?} {:?}", st.meta(m).judgement);
+                    }
+                }
             }
         }
         let live = st

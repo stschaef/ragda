@@ -1574,6 +1574,15 @@ pub struct TCState {
     /// `TerminationPolicy` could read neither `--guardedness` nor
     /// `--termination-depth`.
     pragma_options: PragmaOptions,
+    /// `defGeneralizedParams` as *abstract name ids*: for a `data`/`record`
+    /// signature that generalised, the binder each leading parameter stands
+    /// for (`None` for a generalised meta with no source name).  The
+    /// `Definition`'s own field keeps only the printable names; the ids are
+    /// what `bindGeneralizedParameters` needs to put the definition's
+    /// parameters back in scope under the names the scope checker bound.  Only
+    /// ever read between a signature and its definition in the same module, so
+    /// it is not serialised.
+    pub generalized_param_ids: FxHashMap<QNameId, Vec<Option<agda_syntax::abstract_syntax::name::NameId>>>,
 }
 
 type StateFlagKey = u8;
@@ -1651,7 +1660,64 @@ impl TCState {
             cubical: CubicalNames::default(),
             policy: DialectPolicy::agda(),
             pragma_options: PragmaOptions::default(),
+            generalized_param_ids: FxHashMap::default(),
         }
+    }
+
+    /* -- reclaiming the scratch tier ------------------------------------- */
+
+    /// Reclaim the scratch tier back to `mark` at a declaration boundary, if
+    /// that is safe; `meta_lo` is the meta count when `mark` was taken.
+    ///
+    /// This is the reset point [`Terms::scratch_mark`]'s documentation asks for
+    /// ("after a clause is checked, after a top-level problem completes") and
+    /// which nothing took: without it every intermediate term of a whole
+    /// module stayed allocated, which put `Cubical.Foundations.Prelude` at
+    /// 1.2 GB against `agda`'s 130 MB.
+    ///
+    /// It declines — returning `false` and leaving everything as it is —
+    /// unless nothing allocated since `mark` can still be reached:
+    ///
+    /// * no undo mark is live (the journal records scratch marks, and they
+    ///   are released in stack order);
+    /// * no constraint is live (a postponed problem refers to its terms);
+    /// * every meta created since `mark` is instantiated.  Its solution is
+    ///   already [`Persistent`]; its *type* is promoted here, because a
+    ///   `MetaV` in a persistent term can still have its type read.
+    ///
+    /// Everything else that outlives a declaration is [`Persistent`] by
+    /// construction (§1.5), and every reduction and conversion cache is keyed
+    /// by term ids that a truncation lets later allocations reuse, so the
+    /// cache generation is bumped.  `--features arena-paranoia` checks the
+    /// claim dynamically: a stale handle reads a dead slot and panics.
+    pub fn reclaim_scratch_at_boundary(&mut self, mark: crate::syntax_internal::ScratchMark, meta_lo: usize) -> bool {
+        if self.journal_depth != 0 {
+            return false;
+        }
+        if self.live_constraints().next().is_some() {
+            return false;
+        }
+        let hi = self.metas.local.len();
+        for i in meta_lo..hi {
+            if !matches!(self.metas.local[i].instantiation, MetaInstantiation::InstV(_)) {
+                return false;
+            }
+        }
+        for i in meta_lo..hi {
+            let j = match &self.metas.local[i].judgement {
+                Judgement::HasType { cmp, ty } => Judgement::HasType {
+                    cmp: *cmp,
+                    ty: self.terms.promote_teletype(ty),
+                },
+                Judgement::IsSort { ty } => Judgement::IsSort {
+                    ty: self.terms.promote_teletype(ty),
+                },
+            };
+            self.metas.local[i].judgement = j;
+        }
+        self.terms.truncate_scratch(mark);
+        self.bump_reduce_generation();
+        true
     }
 
     /* -- the journal API ------------------------------------------------ */

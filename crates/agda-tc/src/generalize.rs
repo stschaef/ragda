@@ -1407,41 +1407,14 @@ fn compute_generalization(
         .collect();
 
     // `pruneUnsolvedMetas` runs iff some meta in `allSortedMetas` is not
-    // generalised.  Refuse rather than skip it: without the rewrite those metas
-    // keep a dependency on the record variable that is about to disappear.
-    if sorted.len() != all_sorted.len() {
-        if crate::monad::base::debug_constraints_enabled() {
-            for m in all_sorted.iter().filter(|m| !gen_set.contains(m)) {
-                let ty = match &tc.st.meta(*m).judgement {
-                    crate::monad::base::Judgement::HasType { ty, .. } => {
-                        agda_syntax::common::pretty::render(&crate::pretty::raw_term(
-                            &tc.st.terms,
-                            ty.ty.term,
-                        ))
-                    }
-                    _ => "(sort)".to_owned(),
-                };
-                eprintln!("[generalize] unsolved non-generalised meta {m:?} : {ty}");
-            }
-            for c in tc.st.live_constraints().collect::<Vec<_>>() {
-                let pc = tc.st.constraint(c).clone();
-                let raw = |t: TermId| {
-                    agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, t))
-                };
-                let body = match &pc.constraint.value {
-                    crate::monad::state::Constraint::ValueCmp { cmp, lhs, rhs, .. } => {
-                        format!("ValueCmp {cmp:?} {} =?= {}", raw(lhs.get()), raw(rhs.get()))
-                    }
-                    other => format!("{other:?}").chars().take(200).collect(),
-                };
-                eprintln!("[generalize]   live {c:?} on {:?}: {body}", pc.unblocker);
-            }
-        }
-        return Err(TCErr::NotImplemented(
-            "generalisation that leaves an unsolved meta behind \
-             (Generalize.hs pruneUnsolvedMetas, issue #3672)",
-        ));
-    }
+    // generalised: those metas keep a dependency on the record variable that
+    // is about to disappear, and are re-homed after the telescope is built
+    // (see [`prune_unsolved_metas`]).
+    let ungeneralised: Vec<MetaId> = all_sorted
+        .iter()
+        .copied()
+        .filter(|m| !gen_set.contains(m))
+        .collect();
 
     // Create the pre-record type, one context level out.
     let rec = drop_cxt(tc, |tc| create_gen_record_type(tc, gen_rec_meta, &sorted))?;
@@ -1515,7 +1488,148 @@ fn compute_generalization(
     let infos: Vec<ArgInfo> = tele_types.iter().map(|(i, _, _)| i.clone()).collect();
     let sub = unpack_sub(tc, rec.con, &infos, tele_types.len() as u32);
     let gen_tel = instantiate_full_tele(tc, &gen_tel)?;
+    prune_unsolved_metas(tc, &rec, &gen_tel, sub, &ungeneralised)?;
     Ok((gen_tel, tel_names, sub))
+}
+
+/// `pruneUnsolvedMetas genRecName genRecCon genTel genRecFields … metas`:
+/// re-home every unsolved meta that is **not** generalised so that it no
+/// longer depends on the record variable `r : GenRec`.
+///
+/// ```haskell
+/// pruneMeta _Θ x = … enterClosure mv $ \ _ -> whenJustM (findGenRec mv) $ \ i -> do
+///   --   Γ (r : GenTel) Δ ⊢ x : A      the meta to prune
+///   --   Γ Θγ Δσ                      the context of the fresh meta
+///   (y, u) <- newMetaFromOld mv ρ Aρ
+///   instantiate x := u ρ⁻¹           -- i.e. y with r's fields for Θ
+/// ```
+///
+/// # Deviation from the Haskell original
+///
+/// This port's metas are closed teletypes rather than closures, so "the
+/// context of x" is its own telescope `Γ (r : GenRec) Δ`, `findGenRec` is the
+/// position of `r` in it (the length of the context the generalisation runs
+/// in), and `x := λ Γ r Δ → y Γ (r .f₁) … (r .fₙ) Δ` is an ordinary
+/// assignment.  Two cases are refused rather than guessed:
+///
+/// * `prePrune` (issue #3672b): a generalised field whose *type* mentions
+///   `x`, which upstream first strengthens out of `Δ`.
+/// * a meta that is not open (a blocked term or a postponed problem):
+///   upstream leaves a blocked term alone, and a postponed problem here would
+///   be re-checked in a context that no longer exists.
+fn prune_unsolved_metas(
+    tc: &mut Tc<'_>,
+    rec: &GenRec,
+    gen_tel: &Telescope,
+    sub: SubstId,
+    metas: &[MetaId],
+) -> TCM<()> {
+    if metas.is_empty() {
+        return Ok(());
+    }
+    let n_ctx = tc.env.context.len() as usize; // |Γ| + 1: `r` is innermost
+    let mut in_gen_tel: FxHashSet<MetaId> = FxHashSet::default();
+    for e in &gen_tel.entries {
+        let ty = tc.st.terms.dom(e.dom).as_type();
+        all_metas_deep_ty(tc, ty, &mut in_gen_tel);
+    }
+    for &x in metas {
+        if !matches!(tc.st.meta(x).instantiation, MetaInstantiation::OpenMeta(_)) {
+            if crate::meta_vars::is_instantiated_meta(tc, x)?.is_some() {
+                continue;
+            }
+            return Err(TCErr::NotImplemented(
+                "pruneUnsolvedMetas on a blocked term or postponed problem \
+                 (Generalize.hs pruneUnsolvedMetas)",
+            ));
+        }
+        if in_gen_tel.contains(&x) {
+            return Err(TCErr::NotImplemented(
+                "a generalised variable whose type mentions an unsolved \
+                 non-generalised meta (Generalize.hs prePrune, issue #3672b)",
+            ));
+        }
+        let tt = crate::meta_vars::meta_teletype(tc, x);
+        // `findGenRec`: no `r` in scope means nothing to prune.
+        if tt.tel.len() < n_ctx {
+            continue;
+        }
+        let gamma = &tt.tel.entries[..n_ctx - 1];
+        let delta = Tele { entries: tt.tel.entries[n_ctx..].to_vec() };
+        let i = delta.len() as u32;
+        // `Γ Θ ⊢ σ : Γ (r : GenRec)`; `Δσ`, and `Aσ` lifted over `Δ`.
+        let delta_s = crate::substitute::apply_subst_tele(&mut tc.st.terms, Tier::Scratch, sub, &delta);
+        let rho = crate::substitute::lift_s(&mut tc.st.terms, i, sub);
+        let a_s = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, tt.ty);
+        let mut new_tel = Tele::empty();
+        for e in gamma.iter().chain(gen_tel.entries.iter()).chain(delta_s.entries.iter()) {
+            new_tel.entries.push(e.clone());
+        }
+        let judgement = match &tc.st.meta(x).judgement {
+            crate::monad::base::Judgement::HasType { cmp, .. } => crate::monad::base::Judgement::HasType {
+                cmp: *cmp,
+                ty: crate::telescope::Teletype { tel: new_tel.clone(), ty: a_s },
+            },
+            crate::monad::base::Judgement::IsSort { .. } => crate::monad::base::Judgement::IsSort {
+                ty: crate::telescope::Teletype { tel: new_tel.clone(), ty: a_s },
+            },
+        };
+        let kind = match tc.st.meta(x).instantiation {
+            MetaInstantiation::OpenMeta(k) => k,
+            _ => return crate::monad::base::impossible(),
+        };
+        // `newMetaFromOld`, in the context `Γ Θ Δσ` it lives in, so that its
+        // closure information agrees with its teletype.
+        let mut outer = tc.env.context.entries_inner_first();
+        outer.remove(0);
+        let mut cx = Context::empty();
+        for e in outer.iter().rev() {
+            cx.push(*e);
+        }
+        for e in gen_tel.entries.iter().chain(delta_s.entries.iter()) {
+            cx.push(CxEntry { name: e.name, dom: e.dom });
+        }
+        let raise = crate::substitute::raise_s(&mut tc.st.terms, delta_s.len() as u32);
+        let d = crate::substitute::compose_subst(&mut tc.st.terms, Tier::Scratch, raise, sub);
+        let cp = tc.st.new_checkpoint(tc.env.current_checkpoint, d);
+        let y = tc.scoped(
+            |env| {
+                env.context = cx;
+                env.current_checkpoint = cp;
+            },
+            |tc| crate::meta_vars::new_meta_with(tc, judgement, kind, MetaInstantiation::OpenMeta(kind)),
+        )?;
+        // `x := λ Γ r Δ → y Γ (r .f₁) … (r .fₙ) Δ`, in `x`'s own telescope.
+        let len = tt.tel.len() as u32;
+        let mut es: Vec<Elim> = Vec::with_capacity(new_tel.len());
+        for (j, e) in gamma.iter().enumerate() {
+            let info = tc.st.terms.dom(e.dom).info;
+            es.push(Elim::Apply(info, tc.st.terms.var(Tier::Scratch, len - 1 - j as u32, &[])));
+        }
+        for (e, &fld) in gen_tel.entries.iter().zip(rec.fields.iter()) {
+            let info = tc.st.terms.dom(e.dom).info;
+            let r = tc.st.terms.var(
+                Tier::Scratch,
+                i,
+                &[Elim::Proj(common::ProjOrigin::ProjSystem, fld)],
+            );
+            es.push(Elim::Apply(info, r));
+        }
+        for (k, e) in delta.entries.iter().enumerate() {
+            let info = tc.st.terms.dom(e.dom).info;
+            es.push(Elim::Apply(info, tc.st.terms.var(Tier::Scratch, i - 1 - k as u32, &[])));
+        }
+        let body = match kind {
+            crate::monad::base::MetaKind::Sort => {
+                let s = tc.st.terms.meta_s(Tier::Scratch, y, &es);
+                tc.st.terms.sort_term(Tier::Scratch, s)
+            }
+            _ => tc.st.terms.meta_v(Tier::Scratch, y, &es),
+        };
+        let inst_tel = crate::meta_vars::tele_to_args(tc, &tt.tel);
+        crate::meta_vars::assign_term(tc, x, &inst_tel, body)?;
+    }
+    Ok(())
 }
 
 /// `canGeneralize`: may the meta `x` be generalised over?
@@ -1616,14 +1730,19 @@ pub fn generalize_type_<A>(
         let mut st = GenState::default();
         let meta_lo = tc.st.meta_count();
         let genvals = create_gen_values(tc, &mut st, names)?;
-        // `locallyTC eGeneralizedVars (const genvals) typecheckAction`, with
-        // `eGeneralizeMetas = YesGeneralizeMeta` supplied by the caller
-        // (`checkGeneralize`) or by `isType_`.
+        // `locallyTC eGeneralizedVars (const genvals) typecheckAction`.
+        //
+        // `eGeneralizeMetas` is *not* set here: upstream sets
+        // `YesGeneralizeMeta` only around the type of a `variable`
+        // declaration (`checkGeneralize`, `Rules/Decl.hs:576`, this port's
+        // `rules::decl` caller), never for `A.Generalized` in `isType_`.
+        // Setting it here generalised the `_` of `s : (A : Type ℓ) → Type _`
+        // into a second level binder, which the clause `s A = A` could then
+        // not meet (`Cubical.Foundations.Prelude`'s `singlP`).
         let (t, userdata) = tc.scoped(
             |e| {
                 let cold = std::rc::Rc::make_mut(&mut e.cold);
                 cold.generalized_vars = Some(std::rc::Rc::new(genvals));
-                cold.generalize_metas = DoGeneralize::YesGeneralizeMeta;
             },
             action,
         )?;
@@ -1634,6 +1753,165 @@ pub fn generalize_type_<A>(
         let t = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, sub, t);
         let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &gen_tel, t);
         Ok((gen_tel_names, t, userdata))
+    })
+}
+
+/// What [`generalize_telescope`]'s type-checking action hands back from inside
+/// the checked telescope: the telescope `Θ` itself (in `Γ (r : R)`) and the
+/// name-stack entries of its binders, outermost first.
+pub struct CheckedTel {
+    tel: Telescope,
+    vars: Vec<crate::rules::VarEntry>,
+}
+
+/// The continuation [`generalize_telescope`]'s type-checking action must call
+/// *inside* the telescope it checks: it reads `Θ` off the context.
+pub fn capture_checked_tel(tc: &mut Tc<'_>, outer_len: u32, outer_bound: u32) -> TCM<CheckedTel> {
+    let n = (tc.env.context.len() - outer_len) as usize;
+    let inner = tc.env.context.entries_inner_first();
+    let mut tel = Telescope::empty();
+    for e in inner[..n].iter().rev() {
+        tel.entries.push(crate::syntax_internal::TeleEntry { name: e.name, dom: e.dom });
+    }
+    let mut vars = Vec::new();
+    let mut cur = tc.env.vars.clone();
+    while let Some(node) = cur {
+        if node.bound <= outer_bound && !matches!(node.entry, crate::rules::VarEntry::Let { .. }) {
+            break;
+        }
+        if matches!(node.entry, crate::rules::VarEntry::Let { .. }) {
+            // `letbinds' <- applySubst (liftS (size tel) sub) <$> instantiateFull
+            // letbinds` (#3470): a `let` in a module telescope has to be carried
+            // across the context change, which is not ported.
+            return Err(TCErr::NotImplemented(
+                "a `let` binding in a module telescope that generalises \
+                 (Generalize.hs generalizeTelescope's letbinds', issue #3470)",
+            ));
+        }
+        vars.push(node.entry.clone());
+        cur = node.parent.clone();
+    }
+    vars.reverse();
+    if vars.len() != n {
+        return crate::monad::base::impossible();
+    }
+    Ok(CheckedTel { tel, vars })
+}
+
+/// `generalizeTelescope vars typecheckAction ret`.
+///
+/// ```haskell
+/// generalizeTelescope vars typecheckAction ret = withGenRecVar $ \ genRecMeta -> do
+///   ((cxtNames, tel, letbinds, anons), namedMetas, allmetas) <-
+///     createMetasAndTypeCheck s $ typecheckAction $ \ tel -> …
+///   (genTel, genTelNames, sub) <- computeGeneralization genRecMeta namedMetas allmetas
+///   let boundVar q = fromMaybe __IMPOSSIBLE__ $ Map.lookup q vars
+///       genTelVars = (map . fmap) boundVar genTelNames
+///   tel' <- applySubst sub <$> instantiateFull tel
+///   …
+///   -- Γ (r : R) ⊢ Θ;  Γ ⊢ Δ = genTel;  Γ Δ ⊢ ρ : Γ (r : R);  Γ ⊢ Δ Θρ
+///   updateContext sub (cxPrepend genTelCxt . cxDrop 1) $
+///     updateContext (raiseS (size tel')) (cxPrepend newTelCxt) $
+///       … ret genTelVars $ abstract genTel tel'
+/// ```
+///
+/// The two `updateContext`s are one context switch here: `Γ (r : R) ↦
+/// Γ Δ Θρ`, with a single checkpoint whose substitution is
+/// `raiseS |Θρ| ∘ ρ`.  The name stack follows: the `genTel` placeholder's
+/// entry is dropped, `Δ`'s binders get the abstract names the scope checker
+/// bound for them (`vars`), and `Θ`'s keep their own.
+///
+/// # Deviations from the Haskell original
+///
+/// * `let` bindings in the telescope are refused (see
+///   [`capture_checked_tel`]) rather than carried across.
+/// * Anonymous modules created while checking the telescope (#6670, #6916:
+///   module applications in it) are not re-registered; `check_telescope` has
+///   no module-application binder, so there are none to carry.
+/// * `ret` receives the generalised binders' name ids (`genTelVars`) but not
+///   the telescope: `Δ Θρ` is the top of the context by construction, and the
+///   callers read it back from there.
+pub fn generalize_telescope<R>(
+    tc: &mut Tc<'_>,
+    names: &[QNameId],
+    vars: &std::collections::BTreeMap<agda_syntax::abstract_syntax::name::QName, agda_syntax::abstract_syntax::name::Name>,
+    typecheck_action: impl FnOnce(&mut Tc<'_>) -> TCM<CheckedTel>,
+    ret: impl FnOnce(&mut Tc<'_>, &[Option<agda_syntax::abstract_syntax::name::NameId>]) -> TCM<R>,
+) -> TCM<R> {
+    if vars.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "generalize_telescope with no variables (the caller checks the telescope directly)",
+        ));
+    }
+    with_gen_rec_var(tc, |tc, gen_rec_meta| {
+        let mut st = GenState::default();
+        let meta_lo = tc.st.meta_count();
+        let genvals = create_gen_values(tc, &mut st, names)?;
+        // As in [`generalize_type_`]: `eGeneralizedVars` only.
+        let checked = tc.scoped(
+            |e| {
+                let cold = std::rc::Rc::make_mut(&mut e.cold);
+                cold.generalized_vars = Some(std::rc::Rc::new(genvals));
+            },
+            typecheck_action,
+        )?;
+        let (gen_tel, gen_tel_names, sub) =
+            compute_generalization(tc, &st, gen_rec_meta, meta_lo)?;
+        // `tel' <- applySubst sub <$> instantiateFull tel`.
+        let tel = instantiate_full_tele(tc, &checked.tel)?;
+        let tel2 = crate::substitute::apply_subst_tele(&mut tc.st.terms, Tier::Scratch, sub, &tel);
+
+        // The new context `Γ Δ Θρ`: `cxDrop 1` removes `(r : R)`.
+        let mut outer = tc.env.context.entries_inner_first();
+        if outer.is_empty() {
+            return crate::monad::base::impossible();
+        }
+        outer.remove(0);
+        let mut cx = Context::empty();
+        for e in outer.iter().rev() {
+            cx.push(*e);
+        }
+        let mut vs = tc.env.vars.as_ref().and_then(|v| v.parent.clone());
+        let mut gen_ids: Vec<Option<agda_syntax::abstract_syntax::name::NameId>> = Vec::new();
+        for (e, q) in gen_tel.entries.iter().zip(gen_tel_names.iter()) {
+            cx.push(CxEntry { name: e.name, dom: e.dom });
+            // `boundVar q = fromMaybe __IMPOSSIBLE__ $ Map.lookup q vars`; an
+            // unnamed entry (a generalised *meta*) has no source name.
+            let name = match q {
+                Some(q) => {
+                    let qn = tc.st.terms.qname(*q).clone();
+                    match vars.get(&qn) {
+                        Some(n) => Some(n.id),
+                        None => return crate::monad::base::impossible(),
+                    }
+                }
+                None => None,
+            };
+            gen_ids.push(name);
+            let modality = {
+                let info = tc.st.terms.dom(e.dom).info;
+                tc.st.terms.arg_info(info).modality.clone()
+            };
+            vs = Some(crate::rules::VarStack::push(
+                &vs,
+                crate::rules::VarEntry::Bound { name, modality },
+            ));
+        }
+        for (e, v) in tel2.entries.iter().zip(checked.vars.into_iter()) {
+            cx.push(CxEntry { name: e.name, dom: e.dom });
+            vs = Some(crate::rules::VarStack::push(&vs, v));
+        }
+        let raise = crate::substitute::raise_s(&mut tc.st.terms, tel2.len() as u32);
+        let delta = crate::substitute::compose_subst(&mut tc.st.terms, Tier::Scratch, raise, sub);
+        let cp = tc.st.new_checkpoint(tc.env.current_checkpoint, delta);
+        tc.scoped(
+            |env| {
+                env.context = cx;
+                env.current_checkpoint = cp;
+                env.vars = vs;
+            },
+            |tc| ret(tc, &gen_ids),
+        )
     })
 }
 

@@ -2379,6 +2379,46 @@ fn with_expr_head_is_data_or_record(tc: &mut Tc<'_>, t: Type) -> TCM<bool> {
     }
 }
 
+/// `Var i []` up to eta: `λ x₁ … xₙ → y x₁ … xₙ` with `y` bound outside the
+/// lambdas is the variable `y`, which is what upstream's `etaContract` (run by
+/// `instantiateFull`) leaves for `inferExprForWith` to see.  Each argument must
+/// be the corresponding bound variable, in order, with the lambda's own hiding,
+/// as `etaOnce` requires.  Iterative; a term that is not of this shape is
+/// `None`.
+fn var_modulo_eta(tc: &Tc<'_>, v: TermId) -> Option<u32> {
+    let mut infos = Vec::new();
+    let mut t = v;
+    while let Term::Lam(info, b) = tc.st.terms.term(t) {
+        if b.is_no_abs() {
+            return None;
+        }
+        infos.push(info);
+        t = b.body;
+    }
+    let Term::Var(k, es) = tc.st.terms.term(t) else {
+        return None;
+    };
+    let es = tc.st.terms.elims(Tier::of(t.raw()), es);
+    let n = infos.len();
+    if es.len() != n || (k as usize) < n {
+        return None;
+    }
+    for (j, e) in es.iter().enumerate() {
+        let crate::syntax_internal::Elim::Apply(ai, a) = *e else { return None };
+        let want = (n - 1 - j) as u32;
+        match tc.st.terms.term(a) {
+            Term::Var(x, xs) if x == want && xs == crate::syntax_internal::Elims::EMPTY => {}
+            _ => return None,
+        }
+        let h1 = tc.st.terms.arg_info(ai).hiding.clone();
+        let h2 = tc.st.terms.arg_info(infos[j]).hiding.clone();
+        if h1 != h2 {
+            return None;
+        }
+    }
+    Some(k - n as u32)
+}
+
 /// `inferExprForWith` (`Rules/Term.hs:1941`).
 fn infer_expr_for_with(
     tc: &mut Tc<'_>,
@@ -2394,8 +2434,14 @@ fn infer_expr_for_with(
     // ambient context, so a de Bruijn index at or above the size of the clause
     // telescope Δ is one of them.  Five `test/Fail` goldens name
     // `WithOnFreeVariable`.
-    if let Term::Var(i, es) = tc.st.terms.term(v) {
-        if tc.st.terms.elims(Tier::of(v.raw()), es).is_empty() && (i as usize) >= n_local {
+    //
+    // Agda issue #7148: upstream's `instantiateFull` eta-contracts, so the test
+    // is "a module-parameter variable **modulo eta**" — `with (λ x → a x)`
+    // with `a` a module parameter is `WithOnFreeVariable` too.  This port's
+    // `instantiateFull` does not eta-contract, so the contraction the test
+    // needs is [`var_modulo_eta`].
+    if let Some(i) = var_modulo_eta(tc, v) {
+        if (i as usize) >= n_local {
             return type_error(tc, crate::monad::base::TypeError::WithOnFreeVariable);
         }
     }

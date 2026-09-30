@@ -1194,13 +1194,54 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
         // `I → Level`.  Without it that sort meta stays open for ever and
         // `Agda.Primitive.Cubical` is rejected `[UnsolvedMetaVariables]`,
         // which is the last thing holding the cubical prelude.
+        // ```haskell
+        // Pi adom b -> do
+        //   let a = unEl $ unDom adom
+        //   sa <- sortOf a
+        //   sb <- mapAbstraction adom (sortOf . unEl) b
+        //   return $ piSort (adom $> El sa a) sa sb
+        // ```
+        //
+        // # Deviation from the Haskell original
+        //
+        // The annotations are tried first (the sorts the elaborator stored),
+        // and upstream's recomputation only where they are blocked: a
+        // codomain elaborated at a sort meta (`myid = id`, whose type is a
+        // meta solved to `{A : Set} → A → A`) carries that meta as its
+        // annotation, and `piSort'` of it being blocked used to make this
+        // `None`, so `checkSolutionSort` skipped the alias's own sort meta and
+        // left it unsolved.  Recomputing *unconditionally* turned
+        // `test/Succeed/InstanceSolvesVisible` into a rejection, so the wider
+        // change waits for its cause.
         Term::Pi(dom, cod) => {
-            let sa = tc.st.terms.dom(dom).as_type().sort;
-            let sb = crate::syntax_internal::Abs {
+            let da = tc.st.terms.dom(dom).as_type();
+            let annotated = crate::syntax_internal::Abs {
                 name: cod.name,
                 kind: cod.kind,
                 body: cod.body.sort,
             };
+            if let Ok(s) = pi_sort_of(tc, Tier::Scratch, da.sort, annotated) {
+                return Ok(Some(s));
+            }
+            let sa = sort_of(tc, da.term)?.unwrap_or(da.sort);
+            let sbody = if cod.kind == AbsKind::NoAbs {
+                sort_of(tc, cod.body.term)?
+            } else {
+                let e = crate::monad::context::CxEntry { name: cod.name, dom };
+                tc.add_context(e, |tc| sort_of(tc, cod.body.term))?
+            };
+            let sb = crate::syntax_internal::Abs {
+                name: cod.name,
+                kind: cod.kind,
+                body: sbody.unwrap_or(cod.body.sort),
+            };
+            // Upstream's `piSort` would return the neutral `PiSort` when this
+            // is blocked too; handing that to `checkSolutionSort` sends
+            // `piSortEquals` a sort whose blocker this port computes as
+            // `alwaysUnblock`, and the assignment is then retried without
+            // progress (`test/Succeed/Inference-of-implicit-function-space`).
+            // So only a *computed* sort is returned; a blocked one is `None`,
+            // the behaviour before the recomputation was added.
             return Ok(pi_sort_of(tc, Tier::Scratch, sa, sb).ok());
         }
         // `Var i es -> do a <- typeOfBV i; sortOfE a (Var i) es`.
