@@ -550,23 +550,23 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         // constraint, which is why these two may use `D::Unknown` at all (see
         // its doc).
         //
-        // # Why `EQUIVPROOF` and `TRANSPPROOF` are **not** here
-        //
-        // Their upstream hooks are equally trivial, so the variant is not what
-        // stops them.  What stops them is that nothing in this port can *read*
-        // either one: `builtinEquivProof` is used only by
-        // `Primitive/Cubical/Glue.hs`'s `doGlueKanOp` and `builtinTranspProof`
-        // only by `HCompU.hs`'s `doHCompUKanOp`, and neither is ported.  An
-        // entry would be a producer with no consumer, and a soundness-relevant
-        // one: their types are the longest in the table (`EQUIVPROOF`'s alone
-        // spans `primSigma`, `primPath` and `primSub`), so a transcription
-        // slip would silently admit a *wrong* `equivProof` and there is no test
-        // in this port that could see it, because the only module that binds
-        // either — `Agda/Builtin/Cubical/Equiv.agda` and `HCompU.agda` — stops
-        // earlier on an unported extended lambda.  They go in when
-        // `doGlueKanOp` does, and are verifiable the same day.
         B::BuiltinEquiv => D::Unknown(t_equiv, verify_unknown_nothing),
         B::BuiltinEquivFun => D::Unknown(t_equiv_fun, verify_unknown_nothing),
+        // `(builtinEquivProof  |-> BuiltinUnknown (Just …) (const $ const $ return ()))`
+        // `(builtinTranspProof |-> BuiltinUnknown (Just …) (const $ const $ return ()))`
+        //
+        // The hooks are equally trivial.  These two were held back until
+        // something could *read* them: `builtinEquivProof` is consumed only by
+        // `Primitive/Cubical/Glue.hs`'s `doGlueKanOp` and `builtinTranspProof`
+        // only by `HCompU.hs`'s `doHCompUKanOp`, both now ported
+        // ([`crate::primitive::cubical::glue::do_glue_kan_op`],
+        // [`crate::primitive::cubical::hcompu::do_hcomp_u_kan_op`]).  Their
+        // types ([`t_equiv_proof`], [`t_transp_proof`]) are transcribed binder
+        // for binder, *including* upstream's hiding of every application: the
+        // library's declaration is checked against this type, and that check
+        // is what binds the name, so the type is the whole constraint.
+        B::BuiltinEquivProof => D::Unknown(t_equiv_proof, verify_unknown_nothing),
+        B::BuiltinTranspProof => D::Unknown(t_transp_proof, verify_unknown_nothing),
 
         _ => return None,
     })
@@ -3467,4 +3467,242 @@ fn level_max(b: &mut Build<'_, '_>, x: TermId, y: TermId) -> TCM<TermId> {
 fn set_of_level(b: &mut Build<'_, '_>, l: TermId) -> Type {
     let s = b.tm_sort(l);
     b.sort_as_type(s)
+}
+
+/// `cl primSigma <#> la <#> lb <@> bA <@> lam "a" (\ a -> cl primPath <#> lb
+/// <#> bB <@> (f <@> a) <@> b)`: the fibre of `f` over `b`, the shared body of
+/// `EQUIVPROOF`'s and `TRANSPPROOF`'s types.  Every argument is valid at the
+/// builder's current depth; `f`, `lb`, `bB` and `b` are opened and used one
+/// binder deeper, as `NamesT` would raise them.
+fn fiber_term(
+    b: &mut Build<'_, '_>,
+    la: TermId,
+    lb: TermId,
+    ba: TermId,
+    bb: TermId,
+    f: TermId,
+    y: TermId,
+) -> TCM<TermId> {
+    let sigma = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinSigma)?;
+    let path = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinPath)?;
+    let (lbo, bbo, fo, yo) = (b.open(lb), b.open(bb), b.open(f), b.open(y));
+    let fam = b.lam("a", |b, a| {
+        let lbv = b.get(lbo);
+        let t = b.happ(path, lbv);
+        let bbv = b.get(bbo);
+        let t = b.happ(t, bbv);
+        let fv = b.get(fo);
+        let av = b.var(a);
+        let fa = b.app(fv, av);
+        let t = b.app(t, fa);
+        let yv = b.get(yo);
+        Ok(b.app(t, yv))
+    })?;
+    let t = b.happ(sigma, la);
+    let t = b.happ(t, lb);
+    let t = b.app(t, ba);
+    Ok(b.app(t, fam))
+}
+
+/// `EQUIVPROOF`'s type (`Rules/Builtin.hs`):
+///
+/// ```haskell
+/// requireCubical CWithoutGlue >> runNamesT [] (
+///   hPi' "l" (el $ cl primLevel) $ \ la ->
+///   hPi' "l'" (el $ cl primLevel) $ \ lb ->
+///   nPi' "A" (sort . tmSort <$> la) $ \ bA ->
+///   nPi' "B" (sort . tmSort <$> lb) $ \ bB ->
+///   nPi' "e" (el' (cl primLevelMax <@> la <@> lb)
+///                 (cl primEquiv <#> la <#> lb <@> bA <@> bB)) $ \ e -> do
+///   nPi' "b" (el' lb bB) $ \ b -> do
+///    let f = cl primEquivFun <#> la <#> lb <#> bA <#> bB <@> e
+///        lub = cl primLevelMax <@> la <@> lb
+///        fiber = el' lub
+///                    (cl primSigma <#> la <#> lb
+///                      <@> bA
+///                      <@> lam "a" (\ a ->
+///                             cl primPath <#> lb <#> bB <@> (f <@> a) <@> b))
+///    nPi' "φ" (cl tinterval) $ \ phi ->
+///      nPi' "f" (pPi' "o" phi (\ o -> fiber)) $ \ pfib ->
+///        el' lub (cl primSub <#> lub <#> fmap unEl fiber <@> phi <@> pfib))
+/// ```
+///
+/// Two spellings are upstream's and are kept: the result is `el' lub`, not
+/// `el's lub`, although `Sub` lives in `SSet`; and `Sub`'s type argument is
+/// applied with `<#>` although `Sub`'s `A` is visible.
+fn t_equiv_proof(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let equiv = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinEquiv)?;
+    let equiv_fun = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinEquivFun)?;
+    let sub = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinSub)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("l", lvl, |b, la| {
+        let lvl = t_level(b.tc)?;
+        b.hpi("l'", lvl, |b, lb| {
+            let lav = b.var(la);
+            let set_a = set_of_level(b, lav);
+            b.npi("A", set_a, |b, ba| {
+                let lbv = b.var(lb);
+                let set_b = set_of_level(b, lbv);
+                b.npi("B", set_b, |b, bb| {
+                    let (lav, lbv) = (b.var(la), b.var(lb));
+                    let m = level_max(b, lav, lbv)?;
+                    let (lav, lbv, bav, bbv) = (b.var(la), b.var(lb), b.var(ba), b.var(bb));
+                    let x = b.happ(equiv, lav);
+                    let x = b.happ(x, lbv);
+                    let x = b.app(x, bav);
+                    let x = b.app(x, bbv);
+                    let e_ty = b.el_at(m, x);
+                    b.npi("e", e_ty, |b, e| {
+                        let (lbv, bbv) = (b.var(lb), b.var(bb));
+                        let b_ty = b.el_at(lbv, bbv);
+                        b.npi("b", b_ty, |b, y| {
+                            // `lub` and `fiber`, rebuilt at the depth they are
+                            // used at, as `NamesT` re-runs a `let`-bound action.
+                            let fiber = |b: &mut Build<'_, '_>| -> TCM<(TermId, TermId)> {
+                                let (lav, lbv, bav, bbv, ev) =
+                                    (b.var(la), b.var(lb), b.var(ba), b.var(bb), b.var(e));
+                                let f = b.happ(equiv_fun, lav);
+                                let f = b.happ(f, lbv);
+                                let f = b.happ(f, bav);
+                                let f = b.happ(f, bbv);
+                                let f = b.app(f, ev);
+                                let yv = b.var(y);
+                                let (lav, lbv, bav, bbv) =
+                                    (b.var(la), b.var(lb), b.var(ba), b.var(bb));
+                                let fib = fiber_term(b, lav, lbv, bav, bbv, f, yv)?;
+                                let (lav, lbv) = (b.var(la), b.var(lb));
+                                let lub = level_max(b, lav, lbv)?;
+                                Ok((lub, fib))
+                            };
+                            let iv = t_interval(b.tc)?;
+                            b.npi("φ", iv, |b, phi| {
+                                let phiv = b.var(phi);
+                                let pf_ty =
+                                    crate::primitive::cubical::ppi(b, "o", phiv, |b, _o| {
+                                        let (lub, fib) = fiber(b)?;
+                                        Ok(b.el_at(lub, fib))
+                                    })?;
+                                b.npi("f", pf_ty, |b, pfib| {
+                                    let (lub, fib) = fiber(b)?;
+                                    let t = b.happ(sub, lub);
+                                    let t = b.happ(t, fib);
+                                    let phiv = b.var(phi);
+                                    let t = b.app(t, phiv);
+                                    let pv = b.var(pfib);
+                                    let t = b.app(t, pv);
+                                    Ok(b.el_at(lub, t))
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    })
+}
+
+/// `TRANSPPROOF`'s type (`Rules/Builtin.hs`):
+///
+/// ```haskell
+/// requireCubical CWithoutGlue >> runNamesT [] (
+///   hPi' "l" (el $ cl primLevel) $ \ la -> do
+///   nPi' "e" (cl tinterval --> (sort . tmSort <$> la)) $ \ e -> do
+///   let lb = la; bA = e <@> cl primIZero; bB = e <@> cl primIOne
+///   nPi' "φ" (cl tinterval) $ \ phi -> do
+///   nPi' "a" (pPi' "o" phi (\ _ -> el' la bA)) $ \ a -> do
+///   let f = cl primTrans <#> lam "i" (\ _ -> la) <@> e <@> cl primIZero
+///       z = ilam "o" $ \ o -> f <@> (a <@> o)
+///   nPi' "b" (el's lb (cl primSub <#> lb <@> bB <@> phi <@> z)) $ \ b' -> do
+///   let b = cl primSubOut <#> lb <#> bB <#> phi <#> z <@> b'
+///       fiber = el' la
+///                   (cl primSigma <#> la <#> lb
+///                      <@> bA
+///                      <@> lam "a" (\ a ->
+///                             cl primPath <#> lb <#> bB <@> (f <@> a) <@> b))
+///   fiber)
+/// ```
+///
+/// `a <@> o` in `z` is a *visible* application of the partial element, as
+/// upstream writes it (not `<..>`).
+fn t_transp_proof(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let sub = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinSub)?;
+    let sub_out = crate::monad::builtin::get_primitive_term_(tc, PrimitiveId::PrimSubOut)?;
+    let trans = crate::monad::builtin::get_primitive_term_(tc, PrimitiveId::PrimTrans)?;
+    let iz = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIZero)?;
+    let io = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIOne)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("l", lvl, |b, la| {
+        let iv = t_interval(b.tc)?;
+        let lav = b.var(la);
+        let set_a = set_of_level(b, lav);
+        let e_ty = b.arrow(iv, set_a);
+        b.npi("e", e_ty, |b, e| {
+            let iv = t_interval(b.tc)?;
+            b.npi("φ", iv, |b, phi| {
+                let phiv = b.var(phi);
+                let a_ty = crate::primitive::cubical::ppi(b, "o", phiv, |b, _o| {
+                    let (lav, ev) = (b.var(la), b.var(e));
+                    let ba = b.app(ev, iz);
+                    Ok(b.el_at(lav, ba))
+                })?;
+                b.npi("a", a_ty, |b, a| {
+                    // `f = cl primTrans <#> lam "i" (\ _ -> la) <@> e <@> cl primIZero`.
+                    let f = |b: &mut Build<'_, '_>| -> TCM<TermId> {
+                        let line = b.lam("i", |b, _| Ok(b.var(la)))?;
+                        let t = b.happ(trans, line);
+                        let ev = b.var(e);
+                        let t = b.app(t, ev);
+                        Ok(b.app(t, iz))
+                    };
+                    // `z = ilam "o" $ \ o -> f <@> (a <@> o)`.
+                    let z = |b: &mut Build<'_, '_>| -> TCM<TermId> {
+                        b.ilam("o", |b, o| {
+                            let fv = f(b)?;
+                            let (av, ov) = (b.var(a), b.var(o));
+                            let ao = b.app(av, ov);
+                            Ok(b.app(fv, ao))
+                        })
+                    };
+                    // `cl primSub <#> lb <@> bB <@> phi <@> z`, with `lb = la`.
+                    let lbv = b.var(la);
+                    let t = b.happ(sub, lbv);
+                    let ev = b.var(e);
+                    let bb = b.app(ev, io);
+                    let t = b.app(t, bb);
+                    let phiv = b.var(phi);
+                    let t = b.app(t, phiv);
+                    let zv = z(b)?;
+                    let t = b.app(t, zv);
+                    let lbv = b.var(la);
+                    let b_ty = b.els_at(lbv, t);
+                    b.npi("b", b_ty, |b, bp| {
+                        // `b = cl primSubOut <#> lb <#> bB <#> phi <#> z <@> b'`.
+                        let lbv = b.var(la);
+                        let t = b.happ(sub_out, lbv);
+                        let ev = b.var(e);
+                        let bb = b.app(ev, io);
+                        let t = b.happ(t, bb);
+                        let phiv = b.var(phi);
+                        let t = b.happ(t, phiv);
+                        let zv = z(b)?;
+                        let t = b.happ(t, zv);
+                        let bpv = b.var(bp);
+                        let y = b.app(t, bpv);
+                        let fv = f(b)?;
+                        let (lav, lbv, ev) = (b.var(la), b.var(la), b.var(e));
+                        let ba = b.app(ev, iz);
+                        let ev = b.var(e);
+                        let bb = b.app(ev, io);
+                        let fib = fiber_term(b, lav, lbv, ba, bb, fv, y)?;
+                        let lav = b.var(la);
+                        Ok(b.el_at(lav, fib))
+                    })
+                })
+            })
+        })
+    })
 }

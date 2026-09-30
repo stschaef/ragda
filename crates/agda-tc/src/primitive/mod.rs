@@ -278,16 +278,17 @@ pub fn is_builtin_not_primitive(p: PrimitiveId) -> bool {
 ///
 /// # `true` does not mean "all of it"
 ///
-/// For `prim^unglue`/`prim^unglueU` it means "every equation but the ones
-/// that defer to `doGlueKanOp`/`doHCompUKanOp`", which refuse inside their own
-/// arm.  The three Kan operations are now ported whole (`reduce/kan.rs`):
+/// The three Kan operations are ported whole (`reduce/kan.rs`):
 /// `primTransHComp`'s `IOne` case, its `NoReduction` fallback and its whole
-/// dispatch on the family's head, and `primComp` via `mkComp`.  What still
-/// refuses there, with [`TCErr::NotImplemented`] from inside the arm, is the
-/// `Glue` and `hcomp`-in-the-universe dispatch targets (`doGlueKanOp`,
-/// `doHCompUKanOp`, unported) and any application of a record or constructor
-/// Kan kit that is actually present (see `reduce/kan.rs`'s deviation note).
-/// Nothing is approximate.
+/// dispatch on the family's head — including the `Glue` and
+/// `hcomp`-in-the-universe targets (`doGlueKanOp`, `doHCompUKanOp`, in
+/// `cubical::glue`/`cubical::hcompu`) — and `primComp` via `mkComp`; so are
+/// all four equations of `prim^unglue` and of `prim^unglueU`.  What still
+/// refuses, with [`TCErr::NotImplemented`] from inside the arm, is any
+/// application of a record or constructor Kan kit that is actually present
+/// (see `reduce/kan.rs`'s deviation note), and a `transp` over `Glue` or over
+/// an `hcomp` in the universe when `EQUIVPROOF`/`TRANSPPROOF` is unbound (see
+/// `cubical::base::get_proof_builtin`).  Nothing is approximate.
 ///
 /// Splitting this into "computes fully" and "computes partially" would add a
 /// predicate with no reader: the only caller is `reduce.rs`'s `primitive_of`,
@@ -323,13 +324,12 @@ pub fn computes(p: PrimitiveId) -> bool {
         // constructor, so going stuck there is upstream's behaviour and not an
         // approximation of it.
             | P::PrimGlue | P::Prim_glue
-        // `prim^unglue` has four equations and three are ported; the two that
-        // defer to `doGlueKanOp` refuse from inside their own arm, exactly as
-        // the Kan operations do.
+        // `prim^unglue`, all four equations, the two that defer to
+        // `doGlueKanOp … Eliminated` included.
             | P::Prim_unglue
         // `prim^glueU` in full (`φ = i1` and `NoReduction`) and
-        // `prim^unglueU` with its two `doHCompUKanOp` cases refusing from
-        // inside their own arm, as `prim^unglue`'s do.  They were withheld
+        // `prim^unglueU` in full, its two `doHCompUKanOp` cases included.
+        // They were withheld
         // while `checkPrimitive` could not match `prim^glueU`'s type against
         // `Agda/Builtin/Cubical/HCompU.agda`'s declaration; that mismatch is
         // gone now that paths are checked (`rules::term::check_path`) and

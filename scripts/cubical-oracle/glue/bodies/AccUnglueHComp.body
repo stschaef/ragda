@@ -1,0 +1,18 @@
+-- "Case 3: unglue (hcomp u u0)", `doGlueKanOp … Eliminated`: `unglue` of an
+-- `hcomp` in a `Glue` type is an `hcomp` in the *base* over `ψ ∨ φ`, whose
+-- `ψ` face is `unglue` of the side and whose base is `unglue u0`.  With the
+-- `Glue`'s extent `i0` the `φ` face drops out (`primPOr` at `i0`, `ψ ∨ i0`),
+-- so what is left is exactly `hcomp {A} {ψ} (λ i _ → unglue g) (unglue g)`.
+G : Set
+G = primGlue A {i0} (λ _ → B) (λ _ → ee)
+
+postulate g : G
+
+ug : G → A
+ug = prim^unglue {A = A} {i0} {λ _ → B} {λ _ → ee}
+
+u : A
+u = ug (primHComp {φ = ψ} (λ i _ → g) g)
+
+postulate pu : PA u
+postulate ok : useA (primHComp {φ = ψ} (λ i _ → ug g) (ug g)) pu

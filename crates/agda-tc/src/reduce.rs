@@ -87,6 +87,8 @@ use crate::monad::base::{
 };
 use crate::monad::state::{CCId, Defn, Definition, FunctionFlags, InstantiationId, IsOpaque};
 use crate::monad::Tc;
+use crate::primitive::cubical as cub;
+use crate::primitive::cubical::base::{KanOperation, TermPosition};
 use crate::substitute::{apply_elims, apply_subst_term, binder_kind, cons_s, id_s, parallel_s, wk_s};
 use crate::syntax_internal::{
     Abs, AbsKind, ArgInfoId, Blocked, Blocker, ConHeadId, DummyKind, Elim, NotBlocked, QNameId,
@@ -2411,18 +2413,10 @@ impl Machine {
             //           _ -> return (NoReduction …)
             // ```
             //
-            // Three of the four are here.  Cases 2 and 3 defer to
-            // `doGlueKanOp`, which builds its answer out of `primHComp` and
-            // `primTransp`; those compute only their `φ = i1` face in this
-            // port, so the term `doGlueKanOp` returned would be stuck on the
-            // face it was supposed to decide.  **Those two refuse.**
-            //
-            // These refusals used to be unreachable, because `primTransp` at
-            // `φ ≠ i1` refused before it could return a stuck `Def`.  Since
-            // `reduce/kan.rs` a Kan operation *can* go stuck (upstream's
-            // `NoReduction`), so they are live: an `unglue` of a stuck
-            // `transp`/`hcomp` refuses here.  (A `transp` whose family *is* a
-            // `Glue` refuses earlier, in `kan.rs`'s own `doGlueKanOp` arm.)
+            // All four are here.  Cases 2 and 3 defer to `doGlueKanOp` at
+            // `TermPosition::Eliminated` (`cub::glue::do_glue_kan_op`), through
+            // [`unglue_kan_case`], whose doc has the one deviation (the
+            // fallback keeps the `unglue`'s own arguments).
             P::Prim_unglue => {
                 if !self.prim_reduced(&spine, 3) {
                     return self.prim_force(p, f, arity, spine, 3);
@@ -2458,17 +2452,55 @@ impl Machine {
                             }
                         }
                     }
-                    // Cases 2 and 3.  The guard is upstream's: a *saturated*
-                    // `transp`/`hcomp`, and then its type family must reduce to
-                    // a `Glue`.  Checking the family would mean reducing it,
-                    // and reducing it is what this arm cannot finish, so the
-                    // refusal is taken on the head alone — which over-refuses
-                    // relative to upstream's `fallback` for a `transp` at a
-                    // *non*-`Glue` family, and never under-refuses.
-                    if (Some(q) == name(P::PrimTrans) && es.len() == 4)
-                        || (Some(q) == name(P::PrimHComp) && es.len() == 5)
+                    // Cases 2 and 3: defer to `doGlueKanOp … Eliminated`.
+                    let (m_trans, m_hcomp) = (name(P::PrimTrans), name(P::PrimHComp));
+                    let m_glue = name(P::PrimGlue);
+                    if let Some(v) =
+                        unglue_kan_case(tc, q, &es, m_trans, m_hcomp, |tc, g| match g {
+                            UnglueFam::Transp(r, u0, fam) => {
+                                let (Term::Def(h, _), Some(gs)) =
+                                    (tc.st.terms.term(fam), all_apply_elims(tc.st.terms.spine(fam)))
+                                else {
+                                    return Ok(None);
+                                };
+                                if Some(h) != m_glue || gs.len() != 6 {
+                                    return Ok(None);
+                                }
+                                let op = KanOperation::TranspOp { cofib: r, base: u0 };
+                                let g6 = [gs[0], gs[1], gs[2], gs[3], gs[4], gs[5]];
+                                kan_eliminated(cub::glue::do_glue_kan_op(
+                                    tc,
+                                    op,
+                                    true,
+                                    g6,
+                                    TermPosition::Eliminated,
+                                )?)
+                            }
+                            UnglueFam::HComp(r, u, u0, fam) => {
+                                let (Term::Def(h, _), Some(gs)) =
+                                    (tc.st.terms.term(fam), all_apply_elims(tc.st.terms.spine(fam)))
+                                else {
+                                    return Ok(None);
+                                };
+                                if Some(h) != m_glue || gs.len() != 6 {
+                                    return Ok(None);
+                                }
+                                let op = KanOperation::HCompOp { cofib: r, sides: u, base: u0 };
+                                let g6 = [gs[0], gs[1], gs[2], gs[3], gs[4], gs[5]];
+                                kan_eliminated(cub::glue::do_glue_kan_op(
+                                    tc,
+                                    op,
+                                    false,
+                                    g6,
+                                    TermPosition::Eliminated,
+                                )?)
+                            }
+                        })?
                     {
-                        return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+                        return match v {
+                            Ok(v) => self.prim_return(v, arity, spine),
+                            Err(blk) => self.stuck_def(tc, f, &spine, blk.0, blk.1),
+                        };
                     }
                 }
                 self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
@@ -2532,16 +2564,12 @@ impl Machine {
             //           _ -> return (NoReduction …)
             // ```
             //
-            // Three of four, exactly as `prim^unglue`.
+            // All four, exactly as `prim^unglue`; the two deferring cases go
+            // to `doHCompUKanOp … Eliminated` (`cub::hcompu::do_hcomp_u_kan_op`).
             //
             // Note what the `IOne` equation does **not** do: it builds a
             // `primTransp` term and returns it, it does not evaluate one.  No
-            // face is decided here.  If that transport then needs a face this
-            // port has not got, `primTransp`'s own arm refuses — which is where
-            // the obligation belongs.
-            //
-            // Unreachable today for the same reason `Prim_glueU`'s arm above
-            // is, and kept for the same reason.
+            // face is decided here; `primTransp`'s own arm does that.
             P::Prim_unglueU => {
                 if !self.prim_reduced(&spine, 1) {
                     return self.prim_force(p, f, arity, spine, 1);
@@ -2571,10 +2599,50 @@ impl Machine {
                             }
                         }
                     }
-                    if (Some(q) == name(P::PrimTrans) && es.len() == 4)
-                        || (Some(q) == name(P::PrimHComp) && es.len() == 5)
+                    // Transport and compose: defer to `doHCompUKanOp …
+                    // Eliminated`.  Upstream's family test is
+                    // `Def h es | Just [la,_,phi,bT,bA] <- allApplyElims es,
+                    // Just h == mHCompU` — the `hcomp`'s own level, and *no*
+                    // check that its type argument is a universe; both as
+                    // written (see `do_hcomp_u_kan_op`'s "Levels").
+                    let (m_trans, m_hcomp) = (name(P::PrimTrans), name(P::PrimHComp));
+                    let hcu = |tc: &mut Tc<'_>, fam: TermId| -> Option<[TermId; 4]> {
+                        let Term::Def(h, _) = tc.st.terms.term(fam) else {
+                            return None;
+                        };
+                        let gs = all_apply_elims(tc.st.terms.spine(fam))?;
+                        (Some(h) == m_hcomp && gs.len() == 5).then(|| [gs[0], gs[2], gs[3], gs[4]])
+                    };
+                    if let Some(v) =
+                        unglue_kan_case(tc, q, &es, m_trans, m_hcomp, |tc, g| match g {
+                            UnglueFam::Transp(r, u0, fam) => {
+                                let Some(h4) = hcu(tc, fam) else { return Ok(None) };
+                                let op = KanOperation::TranspOp { cofib: r, base: u0 };
+                                kan_eliminated(cub::hcompu::do_hcomp_u_kan_op(
+                                    tc,
+                                    op,
+                                    true,
+                                    h4,
+                                    TermPosition::Eliminated,
+                                )?)
+                            }
+                            UnglueFam::HComp(r, u, u0, fam) => {
+                                let Some(h4) = hcu(tc, fam) else { return Ok(None) };
+                                let op = KanOperation::HCompOp { cofib: r, sides: u, base: u0 };
+                                kan_eliminated(cub::hcompu::do_hcomp_u_kan_op(
+                                    tc,
+                                    op,
+                                    false,
+                                    h4,
+                                    TermPosition::Eliminated,
+                                )?)
+                            }
+                        })?
                     {
-                        return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+                        return match v {
+                            Ok(v) => self.prim_return(v, arity, spine),
+                            Err(blk) => self.stuck_def(tc, f, &spine, blk.0, blk.1),
+                        };
                     }
                 }
                 self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
@@ -3182,9 +3250,8 @@ pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId
         // rather than a relaxation of the rule it encodes.  `primGlue`,
         // `prim^glue` and `prim^glueU` have two equations each upstream and
         // both are now ported; `prim^unglue` and `prim^unglueU` have four each
-        // and three are, with the two `doGlueKanOp`/`doHCompUKanOp` cases
-        // refusing **from inside their own arm** — the same move the three Kan
-        // operations made, and for the same reason.  `primFaceForall` is ported
+        // and all four are, the two `doGlueKanOp`/`doHCompUKanOp` cases
+        // included.  `primFaceForall` is ported
         // whole.  What decides membership here is not "is it cubical" but "is a
         // stuck term an approximation of an answer this port owes": a `Glue`
         // type at `φ ≠ i1` is a type former with no face to land on, so going
@@ -3193,10 +3260,9 @@ pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId
         // And, since `reduce/kan.rs`, neither are `primTransp`, `primHComp` and
         // `primComp`: `primTransHComp` and `primComp` are ported whole, so the
         // `NoReduction` they give back is upstream's `NoReduction` — a real
-        // neutral, not an approximation.  The two pieces of them that are
-        // *not* ported (`doGlueKanOp`, `doHCompUKanOp`) and the kit
-        // applications refuse from inside `kan.rs`'s own arms, which is the
-        // move the `Glue` family made above.  The set is empty today; it is
+        // neutral, not an approximation.  The one piece of them that is *not*
+        // ported (the record/constructor kit applications) refuses from inside
+        // `kan.rs`'s own arms.  The set is empty today; it is
         // kept, with its rule, for the next primitive that needs it.
         P::PrimTrans | P::PrimHComp | P::PrimComp if false
     )
@@ -3551,24 +3617,6 @@ fn kan_op_unimplemented(p: agda_syntax::builtin::PrimitiveId) -> &'static str {
              primHComp and primTransp and therefore no more available than they are)"
         }
         P::PrimSubOut => "primSubOut (TypeChecking/Primitive/Cubical.hs primSubOut')",
-        // Reached only from `prim^unglue`'s and `prim^unglueU`'s cases 2 and 3,
-        // which are the two equations of each that defer to
-        // `doGlueKanOp`/`doHCompUKanOp`.  Everything else about the two is
-        // ported; the message says which equation is missing rather than
-        // implying the whole primitive is.
-        P::Prim_unglue => {
-            "unglue of a transp or hcomp has to compute (TypeChecking/Primitive/Cubical/Glue.hs \
-             doGlueKanOp, which is primHComp and primTransp and therefore no more available \
-             than they are); this port has prim^unglue's other three equations and refuses \
-             here rather than picking the wrong face"
-        }
-        P::Prim_unglueU => {
-            "unglueU of a transp or hcomp has to compute \
-             (TypeChecking/Primitive/Cubical/HCompU.hs doHCompUKanOp, which is primHComp and \
-             primTransp and therefore no more available than they are); this port has \
-             prim^unglueU's other three equations and refuses here rather than picking the \
-             wrong face"
-        }
         // Unreachable: `primitive_of` only answers for `computes` (handled
         // above this call) or `must_refuse_rather_than_stick` (every arm of
         // which is named above).  The primitive's own name is the honest
@@ -3749,6 +3797,108 @@ fn expand_instantiation(tc: &mut Tc<'_>, id: InstantiationId, es: &[Elim]) -> TC
     }
     let inst = apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, lam_body);
     Ok(apply_elims(&mut tc.st.terms, Tier::Scratch, inst, es2))
+}
+
+/// What `prim^unglue`'s and `prim^unglueU`'s deferring cases found under the
+/// `unglue`: the Kan operation's data, with the family already reduced.
+enum UnglueFam {
+    /// `transp {l} bA r u0` with `bA = λ i → t`: `(r, u0, whnf t)`, the body
+    /// in `Γ, i`.
+    Transp(TermId, TermId, TermId),
+    /// `hcomp {l} {bA} {r} u u0`: `(r, u, u0, whnf bA)`.
+    HComp(TermId, TermId, TermId, TermId),
+}
+
+/// The `Blocked` of a nested reduction, as the pair [`Machine::stuck_def`]
+/// takes.
+fn stuck_pair(b: Blocked<()>) -> (NotBlocked, Blocker) {
+    match b {
+        Blocked::Blocked(x, ()) => (NotBlocked::ReallyNotBlocked, x),
+        Blocked::NotBlocked(w, ()) => (w, Blocker::always()),
+    }
+}
+
+/// `redReturn . fromMaybe __IMPOSSIBLE__ =<< doGlueKanOp … Eliminated`: at
+/// `Eliminated`, `headStop` is `False`, so the builders always answer.
+fn kan_eliminated(v: Option<TermId>) -> TCM<Option<TermId>> {
+    match v {
+        Some(v) => Ok(Some(v)),
+        None => crate::monad::base::impossible(),
+    }
+}
+
+/// Cases 2 and 3 of `prim^unglue` and `prim^unglueU`, the shared part:
+///
+/// ```haskell
+/// Def q [Apply l, Apply bA, Apply r, Apply u0] | Just q == mtransp -> do
+///   sbA <- reduceB' bA
+///   case unArg $ ignoreBlocking sbA of
+///     Lam _ t -> do
+///       st <- reduceB' (absBody t)
+///       case ignoreBlocking st of
+///         <the family's head> -> redReturn … doGlueKanOp (TranspOp (notBlocked r) u0) … Eliminated
+///         _ -> fallback (st *> sbA)
+///     _ -> fallback sbA
+/// Def q [Apply l,Apply bA,Apply r,Apply u,Apply u0] | Just q == mhcomp -> do
+///   sbA <- reduceB' bA
+///   case unArg $ ignoreBlocking sbA of
+///     <the family's head> -> redReturn … doGlueKanOp (HCompOp (notBlocked r) u u0) … Eliminated
+///     _ -> fallback sbA
+/// ```
+///
+/// `k` is the `<the family's head>` test together with the builder call;
+/// `Ok(None)` from it is "not the right head".  The answer is `None` when `b`
+/// is neither a saturated `transp` nor a saturated `hcomp` (the caller's own
+/// final `NoReduction`), `Some(Ok(v))` for a reduct, and `Some(Err(..))` for
+/// the `fallback`, with the blocking of the family reductions.
+///
+/// # Deviations from the Haskell original
+///
+/// * `bA` is not an argument of the `unglue`, so it is reduced by a nested
+///   [`whnf`], as `reduce/kan.rs` reduces a `transp`'s family.
+/// * **The fallback keeps the `unglue`'s own arguments.**  Upstream's
+///   `fallback sbA` puts `reduced sbA` — the reduced family of the *`transp`
+///   or `hcomp`* — into the `unglue`'s own `bA` slot, which rebuilds a
+///   different (and ill-typed) stuck term.  Here only the blocking of `sbA`
+///   and `st` is kept and the stuck term is the `unglue` as it was.  A stuck
+///   term spelled differently can only make a later comparison fail, never
+///   succeed, so this errs on the side of rejecting.
+fn unglue_kan_case(
+    tc: &mut Tc<'_>,
+    q: QNameId,
+    es: &[Elim],
+    m_trans: Option<QNameId>,
+    m_hcomp: Option<QNameId>,
+    k: impl FnOnce(&mut Tc<'_>, UnglueFam) -> TCM<Option<TermId>>,
+) -> TCM<Option<Result<TermId, (NotBlocked, Blocker)>>> {
+    let Some(args) = all_apply_elims(es) else {
+        return Ok(None);
+    };
+    if Some(q) == m_trans && args.len() == 4 {
+        let (ba, r, u0) = (args[1], args[2], args[3]);
+        let sba = whnf(tc, ba)?;
+        let sba_b = kan::blocked_of(&sba);
+        let Term::Lam(_, body) = tc.st.terms.term(sba.ignore()) else {
+            return Ok(Some(Err(stuck_pair(sba_b))));
+        };
+        let t = crate::primitive::cubical::abs_body_term(tc, body);
+        let st = whnf(tc, t)?;
+        let st_b = kan::blocked_of(&st);
+        return Ok(Some(match k(tc, UnglueFam::Transp(r, u0, st.ignore()))? {
+            Some(v) => Ok(v),
+            None => Err(stuck_pair(kan::join_blocked(st_b, sba_b))),
+        }));
+    }
+    if Some(q) == m_hcomp && args.len() == 5 {
+        let (ba, r, u, u0) = (args[1], args[2], args[3], args[4]);
+        let sba = whnf(tc, ba)?;
+        let sba_b = kan::blocked_of(&sba);
+        return Ok(Some(match k(tc, UnglueFam::HComp(r, u, u0, sba.ignore()))? {
+            Some(v) => Ok(v),
+            None => Err(stuck_pair(sba_b)),
+        }));
+    }
+    Ok(None)
 }
 
 mod kan;
