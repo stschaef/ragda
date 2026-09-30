@@ -1593,6 +1593,9 @@ fn check_cubical_primitive_args(
         _ => 6,
     };
     if vs.len() < arity {
+        if crate::monad::base::debug_constraints_enabled() {
+            eprintln!("[cubical-args] {p:?} with {} of {arity} arguments", vs.len());
+        }
         return type_error(tc, TypeError::CubicalPrimitiveNotFullyApplied(q));
     }
     match p {

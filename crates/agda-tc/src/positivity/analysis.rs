@@ -516,7 +516,10 @@ impl<'a> Analyser<'a> {
                 // `Con _ _ es -> occurrences es`: the constructor head
                 // contributes nothing; only the arguments do.
                 let es: Vec<Elim> = self.st.terms.elims(tier, es).to_vec();
-                if self.spine_has_projection(&es) {
+                // A constructor's spine holds only applications (`Term::Con`'s
+                // invariant), and upstream's `hasElims` has no `Con` case, so
+                // a projection here is a malformed term: a gap, not a guess.
+                if es.iter().any(|e| matches!(e, Elim::Proj(..))) {
                     self.give_up(Incompleteness::Unported("projection in a Con spine"), ctx);
                     return;
                 }
