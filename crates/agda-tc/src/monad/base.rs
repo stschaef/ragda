@@ -1524,6 +1524,13 @@ pub struct TCEnv {
     /// environment needs only the current id.  See
     /// [`crate::monad::context::Checkpoints`] for why.
     pub current_checkpoint: CheckpointId,
+    /// Set while the clauses of a **flattened** pattern-matching-lambda system
+    /// are checked (see `rules::def`'s `flatten_gamma`): the checkpoint the
+    /// lambda was checked at, and `|Γ|`, the number of leading clause patterns
+    /// that stand for that context.  `check_clause` reads it to reproduce
+    /// upstream's `updateContext paramSub`, and clears it for everything
+    /// nested inside the clause.
+    pub flattened_gamma: Option<(CheckpointId, usize)>,
     /// `envAllowedReductions`.
     pub allowed_reductions: AllowedReductions,
     /// §6.1 item 3: the depth counter that turns an unbounded recursion into
@@ -1567,6 +1574,7 @@ impl Default for TCEnv {
         TCEnv {
             context: Context::empty(),
             current_checkpoint: CheckpointId::ROOT,
+            flattened_gamma: None,
             allowed_reductions: AllowedReductions::ALL,
             call_depth: 0,
             flags: {

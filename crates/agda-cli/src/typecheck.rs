@@ -925,6 +925,12 @@ fn verdict_with(
                     eprintln!("  ty:  {}", raw(t.get().term));
                 }
             }
+            if let agda_tc::monad::base::TypeError::UnequalTypes { lhs, rhs, .. } = &data.kind {
+                let raw = |t: agda_tc::syntax_internal::TermId| {
+                    agda_syntax::common::pretty::render(&agda_tc::pretty::raw_term(&st.terms, t))
+                };
+                eprintln!("  lhs: {}\n  rhs: {}", raw(lhs.get()), raw(rhs.get()));
+            }
         }
         if let Some(name) = type_error_name(&data.kind) {
             return Verdict::Error {

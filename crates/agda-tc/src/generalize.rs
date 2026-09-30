@@ -1658,6 +1658,10 @@ pub fn generalized_var(tc: &mut Tc<'_>, x: QNameId) -> TCM<(TermId, Type)> {
         .as_ref()
         .and_then(|m| m.get(&x).cloned())
     else {
+        if crate::monad::base::debug_constraints_enabled() {
+            let q = tc.st.terms.qname(x).clone();
+            eprintln!("[generalize] ungeneralised variable {q:?}");
+        }
         return Err(TCErr::NotImplemented(
             "a generalisable variable used where nothing generalises it \
              (Generalize.hs eGeneralizedVars)",

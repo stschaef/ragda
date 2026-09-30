@@ -286,6 +286,21 @@ fn compare_atom_go(
 
     let m_blocked = matches!(mb, Blocked::Blocked(..));
     let n_blocked = matches!(nb, Blocked::Blocked(..));
+    // `(Blocked{}, Blocked{}) | not cmpBlocked -> checkDefinitionalEquality`,
+    // where `checkDefinitionalEquality = unlessM (pureCompareAs CmpEq t m n)
+    // notEqual`: two blocked terms are compared *purely* — structurally,
+    // without assigning a meta or leaving a constraint — and a rigid failure
+    // is a failure, not a postponement.  This is what lets `(p ∙ q) i` and
+    // `compPath-filler p q i1 i` be seen equal while their `hcomp`s are both
+    // stuck on the type `A` that generalisation has yet to abstract
+    // (`Cubical.Foundations.Prelude`'s `compPathP'-filler`).
+    if !cmp_blocked && m_blocked && n_blocked {
+        return if crate::conversion::pure_compare_as(tc, Comparison::CmpEq, t, m, n, &blocker)? {
+            Ok(())
+        } else {
+            crate::conversion::fail_conversion(tc, cmp, m, n, t)
+        };
+    }
     if !cmp_blocked && (m_blocked || n_blocked) {
         // Upstream would try `useInjectivity` when exactly one side is
         // blocked; `TypeChecking/Injectivity.hs` is not in this wave, and its

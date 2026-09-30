@@ -490,6 +490,49 @@ pub fn leq_type(tc: &mut Tc<'_>, a: Type, b: Type) -> TCM<()> {
     compare_type(tc, Comparison::CmpLeq, a, b)
 }
 
+/// `pureCompareAs cmp a u v = pureConversion (pure False) patternViolation
+/// (\_ -> pure True) (compareAs cmp a u v)` (`Conversion/Pure.hs`): run the
+/// comparison with `envCompareBlocked` on and without touching the meta or
+/// constraint state, then restore the state whatever happened.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `ePureConversion` makes every meta assignment and every new
+/// constraint a pattern violation *at the point it happens*.  Here assignments
+/// are refused the same way (`envAssignMetas` off, whose readers raise a
+/// pattern violation), and a new constraint is detected afterwards, by the
+/// constraint arena having grown; it counts as the caller's `blocker`, i.e. as
+/// a flexible block, which is upstream's classification of it.  A type error
+/// is `False`, as upstream's `pureConversion` treats `TypeError` as rigid.
+pub fn pure_compare_as(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    t: CompareAs,
+    u: TermId,
+    v: TermId,
+    blocker: &crate::syntax_internal::Blocker,
+) -> TCM<bool> {
+    let mark = tc.st.undo_mark();
+    let before = tc.st.constraint_arena_len();
+    let r = tc.scoped(
+        |e| {
+            e.flags.set_compare_blocked(true);
+            e.flags.set_assign_metas(false);
+        },
+        |tc| compare_as(tc, cmp, t, u, v),
+    );
+    let grew = tc.st.constraint_arena_len() != before;
+    tc.st.rollback(mark);
+    match r {
+        Ok(()) if !grew => Ok(true),
+        Ok(()) => crate::monad::base::pattern_violation(blocker.clone()),
+        Err(TCErr::PatternErr(b)) if b.is_never() => Ok(false),
+        Err(TCErr::PatternErr(b)) => crate::monad::base::pattern_violation(b),
+        Err(TCErr::TypeError(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// `compareAs`: the meta shortcut, then [`compare_as_prime`].
 ///
 /// The shortcut is what stops the checker unfolding a large term only to

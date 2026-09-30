@@ -585,7 +585,9 @@ fn check_extended_lambda_(
         let cs = flatten_gamma(tc, &cxt, &cs)?;
         let t2 = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &cxt, t);
         let empty = Telescope::empty();
+        let orig = (tc.env.current_checkpoint, cxt.len());
         tc.in_top_context(|tc| {
+            tc.env.flattened_gamma = Some(orig);
             check_fun_def_s(
                 tc,
                 &l.def_info,
@@ -1407,6 +1409,61 @@ fn check_clause(
     //   withSub strippedPats ret`
     let fq = tc.st.terms.intern_qname(cc.name.clone());
     lhs::check_left_hand_side(tc, fq, &aps, t, with, |tc, r| {
+        // `updateContext paramSub (const newCxt)` (`Rules/LHS.hs:827`), for
+        // the one case in which this port's Γ is not ambient: a flattened
+        // pattern-matching-lambda system, whose clauses are checked in the top
+        // context with Γ as their leading patterns.  The body's checkpoint
+        // becomes a child of the lambda's own, related to it by `paramSub` —
+        // Γ's variables mapped to the values those leading patterns take in
+        // the clause (a face constraint turns `φ` into `i0`).  Without it the
+        // checkpoint is `ROOT`'s descendant, and `moduleParamsToApply` for a
+        // `where` definition of the enclosing clause — `transpProof`'s `b'`
+        // under a face of Agda.Builtin.Cubical.HCompU — read the section's
+        // variables raised past the whole clause telescope.
+        let param_cp = match tc.env.flattened_gamma {
+            Some((orig, g)) if r.pats.len() >= g => {
+                let mut ivs: Vec<TermId> = Vec::with_capacity(g);
+                for p in r.pats[..g].iter().rev() {
+                    ivs.push(crate::rules::lhs::unify::pattern_to_term(tc, &p.thing.thing)?);
+                }
+                let tail = crate::substitute::raise_s(&mut tc.st.terms, r.tel.len() as u32);
+                let sub = if ivs.is_empty() {
+                    tail
+                } else {
+                    let run = tc.st.terms.push_subst_run(&ivs);
+                    tc.st.terms.push_subst(crate::syntax_internal::Subst::Cons { terms: run, tail })
+                };
+                Some(tc.st.new_checkpoint(orig, sub))
+            }
+            Some(_) => return crate::monad::base::impossible(),
+            None => None,
+        };
+        tc.scoped(
+            |e| {
+                e.flattened_gamma = None;
+                if let Some(cp) = param_cp {
+                    e.current_checkpoint = cp;
+                }
+            },
+            |tc| check_clause_body(tc, cc, c, r, &aps, is_alias, lhs_range, full_range, ellipsis, catchall),
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_clause_body(
+    tc: &mut Tc<'_>,
+    cc: &ClauseCtx<'_>,
+    c: &a::SpineClause,
+    r: &lhs::LHSResult,
+    aps: &[NamedArg<a::Pattern>],
+    is_alias: bool,
+    lhs_range: agda_syntax::position::Range,
+    full_range: agda_syntax::position::Range,
+    ellipsis: agda_syntax::common::ExpandedEllipsis,
+    catchall: agda_syntax::common::Catchall,
+) -> TCM<(Clause, Vec<usize>)> {
+    {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
         //
         // `checkWhere` sits *here*, between `bindAsPatterns` and `checkRHS`,
@@ -1455,7 +1512,7 @@ fn check_clause(
         let n_gamma = cc.cxt.len();
         let psplit: Vec<usize> = r.psplit.iter().map(|o| o + n_gamma).collect();
         Ok((cl, psplit))
-    })
+    }
 }
 
 /// Does any clause *under* this right-hand side carry inherited stripped
