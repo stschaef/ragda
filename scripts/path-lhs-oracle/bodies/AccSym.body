@@ -1,0 +1,3 @@
+-- `sym p i = p (~ i)`.
+sym : ∀ {ℓ} {A : Set ℓ} {x y : A} → x ≡ y → y ≡ x
+sym p i = p (~ i)

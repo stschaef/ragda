@@ -1,0 +1,5 @@
+-- A missing constructor case under an interval copattern.
+data Bool : Set where
+  true false : Bool
+f : (b : Bool) → b ≡ b
+f true i = true

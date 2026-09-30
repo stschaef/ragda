@@ -1,0 +1,12 @@
+-- Copatterns after an interval copattern; termination must see the target
+-- through the path (telViewPath in setResultMask), as in Succeed/Issue2799.
+record Stream (A : Set) : Set where
+  coinductive
+  constructor _,_
+  field
+    head : A
+    tail : Stream A
+open Stream
+f : ∀ {A} (xs : Stream A) → xs ≡ xs
+head (f xs i) = head xs
+tail (f xs i) = f (tail xs) i

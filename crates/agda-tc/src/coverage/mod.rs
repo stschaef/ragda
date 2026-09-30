@@ -600,9 +600,33 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                     }
                 }
 
-                BlockedOnResult::BlockedOnApply(r#match::ApplyOrIApply::IsIApply) => Err(
-                    TCErr::NotImplemented("a match blocked on a path argument (splitResultPath)"),
-                ),
+                // ```haskell
+                // trySplitRes (BlockedOnApply IsIApply) finalSplit splitError cont
+                //    = do
+                //      caseMaybeM (splitResultPath f sc) fallback $
+                //        (cover infermissing f cs . snd) <=< insertTrailingArgs False
+                //   where
+                //     fallback | finalSplit = __IMPOSSIBLE__
+                //              | otherwise  = cont
+                // ```
+                //
+                // "…or it was an IApply pattern, so we might just need to
+                // introduce the variable now."  The retried clause is strictly
+                // larger (one more pattern), which is what [`cover`]'s `Retry`
+                // bound relies on.
+                BlockedOnResult::BlockedOnApply(r#match::ApplyOrIApply::IsIApply) => {
+                    match split::split_result_path(tc, sc)? {
+                        Some(sc1) => {
+                            let (_, sc2) = split::insert_trailing_args(tc, &sc1)?;
+                            Ok(Step::Retry(sc2))
+                        }
+                        None if final_split => Err(TCErr::NotImplemented(
+                            "a match blocked on a path argument at a target that is not a \
+                             path (Coverage.hs's __IMPOSSIBLE__)",
+                        )),
+                        None => split_on_a_variable(tc, sc, &on_vars),
+                    }
+                }
 
                 // Agda issue #8139.  Blocked on a copattern, but some clauses
                 // have none: try the ordinary splits.  (The old logic

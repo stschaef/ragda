@@ -1,0 +1,7 @@
+-- The first clause (decided, 42) is the wrong one.
+data Nat : Set where
+  zero : Nat
+  suc : Nat → Nat
+refl' : (n : Nat) → n ≡ n
+refl' (suc n) i = n
+refl' zero i = zero

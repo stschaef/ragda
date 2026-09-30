@@ -626,6 +626,88 @@ pub fn insert_trailing_args(
     ))
 }
 
+/// `splitResultPath`: if the target is a path type, introduce its interval
+/// variable as an `IApplyP` copattern.
+///
+/// ```haskell
+/// splitResultPath f sc@(SClause tel ps _ _ target) = do
+///   caseMaybe target (return Nothing) $ \ t -> do
+///         caseMaybeM (isPath (unDom t)) (return Nothing) $ \ _ -> do
+///                (TelV i b, boundary) <- telViewUpToPathBoundary' 1 (unDom t)
+///                let tel' = abstract tel i
+///                    rho  = raiseS 1
+///                    ps' = applySubst rho (scPats sc) ++! telePatterns i boundary
+///                    cps' = applySubst rho (scCheckpoints sc)
+///                    target' = Just $ b <$ t
+///                return . Just $ SClause tel' ps' idS cps' target'
+/// ```
+///
+/// This is what lets the coverage checker follow a clause such as
+/// `sym p i = p (~ i)` past the path in `y ≡ x`: without it, the match of
+/// that clause against the split clause `sym p` blocks on an argument that
+/// cannot be introduced by `insertTrailingArgs` (which only peels `Pi`), and
+/// the checker has to give up.
+///
+/// # Deviation from the Haskell original
+///
+/// `isPath` and the view are run under `tel`, where the target lives.
+/// Upstream runs them in the ambient context, relying on the reduction of a
+/// path type's head never needing the local variables' types; adding the
+/// context can only make the view more accurate.  `scCheckpoints` is not
+/// represented in this port's `SplitClause`.
+pub fn split_result_path(tc: &mut Tc<'_>, sc: &SplitClause) -> TCM<Option<SplitClause>> {
+    let Some(t) = sc.target else {
+        return Ok(None);
+    };
+    let at = crate::rules::term::dom_type(tc, t);
+    let sctel = sc.tel.clone();
+    let viewed = tc.add_context_tele(&sctel, |tc| {
+        let b = crate::reduce::whnf(tc, at.term)?;
+        let red = Type {
+            sort: at.sort,
+            term: b.ignore(),
+        };
+        if crate::telescope::path_view_as_pi_whnf(tc, red).is_none() {
+            return Ok(None);
+        }
+        crate::telescope::tel_view_up_to_path_boundary_(tc, Some(1), red).map(Some)
+    })?;
+    let Some((i, b, boundary)) = viewed else {
+        return Ok(None);
+    };
+    if i.len() != 1 || boundary.is_empty() {
+        // `isPath` said yes, so the one-step view peels exactly the path.
+        return crate::monad::base::impossible();
+    }
+    let mut tel2 = sc.tel.clone();
+    tel2.entries.extend(i.entries.iter().copied());
+    let mut pats = SplitPatSubst::raise(1).apply_patterns(tc, &sc.pats)?;
+    for q in crate::telescope::tele_patterns(&tc.st.terms, &i, &boundary) {
+        let info = q.info;
+        let p = match q.thing.thing {
+            Pattern::IApplyP(pi, x, y, v) => Pattern::IApplyP(pi, x, y, SplitPatVar::of_db(&v)),
+            Pattern::VarP(pi, v) => Pattern::VarP(pi, SplitPatVar::of_db(&v)),
+            _ => return crate::monad::base::impossible(),
+        };
+        pats.push(Arg::new(info, agda_syntax::common::unnamed(p)));
+    }
+    let dom_t = *tc.st.terms.dom(t);
+    let target = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            sort: Some(b.sort),
+            value: b.term,
+            ..dom_t
+        },
+    );
+    Ok(Some(SplitClause {
+        tel: tel2,
+        pats,
+        subst: SplitPatSubst::id(),
+        target: Some(target),
+    }))
+}
+
 /* -------------------------------------------------------------------------- */
 /* lookupPatternVar                                                           */
 /* -------------------------------------------------------------------------- */

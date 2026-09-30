@@ -494,12 +494,19 @@ fn apply_pat_subst_pattern_go(
         Pattern::IApplyP(i, u, v, x) => {
             let u = apply_subst_term(&mut tc.st.terms, Tier::Scratch, terms_rho, u);
             let v = apply_subst_term(&mut tc.st.terms, Tier::Scratch, terms_rho, v);
-            // The variable of an `IApplyP` must stay a variable; if the
-            // substitution maps it to something else we cannot represent the
-            // result, which upstream handles with `IApplyP`-specific code we do
-            // not have.
+            // ```haskell
+            // IApplyP i t u x ->
+            //   case useName (dbPatVarName x) $ lookupS rho $ dbPatVarIndex x of
+            //     IApplyP _ _ _ y -> IApplyP i (applyPatSubst rho t) (applyPatSubst rho u) y
+            //     VarP  _ y       -> IApplyP i (applyPatSubst rho t) (applyPatSubst rho u) y
+            //     _ -> __IMPOSSIBLE__
+            // ```
+            //
+            // The variable of an `IApplyP` must stay a variable; anything else
+            // is upstream's `__IMPOSSIBLE__`, refused here rather than
+            // panicked on.
             match lookup_pat(tc, rho, x.index)? {
-                Pattern::VarP(_, y) => Pattern::IApplyP(i, u, v, y),
+                Pattern::VarP(_, y) | Pattern::IApplyP(_, _, _, y) => Pattern::IApplyP(i, u, v, y),
                 _ => {
                     return Err(crate::monad::base::TCErr::NotImplemented(
                         "substituting a non-variable into a path pattern",
@@ -644,6 +651,13 @@ fn pattern_args_to_elims(
 ) -> TCM<Vec<Elim>> {
     let mut out = Vec::with_capacity(ps.len());
     for p in ps {
+        // `patternToElim`: an `IApplyP` nested under a constructor is an
+        // `IApply`, as at the top level.
+        if let Pattern::IApplyP(_, t, u, x) = &p.thing.thing {
+            let v = tc.st.terms.var(Tier::Scratch, x.index, &[]);
+            out.push(Elim::IApply(*t, *u, v));
+            continue;
+        }
         let info = tc.st.terms.intern_arg_info(p.info.clone());
         let u = pattern_to_term(tc, &p.thing.thing)?;
         out.push(Elim::Apply(info, u));

@@ -1,0 +1,10 @@
+-- The same with a wrong endpoint.
+data Bool : Set where
+  true false : Bool
+not : Bool → Bool
+not true = false
+not false = true
+P : Set
+P = PathP (λ _ → {b : Bool} → Bool) (λ {b} → b) (λ {b} → b)
+f : P
+f i {b} = not b

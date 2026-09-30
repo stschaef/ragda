@@ -1,0 +1,7 @@
+-- A hidden pattern after the interval (`piOrPath` in insertImplicitPatternsT).
+data Bool : Set where
+  true false : Bool
+P : Set
+P = PathP (λ _ → {b : Bool} → Bool) (λ {b} → b) (λ {b} → b)
+f : P
+f i {b} = b

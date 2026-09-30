@@ -49,6 +49,13 @@ use crate::syntax_internal::{
     Type,
 };
 
+mod boundary;
+pub use boundary::{
+    full_boundary, path_view_as_pi_whnf, tel_view_path_boundary, tel_view_up_to_path_boundary,
+    tel_view_up_to_path_boundary_, tele_elims, tele_patterns, Boundary,
+};
+pub mod path;
+
 /* -------------------------------------------------------------------------- */
 /* Teletype                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -279,10 +286,13 @@ pub fn tele_view_up_to(terms: &mut Terms, n: usize, mut t: Type) -> (Telescope, 
 /// # What is still deferred
 ///
 /// Upstream's caller uses `telViewUpToPathBoundary`, which also peels a
-/// `PathP` and returns the boundary it imposes on the solution.  Peeling the
-/// path *without* the boundary would drop a constraint on the solution, which
-/// is the over-accepting direction, so this peels `Pi` only and stops at a
-/// path — leaving the caller with the "not enough Pis" branch it already had.
+/// `PathP` and returns the boundary it imposes on the solution.  That view is
+/// now ported ([`tel_view_up_to_path_boundary`]), but `assignMeta'`'s use of
+/// the boundary — the endpoint constraints it puts on the solution — is not,
+/// and peeling the path *without* them would drop a constraint on the
+/// solution, which is the over-accepting direction.  So this still peels `Pi`
+/// only and stops at a path, leaving the caller with the "not enough Pis"
+/// branch it already had.
 pub fn tele_view_up_to_m(
     tc: &mut crate::monad::base::Tc<'_>,
     n: usize,

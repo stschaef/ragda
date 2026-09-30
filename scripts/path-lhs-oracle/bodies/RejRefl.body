@@ -1,0 +1,4 @@
+-- The same clause at `x ≡ y`: the `i1` endpoint is `x`, not `y`.  Without
+-- checkIApplyConfluence this is accepted and every type is inhabited.
+bad : ∀ {ℓ} {A : Set ℓ} {x y : A} → x ≡ y
+bad {x = x} i = x

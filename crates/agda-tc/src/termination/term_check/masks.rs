@@ -34,15 +34,16 @@
 //!
 //! # What is not ported, and what it costs
 //!
-//! * **Path types are not stripped.**  Upstream uses `telViewPath`, which
-//!   presents `PathP A x y` as `(i : I) → A i` and therefore looks at `A i`
-//!   when deciding whether the argument is of data type.  This module uses
-//!   [`crate::coverage::split::pi_view`], which is `telViewUpTo (-1)` with
-//!   reduction but *without* the path case, so a path-typed argument reduces
-//!   to a `Def` for `PATH`/`PATHP`, which is neither data nor record, and is
-//!   **masked**.  Upstream may leave it unmasked.  More masking: rejects
-//!   more, accepts nothing new.  A function that is structurally recursive on
-//!   a path argument is therefore refused here and accepted by Agda.
+//! * **Path types are stripped, as upstream.**  `telViewPath` presents
+//!   `PathP A x y` as `(i : I) → A i`, so the core whose data-or-record-ness
+//!   is asked about is `A i`, not the path type.  This used to be
+//!   [`crate::coverage::split::pi_view`] (no path case), which masked every
+//!   path-typed result — and so ran a coinductive definition by copatterns
+//!   at a path type (`test/Succeed/Issue2799`'s `mapS-id`) unguarded and
+//!   rejected it with `[TerminationIssue]` once the left-hand side could bind
+//!   the interval.  [`crate::telescope::tel_view_path_boundary`] is the port
+//!   of `telViewPath` (plus a boundary, which is dropped here as upstream's
+//!   `telViewPath = fst <$> telViewUpToPathBoundary'` drops it).
 //! * **The copattern-projection branch is not ported**, because `getDefType`
 //!   is not in this port.  When the `(name, [projection])` pair has a
 //!   non-empty projection path, the masks of the *leading* arguments are
@@ -172,13 +173,15 @@ fn check_argument_types(tc: &mut Tc<'_>, tel: &Telescope) -> Vec<bool> {
     out
 }
 
-/// `telViewPath`, minus the path case: [`crate::coverage::split::pi_view`],
-/// which is `telViewUpTo (-1)` *with* reduction.
+/// `telViewPath`: every leading `Pi` *and path type* peeled, with
+/// reduction.
 ///
 /// `None` when the reduction raised — a blocked meta, a `__IMPOSSIBLE__`
 /// shape — and every caller turns `None` into "mask".
 fn tele_view(tc: &mut Tc<'_>, t: Type) -> Option<(Telescope, Type)> {
-    crate::coverage::split::pi_view(tc, t).ok()
+    crate::telescope::tel_view_path_boundary(tc, t)
+        .ok()
+        .map(|(tel, core, _)| (tel, core))
 }
 
 /// `isDataOrRecord`.  **Precondition: the term is reduced**, which

@@ -403,7 +403,7 @@ pub fn compare_interval(
 /// assumption `i = i0`/`i = i1` — and what is gained is that no context
 /// surgery, no `updateContext` and no let-binding machinery is needed; what is
 /// lost is that error messages mention a variable that the face has fixed.
-fn inplace_s(tc: &mut Tc<'_>, i: u32, t: TermId) -> crate::syntax_internal::SubstId {
+pub(crate) fn inplace_s(tc: &mut Tc<'_>, i: u32, t: TermId) -> crate::syntax_internal::SubstId {
     let wk = crate::substitute::raise_s(&mut tc.st.terms, 1);
     let c = crate::substitute::cons_s(&mut tc.st.terms, t, wk);
     crate::substitute::lift_s(&mut tc.st.terms, i, c)

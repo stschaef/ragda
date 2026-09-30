@@ -37,7 +37,7 @@
 //! | `withDisplayForm` | **not ported**: display forms are printing only |
 //! | `piAbstract` for `IdiomType` (`with … in eq`) | refused |
 //! | `piAbstract` for `EqualityType` (`rewrite`) | [`pi_abstract_equality`] |
-//! | `telePiPath_`'s boundary (cubical `IApplyP`) | refused |
+//! | `telePiPath_`'s boundary (cubical `IApplyP`) | [`with_function_type`], via [`crate::telescope::path::tele_pi_path_`] |
 //! | `abstractTerm`, typed for a constructor with-expression (#745) | [`abstract_term`] |
 //!
 //! ## `abstractTerm`: typed for constructors, as upstream
@@ -1164,22 +1164,35 @@ fn pi_abstract_equality(
 /// `Δ₁ → wtel → Δ₂′ → b′`, plus the number of with-arguments and of
 /// with-patterns.
 ///
-/// The `Boundary` argument is not taken: [`crate::rules::def`] refuses a parent
-/// clause with cubical path patterns before reaching here, so the boundary is
-/// always empty and `telePiPath_` degenerates to `telePi_`.
+/// `bndry` is the parent clause's boundary, `Δ₁,Δ₂ ⊢ [(i,(u0,u1))] : b`
+/// (empty unless the parent bound interval copatterns).  Where it names a
+/// variable, [`crate::telescope::path::tele_pi_path_`] builds a `PathP`
+/// instead of a `Π`, first over `Δ₂` and then — for the entries that fall in
+/// `Δ₁`, shifted past `Δ₂` and abstracted over `wΓ.Δ₂` — over `Δ₁`:
+///
+/// ```haskell
+/// d2b <- telePiPath_ delta2 b bndry
+/// ...
+/// TelV wtel _ <- telViewUpTo nwithargs wd2b
+/// let bndry' = Boundary [(i - sd2,(lams u0, lams u1)) | (i,(u0,u1)) <- theBoundary bndry, i >= sd2]
+///       where sd2 = size delta2
+///             lams = teleNoAbs wtel . abstract delta2
+/// d1wd2b <- telePiPath_ delta1 wd2b bndry'
+/// ```
 pub fn with_function_type(
     tc: &mut Tc<'_>,
     delta1: &Telescope,
     vtys: &[Arg<(TermId, EqualityView)>],
     delta2: &Telescope,
     b: Type,
+    bndry: &crate::telescope::Boundary,
 ) -> TCM<(Type, (usize, usize))> {
     let delta1_owned = delta1.clone();
     let delta2_owned = delta2.clone();
     let vtys_owned = vtys.to_vec();
     let (wd2b, vtys) = tc.add_context_tele(&delta1_owned, |tc| {
-        let d2b =
-            crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &delta2_owned, b);
+        // `d2b <- telePiPath_ delta2 b bndry`.
+        let d2b = crate::telescope::path::tele_pi_path_(tc, &delta2_owned, b, bndry)?;
         let d2b = normalise_ty(tc, d2b)?;
 
         // `vtys <- etaContract =<< normalise vtys`.  The eta-contraction is not
@@ -1203,8 +1216,47 @@ pub fn with_function_type(
 
     let nwithargs = count_with_args(&vtys);
     let nwithpats = count_with_pats(&vtys);
-    let d1wd2b = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, delta1, wd2b);
+    // `bndry'`: the entries whose dimension is in Δ₁, with endpoints
+    // abstracted over Δ₂ (`abstract delta2`, a `teleLam`) and then over the
+    // with-arguments by non-dependent lambdas (`teleNoAbs wtel`).
+    let mut bndry1 = crate::telescope::Boundary::default();
+    let sd2 = delta2.len() as u32;
+    if bndry.entries.iter().any(|(i, _)| *i >= sd2) {
+        let (wtel, _) = crate::telescope::tele_view_up_to(&mut tc.st.terms, nwithargs, wd2b);
+        if wtel.len() != nwithargs {
+            return crate::monad::base::impossible();
+        }
+        for &(i, (u0, u1)) in &bndry.entries {
+            if i < sd2 {
+                continue;
+            }
+            let lam = |tc: &mut Tc<'_>, u: TermId| {
+                let v = crate::telescope::tele_lam(&mut tc.st.terms, Tier::Scratch, delta2, u);
+                tele_no_abs(tc, &wtel, v)
+            };
+            let a0 = lam(tc, u0);
+            let a1 = lam(tc, u1);
+            bndry1.entries.push((i - sd2, (a0, a1)));
+        }
+    }
+    // `d1wd2b <- telePiPath_ delta1 wd2b bndry'`.
+    let d1wd2b = crate::telescope::path::tele_pi_path_(tc, delta1, wd2b, &bndry1)?;
     Ok((d1wd2b, (nwithargs, nwithpats)))
+}
+
+/// `teleNoAbs tel t`: wrap `t` in one lambda per entry of `tel`, each with a
+/// `NoAbs` body — `t` does not mention the new variables and is not raised.
+fn tele_no_abs(tc: &mut Tc<'_>, tel: &Telescope, t: TermId) -> TermId {
+    let mut out = t;
+    for e in tel.entries.iter().rev() {
+        let info = tc.st.terms.dom(e.dom).info;
+        out = tc.st.terms.lam(
+            Tier::Scratch,
+            info,
+            crate::syntax_internal::Abs::no_abs(e.name, out),
+        );
+    }
+    out
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1352,7 +1404,7 @@ fn make_wild_p(p: &NamedArg<a::Pattern>) -> NamedArg<a::Pattern> {
 /// |---|---|---|
 /// | `ProjP` (copattern) | anything | refused — needs `projectTyped`/`getOriginalProjection` |
 /// | `DefP` | anything | upstream's `__IMPOSSIBLE__`; refused |
-/// | `IApplyP` | anything | refused — cubical |
+/// | `IApplyP` | anything | decided, as a variable (its boundary is the with-function type's) |
 /// | `ConP` | `A.RecP` | refused — needs `insertMissingFields` |
 /// | anything | `A.PatternSynP` | refused — should have been expanded |
 ///
@@ -1520,10 +1572,16 @@ fn strip(
                     "with-clause over a defined (higher-inductive) parent pattern",
                 ))
             }
-            Pattern::IApplyP(..) => {
-                return Err(TCErr::NotImplemented(
-                    "with-clause over a cubical path parent pattern",
-                ))
+            // ```haskell
+            // IApplyP _ _ _ x  ->
+            //   (setVarArgInfo x p :) <$> recurse (var (dbPatVarIndex x))
+            // ```
+            Pattern::IApplyP(_, _, _, x) => {
+                let info = var_arg_info(tc, x.index);
+                out.push(set_var_arg_info(&info, &p));
+                let v = tc.st.terms.var(Tier::Scratch, x.index, &[]);
+                t = recurse_ty(tc, t, v)?;
+                qs.pop_front();
             }
 
             Pattern::VarP(_, x) => {
@@ -1689,11 +1747,32 @@ fn set_var_arg_info(info: &Option<ArgInfo>, p: &NamedArg<a::Pattern>) -> NamedAr
     out
 }
 
-/// One step of `recurse`: `(a, b) <- mustBePi t; return (absApp b v)`.
+/// One step of `recurse`'s `piOrPathApplyM`:
 ///
-/// `piOrPathApplyM`'s path half is not ported; a `PathP` parent type reaches
-/// [`crate::rules::must_be_pi`] and is rejected there.
+/// ```haskell
+/// piOrPathApplyM t v = do
+///   (TelV tel t', bs) <- telViewUpToPathBoundary' 1 t
+///   unless (size tel == 1) $ __IMPOSSIBLE__
+///   return (teleElims tel bs, subst 0 v t')
+/// ```
+///
+/// A path type is applied like the `(i : I) → A i` it is read as.  The elims
+/// half feeds upstream's `self`, which this port's `strip` does not track
+/// (copattern parents are refused), so only the type is returned.
 fn recurse_ty(tc: &mut Tc<'_>, t: Type, v: TermId) -> TCM<Type> {
+    let b = crate::reduce::whnf(tc, t.term)?;
+    let red = Type {
+        sort: t.sort,
+        term: b.ignore(),
+    };
+    if let Some(((_, cod), _)) = crate::telescope::path_view_as_pi_whnf(tc, red) {
+        return Ok(crate::substitute::abs_app_ty(
+            &mut tc.st.terms,
+            Tier::Scratch,
+            cod,
+            v,
+        ));
+    }
     let (_, b) = crate::rules::must_be_pi(tc, t)?;
     Ok(crate::substitute::abs_app_ty(
         &mut tc.st.terms,

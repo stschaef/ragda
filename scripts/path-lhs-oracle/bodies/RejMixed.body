@@ -1,0 +1,10 @@
+-- The second clause has the wrong endpoint.  Refused (86), not decided:
+-- see i_apply_confluence.rs on why only the first clause is decided.
+data Bool : Set where
+  true false : Bool
+not : Bool → Bool
+not true = false
+not false = true
+notnot : (b : Bool) → not (not b) ≡ b
+notnot true i = true
+notnot false i = true
