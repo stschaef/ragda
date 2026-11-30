@@ -1,0 +1,5 @@
+bx : Box Nat
+bx = box 4
+
+t : body bx ≡ tcon (quote box) (arg hid tNat ∷ arg vis (tlit (nat 4)) ∷ [])
+t = refl

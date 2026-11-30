@@ -1,0 +1,2 @@
+bb : Bool
+bb = unquote (λ h → unify h (lam visible (abs "x" (tvar 0 [])))) 3

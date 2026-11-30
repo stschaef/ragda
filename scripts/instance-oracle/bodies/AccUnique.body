@@ -1,0 +1,7 @@
+-- One candidate, and it applies.  The baseline accept.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

@@ -1,0 +1,13 @@
+-- The out-of-scope `top` must not even compete: a local instance is then
+-- the unique candidate (a port without the filter calls this ambiguous).
+open import InstDepB
+
+instance
+  mine : Box
+  mine = box no
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : get ≡ no
+pin = refl

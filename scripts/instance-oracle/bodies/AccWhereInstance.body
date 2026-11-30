@@ -1,0 +1,13 @@
+-- `test/Succeed/localInstances`' shape: an instance bound in an anonymous
+-- `where` block (scope-checked as private to the where-module) is a
+-- candidate in the clause's right-hand side, and the instance there closes
+-- over the clause's own argument.
+f : Bool -> Bool
+f b = meth true
+  where
+    instance
+      local : Cls Bool
+      local = cls (\ _ -> b)
+
+w : T (f true)
+w = unit

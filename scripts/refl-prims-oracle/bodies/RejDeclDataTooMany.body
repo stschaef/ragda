@@ -1,0 +1,1 @@
+unquoteDecl data D = declareData D 1 (quoteTerm Set)

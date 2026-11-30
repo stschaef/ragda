@@ -1,0 +1,9 @@
+unquoteDecl foo =
+  bindTC (declareDef (arg vis foo) tNat) λ _ →
+  catchTC
+    (extendContext "x" (arg vis (quoteTerm (Σ ⊤ λ _ → Bool)))
+      (bindTC (unquoteTC {A = Σ ⊤ λ _ → Bool} (tvar 0 [])) λ val →
+       runSpeculative (returnTC val)))
+    (defineFun foo (clause [] [] (tlit (nat 4)) ∷ []))
+p : foo ≡ 4
+p = refl

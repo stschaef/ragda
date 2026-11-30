@@ -1,0 +1,3 @@
+-- `unambiguousConOrDef` accepts an unambiguous *constructor*, not only a
+-- `Def`.  A port that only handled `A.Def` would drop this pragma.
+{-# COMPILE ThereIsNoSuchBackend true = whatever #-}

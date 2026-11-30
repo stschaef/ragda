@@ -1,0 +1,1 @@
+-i %DIR%/other %DIR%/other/RejOutsideIncludeRoot.agda

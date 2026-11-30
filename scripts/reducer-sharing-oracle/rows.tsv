@@ -1,0 +1,21 @@
+# name	want	agda-seconds	case-dir (under scripts/reducer-sharing-oracle)	file
+# agda-seconds: agda 2.9.0's wall time for the file with its imports already
+# checked (warm _build).  A row passes when ragda gives agda's verdict within
+# twice that time.  Append rows; keep one row per line.
+#
+# qs/: cut-down copies of the grammars library's
+# Theory.Instances.Bags.Quicksort.Tests.
+QsImports	ok	7.50	qs	QsImports.agda
+QsTwo	ok	7.77	qs	QsTwo.agda
+QsThree	ok	7.90	qs	QsThree.agda
+QsFive	ok	7.97	qs	QsFive.agda
+QsSmall	ok	8.16	qs	QsSmall.agda
+QsSorted8	ok	8.11	qs	QsSorted8.agda
+QsShuffled16	ok	8.96	qs	QsShuffled16.agda
+QsShuffled32	ok	16.33	qs	QsShuffled32.agda
+QsConcat	ok	7.72	qs	QsConcat.agda
+QsSortBag	ok	7.84	qs	QsSortBag.agda
+QsWrongOrder	no	7.09	qs	QsWrongOrder.agda
+#
+# tt/: TypeTopology Ordinals.BuraliForti cut down.
+AccOrdinalLowerset	ok	1.80	tt	AccOrdinalLowerset.lagda

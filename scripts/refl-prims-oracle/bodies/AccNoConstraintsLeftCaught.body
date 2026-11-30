@@ -1,0 +1,16 @@
+PB : Bool → Set
+PB true  = Bool
+PB false = Bool
+fB : (x : Bool) → PB x
+fB true  = true
+fB false = false
+create-constraint : TC Set
+create-constraint =
+  unquoteTC (def (quote PB) (arg vis (def (quote fB) (arg vis tunk ∷ [])) ∷ []))
+macro
+  caught : Term → TC ⊤
+  caught goal =
+    catchTC (noConstraints (bindTC create-constraint λ _ → returnTC tt))
+            (unify goal (tlit (nat 3)))
+p : caught ≡ 3
+p = refl

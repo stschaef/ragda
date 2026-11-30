@@ -1,0 +1,9 @@
+-- (C) Which value, with TWO constraints per face.  The faces (i=i1)(j=i0) and
+-- (i=i0)(j=i1) are disjoint, so no agreement check can hide a branch swap:
+-- `f i1 i0 1=1` must be `Unit`.
+f : (i j : I) -> Partial ((i ∧ ~ j) ∨ (~ i ∧ j)) Set
+f i j (i = i1) (j = i0) = Unit
+f i j (i = i0) (j = i1) = Empty
+
+w : f i1 i0 1=1
+w = unit

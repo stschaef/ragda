@@ -1,0 +1,12 @@
+-- A global instance and a `let instance` at the same class: upstream sees two
+-- candidates and reports.  A port that misses the `let` sees the global one
+-- alone, resolves to it, and `T (meth true)` is then `Unit`: a wrong accept,
+-- measured at exit 0 here before `let` candidates were collected.
+instance
+  c1 : Cls Bool
+  c1 = cls (\ x -> x)
+
+w : T (let instance c2 : Cls Bool
+                    c2 = cls (\ x -> false)
+       in meth true)
+w = unit

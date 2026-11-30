@@ -1,0 +1,2 @@
+t : primShowQName (quote _+_) ≡ "Agda.Builtin.Nat._+_"
+t = refl

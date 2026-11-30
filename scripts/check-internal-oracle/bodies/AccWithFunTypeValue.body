@@ -1,0 +1,9 @@
+-- The swapped sibling of `RejWithFunTypeValue`: `sel` really does reduce to
+-- `false`, so `S sel` is `Unit` and the clause is well typed.  The pair is the
+-- oracle: accepting both, or rejecting both, is a failure.
+sel : Bool
+sel = not true
+
+g : (b : Bool) → S sel → Unit
+g b w with sel
+g b w | c = w

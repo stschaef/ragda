@@ -1,0 +1,11 @@
+-- Twin of AccFieldOfVar: the field answers `false`.
+record Wrap : Set where
+  constructor wrap
+  field
+    {{inner}} : Cls Bool
+
+f : {{w : Wrap}} -> Bool
+f = meth true
+
+w : T (f {{wrap {{cls (\ x -> false)}}}})
+w = unit

@@ -1,0 +1,12 @@
+macro
+  sh : Term → TC ⊤
+  sh hole =
+    bindTC (extendContext "n" (arg vis (def (quote Nat) []))
+              (checkFromStringTC "n" (def (quote Nat) []))) λ body →
+    unify hole (lam visible (abs "n" body))
+
+test4 : Nat → Nat → Nat
+test4 n = sh
+
+_ : test4 ≡ λ n m → n
+_ = refl

@@ -1,0 +1,13 @@
+-- AccIncoherentCrossModule, claiming the local `kno` won.
+open import InstDepInc
+
+instance
+  kno : K
+  kno = k no
+  {-# INCOHERENT kno #-}
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : pick ≡ no
+pin = refl

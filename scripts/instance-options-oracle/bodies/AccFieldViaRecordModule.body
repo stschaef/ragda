@@ -1,0 +1,7 @@
+-- The copy `kf` is left out of the `using` list, but `RK` is imported, so the
+-- record module's own `RK.kf` is in scope (qualified) and is a candidate:
+-- agda 2.9.0 accepts.  RejFieldOutOfScope leaves `RK` out as well.
+open import InstOptDepField using (Kf; useKf; RK; rk)
+
+x : Set
+x = useKf

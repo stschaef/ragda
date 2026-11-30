@@ -1,0 +1,84 @@
+#!/usr/bin/env perl
+# ab-measure -o <file> -- <command> [args...]
+#
+# scripts/lib/rusage plus a user-space instructions-retired count, for
+# scripts/perf/ab.sh.  Writes one line
+#
+#   user_s<TAB>sys_s<TAB>maxrss_kb<TAB>wall_s<TAB>instructions
+#
+# to <file> (instructions "NA" if the counter cannot be opened).
+#
+# Why instructions: this box has 6 cores x 2 hyperthreads and up to 4 agents
+# compiling, and a run whose sibling thread is busy takes ~1.6x the CPU time
+# of one on an idle core (measured: Issue2147 alternates 0.105 s / 0.175 s on
+# the same binary).  User-space instructions retired do not depend on that:
+# same binary, same input, same count to ~0.1%.  They miss what time sees
+# (cache misses, allocation behaviour), so ab.sh reports both.
+#
+# The counter (perf_event_open, PERF_COUNT_HW_INSTRUCTIONS, exclude_kernel,
+# so kernel.perf_event_paranoid <= 2 suffices) is opened by this process on
+# the forked child before it execs, with enable_on_exec (perl's own work is
+# not counted) and inherit (timeout -> prlimit -> ragda all are; child counts
+# fold into the counter as they exit).  Time enabled/running are read so a
+# multiplexed counter is scaled.
+use strict;
+use warnings;
+use Time::HiRes qw(time);
+use POSIX ();
+
+my $out;
+while (@ARGV) {
+    my $a = shift @ARGV;
+    if ($a eq '-o') { $out = shift @ARGV; next }
+    if ($a eq '--') { last }
+    unshift @ARGV, $a; last;
+}
+die "usage: ab-measure -o <file> -- <command> [args...]\n" unless defined $out && @ARGV;
+
+my $arch = (POSIX::uname())[4];
+my %wait4 = (x86_64 => 61, aarch64 => 260);
+my %peo   = (x86_64 => 298, aarch64 => 241);
+my $nr = $wait4{$arch} // die "ab-measure: no wait4 number for $arch\n";
+
+pipe(my $rd, my $wr) or die "ab-measure: pipe: $!\n";
+my $t0 = time();
+my $pid = fork() // die "ab-measure: fork: $!\n";
+if ($pid == 0) {
+    close $wr;
+    my $go; sysread($rd, $go, 1);   # wait until the counter is attached
+    { no warnings "exec"; exec { $ARGV[0] } @ARGV; }
+    POSIX::_exit(127);
+}
+close $rd;
+my $fd = -1;
+if (defined $peo{$arch}) {
+    # struct perf_event_attr, PERF_ATTR_SIZE_VER5 (112 bytes).
+    my $flags = (1 << 0) | (1 << 1) | (1 << 5) | (1 << 6) | (1 << 12); # disabled inherit exclude_kernel exclude_hv enable_on_exec
+    my $attr = pack('L L Q Q Q Q Q L L Q Q Q Q L l Q L S S',
+        0, 112, 1, 0, 0, 1 | 2, $flags, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    $fd = syscall($peo{$arch}, $attr, $pid, -1, -1, 8);  # PERF_FLAG_FD_CLOEXEC
+}
+syswrite($wr, "g"); close $wr;
+local $SIG{INT} = 'IGNORE';
+my $status = pack('i', 0);
+my $ru = "\0" x 256;
+my $r;
+do { $r = syscall($nr, $pid, $status, 0, $ru) } while ($r == -1 && $!{EINTR});
+die "ab-measure: wait4: $!\n" if $r == -1;
+my $wall = time() - $t0;
+my $ins = 'NA';
+if ($fd >= 0 && open(my $pf, '<&=', $fd)) {
+    my $buf;
+    if (sysread($pf, $buf, 24) == 24) {
+        my ($v, $en, $run) = unpack('Q3', $buf);
+        $ins = $run > 0 ? int($v * ($en / $run) + 0.5) : 'NA';
+    }
+    close $pf;
+}
+my $st = unpack('i', $status);
+my ($us, $uu, $ss, $su, $maxrss) = unpack('q5', $ru);
+if (open my $fh, '>', $out) {
+    printf $fh "%.6f\t%.6f\t%d\t%.3f\t%s\n", $us + $uu / 1e6, $ss + $su / 1e6, $maxrss, $wall, $ins;
+    close $fh;
+}
+exit(($st & 127) ? 128 + ($st & 127) : (($st >> 8) & 255));

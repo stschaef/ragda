@@ -1,0 +1,21 @@
+-- As RejOverlapEqualTypes, with the equality coming from record eta
+-- rather than unfolding: `Cls (P u)` against `Cls (P x)` for a variable
+-- `x` of the unit record is a two-way specialisation, so neither
+-- OVERLAPPING candidate may discard the other.
+record One : Set where
+  constructor u
+
+P : One -> Set
+P _ = Bool
+
+instance
+  i1 : Cls (P u)
+  i1 = cls (\ x -> x)
+  {-# OVERLAPPING i1 #-}
+
+  i2 : {x : One} -> Cls (P x)
+  i2 = cls (\ _ -> false)
+  {-# OVERLAPPING i2 #-}
+
+w : T (meth {P u} true)
+w = unit

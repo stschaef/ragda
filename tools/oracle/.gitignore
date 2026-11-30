@@ -1,0 +1,5 @@
+bin/
+build/
+dist-newstyle/
+cabal.project
+cabal.project.local

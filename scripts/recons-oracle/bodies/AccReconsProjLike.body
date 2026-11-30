@@ -1,0 +1,13 @@
+data D (A : Set) : Set where
+  d : A → D A
+
+getD : {A : Set} → D A → A
+getD (d x) = x
+
+postulate dv : D Nat
+
+h : Nat
+h = getD dv
+
+t : body h ≡ def (quote getD) (arg hid tNat ∷ arg vis (def (quote dv) []) ∷ [])
+t = refl

@@ -1,0 +1,5 @@
+data W : N -> Set where
+  wc : {n : N} -> W n -> W (suc n)
+
+lenw : (n : N) -> W n -> N
+lenw .(suc n) (wc {n} xs) = zero

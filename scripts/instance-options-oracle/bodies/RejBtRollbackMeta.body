@@ -1,0 +1,19 @@
+--opts: --backtracking-instance-search
+-- RejRollbackMeta under backtracking: both candidates' nested searches
+-- succeed, so it is still ambiguous and `_A` stays unsolved.
+postulate
+  Inner : Set -> Set
+  instance ib : Inner Bool
+
+get : {A : Set} {{c : Cls A}} -> Set
+get {A} = A
+
+instance
+  c1 : {{_ : Inner Bool}} -> Cls Bool
+  c1 = cls (\ x -> x)
+
+  c2 : Cls Unit
+  c2 = cls (\ x -> true)
+
+x : Set
+x = get

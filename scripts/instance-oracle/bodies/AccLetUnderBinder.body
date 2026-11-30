@@ -1,0 +1,10 @@
+-- The let-bound instance's type mentions a lambda-bound variable, and the
+-- goal is checked under a further binder: the candidate is read through the
+-- checkpoint substitution (`getOpen`), not at its binding-site indices.
+f : (A : Set) -> (A -> Bool) -> A -> Bool
+f A g = let instance c : Cls A
+                     c = cls g
+        in \ (x : A) -> meth x
+
+w : T (f Bool (\ x -> x) true)
+w = unit

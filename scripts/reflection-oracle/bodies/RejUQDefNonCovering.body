@@ -1,0 +1,4 @@
+partial : Nat → Nat
+unquoteDef partial = defineFun partial
+  ( clause nTel (arg vis (pcon (quote suc) (arg vis (pvar 0) ∷ [])) ∷ []) (tvar 0 [])
+  ∷ [])

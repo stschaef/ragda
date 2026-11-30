@@ -1,0 +1,14 @@
+-- Two candidates at *different* class heads.  Both must be picked correctly:
+-- `meth true` is `true` (via cb) and `meth unit` is `false` (via cu).
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+  cu : Cls Unit
+  cu = cls (\ x -> false)
+
+w : T (meth true)
+w = unit
+
+v : S (meth unit)
+v = unit

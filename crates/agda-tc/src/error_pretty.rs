@@ -1,0 +1,1641 @@
+//! Rendering the body of a type error, as `prettyError` does
+//! (`TypeChecking/Errors.hs`), for the constructors whose printer is ported.
+//!
+//! # How the material gets here
+//!
+//! Upstream's `TypeError` is a `Closure`: the error together with the whole
+//! environment it was raised in — the context, the scope and `envCall`, the
+//! innermost `Call`, which is itself a closure.  This port keeps none of
+//! that on the hot path (`Call` carries no payload, a `Closure` is four
+//! handles, and the scope is not recorded at all), because a batch run that
+//! accepts never prints.
+//!
+//! So the material is recorded only when an error has been raised.  A
+//! declaration that fails is rolled back to its start
+//! (`rules::decl::undo_on_error`); if the error is one whose body this module
+//! can render, the declaration is then checked again, in place, with
+//! [`ErrorRecords`] installed in `PrintSites::errors`, the body is rendered
+//! from that check's own error, and the state is rolled back once more
+//! ([`render_in_place`]).  The verdict is the first check's, always; the
+//! second supplies words.  While the records are installed:
+//!
+//! * `checkExpr'` pushes [`Call::Recorded`] with the expression, the type and
+//!   the [`PrintSite`] (`Tc::trace_call_rec`), and every other upstream
+//!   `traceCall` this port has no frame for pushes an [`CallRecord::Opaque`]
+//!   marker, so that the innermost *interesting* call (`interestingCall`,
+//!   `Monad/Trace.hs:44`) is never silently an outer one;
+//! * `fail_conversion` records the [`PrintSite`] of the error;
+//! * `addConstraint` records the call and naming site of each constraint, and
+//!   waking it reinstalls them (`withConstraint`'s `enterClosure`).
+//!
+//! The second check must reproduce the first one's tag and range, or nothing
+//! is printed; and anything this module is not sure of — a frame it cannot
+//! render, a context whose names it cannot line up, a metavariable, a term
+//! the reifier refuses — makes it print nothing rather than something wrong.
+//! The caller then keeps the tag-only form.
+
+use std::rc::Rc;
+
+use agda_syntax::abstract_syntax::{self as a, name::Name as AName};
+use agda_syntax::common::pretty::{empty, fsep, nest, pwords, render, text, vcat, Doc, Pretty};
+use agda_syntax::common::Hiding;
+use agda_syntax::scope::base::ScopeInfo;
+use rustc_hash::FxHashMap;
+
+use crate::interaction::abs_to_con::AbsToCon;
+use crate::interaction::goals::{a2c_builtins_of, context_names, PrintState};
+use crate::interaction::reify::{PrintOptions, Reifier};
+use crate::monad::base::{
+    Call, CallNode, ColdEnv, Comparison, ConvZip, ModuleId, ScopeId, Tc, TypeError, TypeErrorData,
+    TCM,
+};
+use crate::monad::context::{CheckpointId, Context};
+use crate::monad::state::{ConstraintId, TCState};
+use crate::syntax_internal::{Persistent, Term, TermId, Type};
+
+/* -------------------------------------------------------------------------- */
+/* What a rendering run records                                               */
+/* -------------------------------------------------------------------------- */
+
+/// What `buildClosure` would capture, as far as printing reads it: the
+/// context with the elaborator's names for it, the scope, and the module.
+#[derive(Clone, Debug)]
+pub struct PrintSite {
+    pub context: Context,
+    pub checkpoint: CheckpointId,
+    pub vars: Option<Rc<crate::rules::VarStack>>,
+    pub scope: ScopeId,
+    /// The scope itself, on a run that keeps no
+    /// [`DisplaySites`](crate::monad::state::DisplaySites) for
+    /// [`PrintSite::scope`] to be a handle into (a batch run): what
+    /// [`TCState::saved_scope`] answered here, which
+    /// [`TCState::whole_scope_of`] makes whole when something is printed.
+    pub installed: Option<crate::monad::state::SavedScope>,
+    pub module: Option<ModuleId>,
+    pub cold: Rc<ColdEnv>,
+    /// [`TCState::rollback_count`] here. Upstream prints an error in the
+    /// state it was thrown in (`TypeError _ s _`); this port prints in the
+    /// final one, which is that state only if nothing was rolled back since.
+    pub rollbacks: u64,
+}
+
+/// One entry of [`ErrorRecords::sites`]: where an error was raised, and what
+/// it prints, as of then.
+#[derive(Clone, Debug)]
+pub struct ErrorSite {
+    pub site: PrintSite,
+    /// The `terms` given to [`record_error_site`], `instantiateFull`ed, with
+    /// whether a metavariable is left in each.
+    pub inst: Vec<Option<(TermId, bool)>>,
+    /// The same for the type of the innermost interesting `CheckExprCall`.
+    pub frame_ty: Option<Option<(TermId, bool)>>,
+}
+
+/// One entry of [`ErrorRecords::calls`].
+#[derive(Clone, Debug)]
+pub enum CallRecord {
+    /// `CheckExprCall cmp e t`.
+    ///
+    /// `expr` is filled in only for a frame an error or a constraint may print
+    /// ([`ErrorRecords::wanted`], [`trace_check_expr`]); `range` is the
+    /// expression's, which the frame walk needs either way.
+    CheckExpr {
+        expr: Option<Box<a::Expr>>,
+        range: agda_syntax::position::Range,
+        ty: Persistent<Type>,
+        site: PrintSite,
+    },
+    /// An interesting upstream call this port does not render.  Being the
+    /// innermost interesting call makes the error print nothing.
+    Opaque(&'static str),
+    /// An upstream call that `interestingCall` says is not one (it does not
+    /// become `envCall`) and that has no range.
+    Uninteresting,
+    /// An upstream call that is not interesting but has a range, which
+    /// becomes `envRange` (`traceClosureCall`), e.g. `CheckArguments` with no
+    /// arguments; or a `setCurrentRange` (which is `traceCall (SetRange r)`).
+    /// Skipped for the frame, but the error's range is then not known.
+    RangeOnly(&'static str),
+    /// `setCurrentRange r` (`traceCall (SetRange r)`) whose range is known: the
+    /// error's range, if no inner call has one.  Skipped for the frame.
+    SetRange(agda_syntax::position::Range),
+}
+
+/// A constraint's `clEnv`, as far as rendering reads it.
+#[derive(Clone, Debug)]
+pub struct ConstraintRecord {
+    pub call: Option<Rc<CallNode>>,
+    pub vars: Option<Rc<crate::rules::VarStack>>,
+    pub scope: ScopeId,
+    /// [`PrintSite::installed`].
+    pub installed: Option<crate::monad::state::SavedScope>,
+}
+
+/// `PrintSites::errors`: see the module documentation.
+#[derive(Debug, Default)]
+pub struct ErrorRecords {
+    pub calls: Vec<CallRecord>,
+    pub sites: Vec<ErrorSite>,
+    pub constraints: FxHashMap<ConstraintId, ConstraintRecord>,
+    /// Inside a woken constraint: the names and scope of the constraint's own
+    /// closure, which the elaborator's environment does not carry.
+    pub naming: Option<(Option<Rc<crate::rules::VarStack>>, ScopeId, Option<crate::monad::state::SavedScope>)>,
+    /// The scope a site records on a run with no
+    /// [`DisplaySites`](crate::monad::state::DisplaySites) table to number
+    /// scopes in (a batch run): what `setScope` installed last, under
+    /// upstream's `localScope` discipline ([`local_display_scope`]).  The
+    /// installed scope the checker reads is not under it, and is left as it
+    /// is so that the second check goes as the first did.
+    pub scope: crate::monad::state::SavedScope,
+    /// `envCurrentModule` when rendering began: the file's top-level module.
+    pub top_module: Option<ModuleId>,
+    /// The [`CallRecord::CheckExpr`] frames an error site or a constraint has
+    /// named as its innermost interesting call: the ones whose expression
+    /// must be kept.  See [`trace_check_expr`].
+    pub wanted: rustc_hash::FxHashSet<u32>,
+    /// A constraint made before these records began was woken
+    /// ([`in_constraint`]): an error from it has no frame here, and a check
+    /// that starts earlier may have one.
+    pub unrecorded_constraint: bool,
+}
+
+/// Is error rendering recording?  One load and a branch.
+#[inline]
+pub fn recording(tc: &Tc<'_>) -> bool {
+    tc.st.printing.errors.is_some()
+}
+
+fn records<'a>(tc: &'a mut Tc<'_>) -> Option<&'a mut ErrorRecords> {
+    tc.st.printing.errors.as_deref_mut()
+}
+
+/// The current [`PrintSite`].
+pub fn current_site(tc: &Tc<'_>) -> PrintSite {
+    let d = tc.st.display.as_deref();
+    let naming = tc.st.printing.errors.as_deref().and_then(|e| e.naming.clone());
+    let (vars, scope, installed) = match naming {
+        Some(n) => n,
+        None => (
+            tc.env.vars.clone(),
+            d.map_or(ScopeId(0), |d| d.current),
+            Some(match tc.st.printing.errors.as_deref() {
+                Some(e) => e.scope.clone(),
+                None => tc.st.saved_scope(),
+            }),
+        ),
+    };
+    PrintSite {
+        context: tc.env.context.clone(),
+        checkpoint: tc.env.current_checkpoint,
+        vars,
+        scope,
+        installed: if scope == ScopeId(0) { installed } else { None },
+        module: tc.env.cold.current_module,
+        cold: tc.env.cold.clone(),
+        rollbacks: tc.st.rollback_count(),
+    }
+}
+
+/// Record `r` and return the call frame that names it.
+pub fn push_call(tc: &mut Tc<'_>, r: CallRecord) -> Call {
+    match records(tc) {
+        Some(e) => {
+            e.calls.push(r);
+            Call::Recorded((e.calls.len() - 1) as u32)
+        }
+        None => Call::SetRange,
+    }
+}
+
+/// The index of the innermost interesting call on `call`'s chain if it is a
+/// recorded [`CallRecord::CheckExpr`]: the frame an error raised there prints
+/// (`call_frame` walks the same way).
+fn innermost_check_expr(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option<u32> {
+    let mut cur = call;
+    while let Some(n) = cur {
+        match n.call {
+            Call::InferVar | Call::InferDef(_) | Call::SetRange | Call::Range => {}
+            Call::Recorded(i) => match e.calls.get(i as usize) {
+                None
+                | Some(CallRecord::Uninteresting | CallRecord::RangeOnly(_) | CallRecord::SetRange(_)) => {}
+                Some(CallRecord::CheckExpr { .. }) => return Some(i),
+                Some(CallRecord::Opaque(_)) => return None,
+            },
+            _ => return None,
+        }
+        cur = n.parent.as_ref();
+    }
+    None
+}
+
+/// `traceCall (CheckExprCall cmp e t)` while rendering records.
+///
+/// Every frame used to copy its expression on entry, and a frame's
+/// expression contains every inner frame's: 10,000 nested applications
+/// copied ~50 million nodes (an error anywhere in such a file ran out of
+/// 4 GB, where upstream shares one tree).  Only a frame that some error or
+/// constraint names as its innermost interesting call is ever printed, and
+/// both name it while the frame is still running (`record_error_site`,
+/// `record_constraint`, or the error `k` returns), so the expression is
+/// copied on the way out, and only then.
+pub fn trace_check_expr<R>(
+    tc: &mut Tc<'_>,
+    e0: &a::Expr,
+    t: Type,
+    // `getRange (CheckExprCall _ e _)`, for `envRange`.
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_call_ranged(Call::CheckExpr, range, k);
+    }
+    let ty = tc.st.terms.promote_ty(t);
+    let rec = CallRecord::CheckExpr {
+        expr: None,
+        range: agda_syntax::position::HasRange::range(e0),
+        ty,
+        site: current_site(tc),
+    };
+    let call = push_call(tc, rec);
+    let Call::Recorded(i) = call else {
+        return tc.trace_call_ranged(call, range, k);
+    };
+    let r = tc.trace_call_ranged(call, range, k);
+    if let Some(e) = records(tc) {
+        let named = e.wanted.contains(&i)
+            || matches!(&r, Err(crate::monad::base::TCErr::TypeError(d)) if innermost_check_expr(e, d.call.as_ref()) == Some(i));
+        if named {
+            if let Some(CallRecord::CheckExpr { expr, .. }) = e.calls.get_mut(i as usize) {
+                if expr.is_none() {
+                    *expr = Some(Box::new(e0.clone()));
+                }
+            }
+        }
+    }
+    r
+}
+
+/// The [`CallRecord::Opaque`] of `CheckPragma`.  A `CheckExprCall` inside one
+/// checks an expression the pragma names, whose range here is the name's
+/// definition rather than the pragma's (`BUILTIN NATURAL`), so no range is
+/// taken from it.
+pub const CHECK_PRAGMA: &str = "CheckPragma";
+
+/// `traceCall c` for an upstream call this port has no frame of its own for:
+/// a marker while recording, nothing otherwise.
+#[inline]
+pub fn opaque_call<R>(
+    tc: &mut Tc<'_>,
+    what: &'static str,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if recording(tc) {
+        let c = push_call(tc, CallRecord::Opaque(what));
+        tc.trace_call(c, k)
+    } else {
+        k(tc)
+    }
+}
+
+/// [`opaque_call`] for a call whose `getRange` is `range`: the marker while
+/// recording, and the range for `envRange` ([`Tc::trace_range`]) on a run
+/// that does not `record_sites`.
+#[inline]
+pub fn opaque_call_ranged<R>(
+    tc: &mut Tc<'_>,
+    what: &'static str,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    opaque_call(tc, what, |tc| tc.trace_range(range, k))
+}
+
+/// `localScope` for the printing scope only: while rendering errors, the scope
+/// handle `setScope` installs inside `k` is undone after it, as upstream's
+/// `checkExpr'` does (`traceCall (CheckExprCall …) $ localScope $ …`), so that
+/// the next call records the enclosing scope and not a stale inner one.  The
+/// in-scope set the checker reads is left exactly as it was.
+#[inline]
+pub fn local_display_scope<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<R>) -> TCM<R> {
+    if !recording(tc) {
+        return k(tc);
+    }
+    let saved = tc.st.display.as_deref().map(|d| d.current);
+    let scope = tc.st.printing.errors.as_deref().map(|e| e.scope.clone());
+    let r = k(tc);
+    if let (Some(s), Some(d)) = (saved, tc.st.display.as_deref_mut()) {
+        d.current = s;
+    }
+    if let (Some(s), Some(e)) = (scope, tc.st.printing.errors.as_deref_mut()) {
+        e.scope = s;
+    }
+    r
+}
+
+/// `setCurrentRange r k` at a place this port has no range of its own for:
+/// recorded while rendering errors, nothing otherwise.
+#[inline]
+pub fn set_range_call<R>(
+    tc: &mut Tc<'_>,
+    r: impl FnOnce() -> agda_syntax::position::Range,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if recording(tc) {
+        let c = push_call(tc, CallRecord::SetRange(r()));
+        tc.trace_call(c, k)
+    } else {
+        k(tc)
+    }
+}
+
+/// The site of an error being raised here, as an index + 1 for
+/// [`TypeErrorData::site`]; 0 when not recording.
+///
+/// `terms` (the compared terms and their type) and the type of the innermost
+/// interesting `CheckExprCall` are `instantiateFull`ed now: upstream prints in
+/// the state the error was thrown in (`TypeError _ s _`), and the state this
+/// port prints in is the final one.
+pub fn record_error_site(tc: &mut Tc<'_>, terms: &[TermId]) -> u32 {
+    if !recording(tc) {
+        return 0;
+    }
+    let site = current_site(tc);
+    let mut inst = Vec::with_capacity(terms.len());
+    for &t in terms {
+        inst.push(freeze(tc, t));
+    }
+    // The innermost interesting call, if it is a `CheckExprCall`: its type,
+    // and its expression is to be kept.
+    let mut frame_ty = None;
+    let call = tc.env.call.clone();
+    let mut ty = None;
+    if let Some(e) = records(tc) {
+        if let Some(i) = innermost_check_expr(e, call.as_ref()) {
+            e.wanted.insert(i);
+            if let Some(CallRecord::CheckExpr { ty: t, .. }) = e.calls.get(i as usize) {
+                ty = Some(*t);
+            }
+        }
+    }
+    if let Some(ty) = ty {
+        frame_ty = Some(freeze(tc, ty.get().term));
+    }
+    match records(tc) {
+        Some(e) => {
+            e.sites.push(ErrorSite { site, inst, frame_ty });
+            e.sites.len() as u32
+        }
+        None => 0,
+    }
+}
+
+/// `instantiateFull`, promoted, and whether a metavariable is left in it.
+fn freeze(tc: &mut Tc<'_>, t: TermId) -> Option<(TermId, bool)> {
+    let v = crate::meta_vars::instantiate_full::instantiate_full(tc, t).ok()?;
+    let v = tc.st.terms.promote(v).get();
+    let mut ms = Vec::new();
+    crate::meta_vars::all_metas_in(tc, v, &mut ms);
+    Some((v, !ms.is_empty()))
+}
+
+/// `addConstraint`'s `buildClosure`: remember the call and names.
+pub fn record_constraint(tc: &mut Tc<'_>, c: ConstraintId) {
+    if !recording(tc) {
+        return;
+    }
+    let s = current_site(tc);
+    let call = tc.env.call.clone();
+    if let Some(e) = records(tc) {
+        if let Some(i) = innermost_check_expr(e, call.as_ref()) {
+            e.wanted.insert(i);
+        }
+        e.constraints.insert(c, ConstraintRecord { call, vars: s.vars, scope: s.scope, installed: s.installed });
+    }
+}
+
+/// `withConstraint`'s `enterClosure`, for the call and the names: run `k`
+/// with the constraint's recorded call and naming site.  A constraint
+/// recorded before rendering began gets an opaque call, so an error from it
+/// prints nothing.
+pub fn in_constraint<R>(
+    tc: &mut Tc<'_>,
+    c: ConstraintId,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return k(tc);
+    }
+    let rec = records(tc).and_then(|e| e.constraints.get(&c).cloned());
+    let (call, naming) = match rec {
+        Some(r) => (r.call, Some((r.vars, r.scope, r.installed))),
+        None => {
+            if let Some(e) = records(tc) {
+                e.unrecorded_constraint = true;
+            }
+            let m = push_call(tc, CallRecord::Opaque("a constraint from before rendering began"));
+            let node = CallNode::new(m, crate::monad::base::CallRange::Unknown, None);
+            (Some(Rc::new(node)), Some((None, ScopeId(0), None)))
+        }
+    };
+    let saved = records(tc).map(|e| std::mem::replace(&mut e.naming, naming));
+    let r = tc.scoped(|e| e.call = call, k);
+    if let (Some(saved), Some(e)) = (saved, records(tc)) {
+        e.naming = saved;
+    }
+    r
+}
+
+/* -------------------------------------------------------------------------- */
+/* Checking the failed declaration again                                      */
+/* -------------------------------------------------------------------------- */
+
+/// What [`render_in_place`] made of one type error.
+#[derive(Clone, Debug)]
+pub struct RenderedBody {
+    /// The error it was asked about, by the envelope fields that identify
+    /// one raise: see [`RenderedBody::is_for`].
+    call: Option<Rc<CallNode>>,
+    range: crate::monad::base::RangeId,
+    checkpoint: CheckpointId,
+    kind: std::mem::Discriminant<TypeError>,
+    /// The body and the error's range ([`render_type_error`]); `None` if the
+    /// second check did not end on the same error, or the printers refused.
+    pub body: Option<(String, Option<agda_syntax::position::Range>)>,
+    /// No body, and the second check woke a constraint it had no record of
+    /// ([`ErrorRecords::unrecorded_constraint`]).
+    wider: bool,
+}
+
+impl RenderedBody {
+    /// Is this the rendering of `d`?  The call node is the one allocated
+    /// where the error was raised, so pointer equality says "that raise".
+    pub fn is_for(&self, d: &TypeErrorData) -> bool {
+        let same_call = match (&self.call, &d.call) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        same_call
+            && self.range == d.range
+            && self.checkpoint == d.checkpoint
+            && self.kind == std::mem::discriminant(&d.kind)
+    }
+}
+
+/// The constructors whose body [`render_type_error`] renders.
+fn renders(k: &TypeError) -> bool {
+    matches!(k, TypeError::UnequalTerms { .. } | TypeError::UnequalTypes { .. })
+}
+
+/// Is `e`, the error a declaration has just failed with, one
+/// [`render_in_place`] would check the declaration again for?
+///
+/// A type error whose body is rendered, on a run that prints bodies under
+/// options the printers honour, and not while a second check is already
+/// running.  Only the innermost declaration that sees the error checks
+/// again: an enclosing one finds the error already asked about.  `wider`
+/// is for an enclosing declaration that checks more than the inner one did
+/// (a mutual block with several members): it asks again if the inner check
+/// printed nothing and woke a constraint it had no record of, since a
+/// constraint one member left for another is recorded only by a check that
+/// covers both.
+pub fn renders_in_place(tc: &Tc<'_>, e: &crate::monad::base::TCErr, wider: bool) -> bool {
+    let crate::monad::base::TCErr::TypeError(d) = e else {
+        return false;
+    };
+    if !renders(&d.kind) || recording(tc) {
+        return false;
+    }
+    let Some(opts) = tc.st.printing.error_print_opts else {
+        return false;
+    };
+    if printing_as_checked(tc.st, opts).is_err() {
+        return false;
+    }
+    // A batch run that has recorded an error warning reports that warning,
+    // not this error (upstream prints the state's warnings first,
+    // `Main.hs:462`; the driver takes the first `error:` for the verdict), so
+    // the body would not be printed.
+    if tc.st.display.is_none()
+        && tc.st.warnings().iter().any(|w| crate::monad::state::NON_FATAL_ERROR_WARNINGS.contains(&w.name))
+    {
+        return false;
+    }
+    match &tc.st.printing.error_body {
+        Some(b) if b.is_for(d) => wider && b.wider,
+        _ => true,
+    }
+}
+
+/// Render the body of `e`, the error a declaration has just failed with, by
+/// checking the declaration again with the printing material recorded.
+///
+/// Called by `rules::decl::undo_on_error` after it has rolled the state back
+/// to the declaration's start, so `again` (the same closure) starts from
+/// what the first check started from: it mints the same metavariables and
+/// raises the same error, this time with a [`PrintSite`] and its call
+/// payloads.  The body is rendered in the state that second check failed in
+/// (upstream prints an error in the state it was thrown in, `TypeError _ s
+/// _`), and the state is then rolled back again.  The result is left in
+/// `PrintSites::error_body` for the driver.
+///
+/// Nothing here can change the verdict: the caller re-raises `e` whatever
+/// this does.  A second check that ends differently (another tag, another
+/// range, success) prints nothing, and so does a panic in it or in the
+/// printers, which is caught.
+///
+/// The caller asks [`renders_in_place`] first.
+pub fn render_in_place<T>(tc: &mut Tc<'_>, e: &crate::monad::base::TCErr, again: impl Fn(&mut Tc<'_>) -> TCM<T>) {
+    let crate::monad::base::TCErr::TypeError(d) = e else {
+        return;
+    };
+    let Some(opts) = tc.st.printing.error_print_opts else {
+        return;
+    };
+    let debug = std::env::var_os("RAGDA_ERROR_DEBUG").is_some();
+    let kind = std::mem::discriminant(&d.kind);
+    tc.st.printing.error_body = Some(RenderedBody {
+        call: d.call.clone(),
+        range: d.range,
+        checkpoint: d.checkpoint,
+        kind,
+        body: None,
+        wider: false,
+    });
+    tc.st.printing.errors = Some(Box::new(ErrorRecords {
+        top_module: tc.st.printing.top_module,
+        scope: tc.st.saved_scope(),
+        ..Default::default()
+    }));
+    // An interaction load: its highlighting log has this declaration's
+    // events from the first check, and is not to get them twice.
+    let (highlight, shown) = match tc.st.display.as_deref_mut() {
+        Some(ds) => (ds.highlight.take(), Some((ds.current, ds.deferred_constraints))),
+        None => (None, None),
+    };
+    let env = tc.env.clone();
+    let mark = tc.st.undo_mark();
+    let depth = tc.st.journal_depth();
+    // The second check and the printers are extra work on a verdict that is
+    // already final: a panic in either is caught, silently, and leaves the
+    // tag-only form.
+    let hook = std::panic::take_hook();
+    if !debug {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
+    let range = d.range;
+    let body = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match again(tc) {
+        Err(crate::monad::base::TCErr::TypeError(d2))
+            if std::mem::discriminant(&d2.kind) == kind
+                && tc.st.side.range(d2.range) == tc.st.side.range(range) =>
+        {
+            render_type_error(tc.st, &d2, opts)
+        }
+        r => {
+            if debug {
+                eprintln!(
+                    "error_pretty: the second check did not end on the same error: {}",
+                    match r {
+                        Ok(_) => "it succeeded".to_owned(),
+                        Err(e2) => format!("{e2:?}").chars().take(200).collect(),
+                    }
+                );
+            }
+            None
+        }
+    }));
+    std::panic::set_hook(hook);
+    if body.is_err() {
+        // Whatever the panic interrupted: the environment as it was, and the
+        // marks taken under ours forgotten.
+        tc.env = env;
+        tc.st.unwind_journal_depth(depth);
+        if debug {
+            eprintln!("error_pretty: the second check panicked");
+        }
+    }
+    tc.st.rollback(mark);
+    let unrecorded = tc.st.printing.errors.take().is_some_and(|e| e.unrecorded_constraint);
+    if let Some(ds) = tc.st.display.as_deref_mut() {
+        ds.highlight = highlight;
+        if let Some((current, deferred)) = shown {
+            ds.current = current;
+            ds.deferred_constraints = deferred;
+        }
+    }
+    if let Some(slot) = tc.st.printing.error_body.as_mut() {
+        match body {
+            Ok(Some(b)) => slot.body = Some(b),
+            _ => slot.wider = unrecorded,
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Rendering                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// Why rendering gave up.  Never shown to the user; `RAGDA_ERROR_DEBUG`
+/// prints it.
+type R<T> = Result<T, &'static str>;
+
+fn ni<T>(r: TCM<T>, what: &'static str) -> R<T> {
+    match r {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                eprintln!("error_pretty: {what}: {e:?}");
+            }
+            Err(what)
+        }
+    }
+}
+
+/// The body of `d` (`prettyTCM e` and `prettyTCM (envCall)` under the
+/// header), if it is one this module renders, from a run that recorded it.
+///
+/// Also the error's range (`envRange`), when the call stack says what it
+/// is: this port does not track `envRange` on a batch run, so the caller
+/// uses it where the first run had none.
+pub fn render_type_error(
+    st: &mut TCState,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+) -> Option<(String, Option<agda_syntax::position::Range>)> {
+    let recs = st.printing.errors.take()?;
+    let r = render_with(st, &recs, d, opts);
+    st.printing.errors = Some(recs);
+    match r {
+        Ok(s) => Some(s),
+        Err(why) => {
+            if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                eprintln!("error_pretty: not rendered: {why}");
+            }
+            None
+        }
+    }
+}
+
+fn render_with(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+) -> R<(String, Option<agda_syntax::position::Range>)> {
+    let mut ps = PrintState::default();
+    printing_as_checked(st, opts)?;
+    let body = match &d.kind {
+        TypeError::UnequalTerms { cmp, lhs, rhs, ty, zip } => {
+            let ty = ty.ok_or("UnequalTerms without a type (AsSizes)")?;
+            conversion_error(st, recs, d, opts, &mut ps, *cmp, lhs.get(), rhs.get(), Some(ty.get()), zip)?
+        }
+        TypeError::UnequalTypes { cmp, lhs, rhs, zip } => {
+            conversion_error(st, recs, d, opts, &mut ps, *cmp, lhs.get(), rhs.get(), None, zip)?
+        }
+        _ => return Err("not a constructor this module renders"),
+    };
+    let frame_ty = error_site(st, recs, d)?.frame_ty.flatten().map(|(t, _)| t);
+    let (frame, range) = call_frame(st, recs, d.call.as_ref(), frame_ty, opts, &mut ps)?;
+    one_spelling(&ps)?;
+    Ok((render(&vcat([body, frame])), range))
+}
+
+/// One variable, one spelling: upstream's `stConcreteNames` makes a name
+/// print the same at every site of one message.  A name this printer
+/// spelled two ways means its sites disagree on what is in scope.
+fn one_spelling(ps: &PrintState) -> R<()> {
+    for ys in ps.concrete_names.values() {
+        if ys.iter().any(|y| y.to_raw_name() != ys[0].to_raw_name()) {
+            return Err("a variable spelled two ways");
+        }
+    }
+    Ok(())
+}
+
+/// `CheckClause t cl` (`Pretty/Call.hs:47`), printed in the closure the call
+/// was traced in (`site`):
+///
+/// ```haskell
+/// fsep $ pwords "when checking that the clause"
+///     ++ [prettyA cl] ++ pwords "has type" ++ [prettyTCM t]
+/// ```
+///
+/// For a warning raised under the call, in the scope of that site
+/// (`crate::warning_pretty`).  `top_module` is the file's top-level module;
+/// as for an error, nothing is printed inside a submodule, under a
+/// non-default printing option or `--cubical`, or for a type or clause the
+/// printers refuse.
+pub fn clause_frame(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    cl: &a::SpineClause,
+    t: TermId,
+    opts: PrintOptions,
+) -> Result<String, &'static str> {
+    printing_as_checked(st, opts)?;
+    let mut ps = PrintState::default();
+    let env = site_env(st, top_module, site, 0, &mut ps)?;
+    // `prettyA cl`: `abstractToConcrete_`, then `vcat` of the declarations.
+    let dcl = {
+        let mut a2c = AbsToCon::make_env(
+            env.scope.clone(),
+            env.ctx.clone(),
+            a2c_builtins_of(st),
+            opts.unicode,
+            &mut ps.concrete_names,
+        );
+        if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+        a2c.hidden_argument_puns = opts.hidden_argument_puns;
+        a2c.refuse_metas = true;
+        let ds = ni(a2c.spine_clause(cl), "abstractToConcrete of the clause")?;
+        vcat(ds.iter().map(Pretty::pretty))
+    };
+    // `prettyTCM t` in the state the warning is raised in.
+    let (t, metas) = freeze(&mut Tc::new(st), t).ok_or("the clause's type did not instantiate")?;
+    if metas {
+        return Err("a metavariable in the clause's type");
+    }
+    let dt = pretty_term(st, &env, opts, &mut ps, t)?;
+    one_spelling(&ps)?;
+    let mut ws = pwords("when checking that the clause");
+    ws.push(dcl);
+    ws.extend(pwords("has type"));
+    ws.push(dt);
+    Ok(render(&fsep(ws)))
+}
+
+/// `CheckLHS lhs` (`Pretty/Call.hs:58`), printed in the closure the call was
+/// traced in (`site`, the one `CheckClause` was traced in: `checkClause`
+/// enters no context between the two):
+///
+/// ```haskell
+/// CheckLHS lhs -> vcat $
+///   [ fsep $ pwords "when checking the clause left hand side"
+///   , prettyA $ lhs { A.spLhsInfo = (A.spLhsInfo lhs) { A.lhsEllipsis = NoEllipsis } }
+///   ]
+/// ```
+///
+/// For a warning raised under the call (`crate::warning_pretty`); refused
+/// where [`clause_frame`] is.
+pub fn lhs_frame(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    lhs: &a::SpineLHS,
+    opts: PrintOptions,
+) -> Result<String, &'static str> {
+    printing_as_checked(st, opts)?;
+    let mut ps = PrintState::default();
+    let env = site_env(st, top_module, site, 0, &mut ps)?;
+    let dlhs = {
+        let mut a2c = AbsToCon::make_env(
+            env.scope.clone(),
+            env.ctx.clone(),
+            a2c_builtins_of(st),
+            opts.unicode,
+            &mut ps.concrete_names,
+        );
+        if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+        a2c.hidden_argument_puns = opts.hidden_argument_puns;
+        a2c.refuse_metas = true;
+        // `toConcrete (A.SpineLHS …)` is `C.LHS p [] []`, which prints as `p`.
+        ni(a2c.lhs(&lhs.def_name, &lhs.pats), "abstractToConcrete of the left-hand side")?.pretty()
+    };
+    one_spelling(&ps)?;
+    Ok(render(&vcat([fsep(pwords("when checking the clause left hand side")), dlhs])))
+}
+
+/// Are the printers checked against the goldens under these options?
+pub(crate) fn printing_as_checked(st: &TCState, opts: PrintOptions) -> R<()> {
+    // Non-default printing options change what `reify` and
+    // `abstractToConcrete` do in ways the goldens have not checked here.
+    let d0 = PrintOptions::default();
+    if opts.show_implicit != d0.show_implicit
+        || opts.show_irrelevant != d0.show_irrelevant
+        || opts.postfix_projections != d0.postfix_projections
+        || opts.show_generalized != d0.show_generalized
+        || opts.show_identity_substitutions != d0.show_identity_substitutions
+        // `--[no-]print-pattern-synonyms` is not here: its one reader
+        // upstream is `foldPatternSynonyms` in AbstractToConcrete's
+        // `makeEnv` (AbstractToConcrete.hs:225), which `a2c_at` honours
+        // through `set_pattern_syns`.  Gating it lost the whole error
+        // body *and* its location for every library that sets it
+        // (TypeTopology's flags do: UF.Base printed a bare `error:
+        // [UnequalTerms]`).
+        || opts.unicode != d0.unicode
+    {
+        return Err("a non-default printing option");
+    }
+    // Under --cubical the compared terms are this port's own unfoldings
+    // (`transpX-D`, `primPOr` systems) more often than upstream's.
+    if st.pragma_options().cubical.is_some() {
+        return Err("--cubical");
+    }
+    Ok(())
+}
+
+/// The error's [`ErrorSite`], if printing from it is printing in the state
+/// the error was thrown in: nothing was rolled back since, or nothing it
+/// prints mentions a metavariable (whose solution a rollback may have undone,
+/// or whose slot a later meta may have taken).
+fn error_site<'r>(st: &TCState, recs: &'r ErrorRecords, d: &TypeErrorData) -> R<&'r ErrorSite> {
+    let es = d
+        .site
+        .checked_sub(1)
+        .and_then(|i| recs.sites.get(i as usize))
+        .ok_or("no site recorded for the error")?;
+    if es.site.rollbacks != st.rollback_count() {
+        let metas = es.inst.iter().chain(es.frame_ty.iter()).any(|t| t.is_none_or(|(_, m)| m));
+        if metas {
+            return Err("a rollback since the error was raised, and a metavariable it prints");
+        }
+    }
+    Ok(es)
+}
+
+/// What printing at a [`PrintSite`] needs.
+struct SiteEnv {
+    site: PrintSite,
+    scope: Rc<ScopeInfo>,
+    ctx: Vec<AName>,
+}
+
+/// `binders` innermost context entries are binders the conversion checker
+/// added with a `String` name (see [`ConvZip::seek_binders`]); they have no
+/// elaborator name and are printed with the fresh, not-in-scope name upstream's
+/// `addContext (String, Dom Type)` gives them.
+fn site_env(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    binders: u32,
+    ps: &mut PrintState,
+) -> R<SiteEnv> {
+    // Inside a submodule (a `where` block, a record module, a module) upstream
+    // drops the module's parameters from the arguments of the names it
+    // defines (`getDefFreeVars`), which `Reifier::module_free_vars` does
+    // (`getModuleFreeVars`, `Rules/Decl.hs`), under the site's current
+    // module.  This used to refuse a submodule outright, because a record
+    // module's own value printed as `r .a` for agda's `a`
+    // (`test/Fail/Issue2868`); that value is now `RecordSelf` (below), and
+    // the Fail corpus's transcripts, compared word for word with and without
+    // the refusal, gained eight exact matches and lost none.
+    let _ = top_module;
+    let scope = st
+        .display
+        .as_deref()
+        .and_then(|d| d.scope(site.scope))
+        .cloned()
+        .or_else(|| {
+            let s = site.installed.as_ref()?;
+            match &s.1 {
+                Some(whole) => Some(whole.clone()),
+                None => st.whole_scope_of(s.2, s.0.as_ref()?),
+            }
+        })
+        .ok_or("no scope recorded at the site")?;
+    // `everythingInScope` looks the current module and its parents up, and
+    // a slim snapshot (`ScopeOptions::slim_snapshots`) has none of them.
+    let has = |m: &agda_syntax::abstract_syntax::name::ModuleName| scope.modules.get(m).is_some();
+    if !has(&scope.current) || !scope.modules.get(&scope.current).is_some_and(|s| s.parents.iter().all(has)) {
+        return Err("a slim scope snapshot");
+    }
+    // A `let` in the variable stack would fold (`tryReifyAsLetBinding`);
+    // not handled here.
+    let mut cur = site.vars.clone();
+    while let Some(n) = cur {
+        if matches!(n.entry, crate::rules::VarEntry::Let { .. }) {
+            return Err("a let binding in the context");
+        }
+        cur = n.parent.clone();
+    }
+    let mut entries = site.context.entries_inner_first();
+    entries.reverse();
+    let names: Vec<agda_utils::Symbol> = entries.iter().map(|e| e.name).collect();
+    let outer = names
+        .len()
+        .checked_sub(binders as usize)
+        .ok_or("fewer context entries than conversion binders")?;
+    let (mut ctx, aligned) = context_names(&scope, &site.vars, &names[..outer], ps);
+    if !aligned {
+        return Err("the context does not line up with the elaborator's names");
+    }
+    for e in &names[outer..] {
+        let s = agda_utils::resolve(*e).to_string();
+        let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
+        x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
+        ctx.push(x);
+    }
+    // A binder the checker inserted (no elaborator name) got a fresh name;
+    // make it the same fresh name at every site.
+    let mut stack: Vec<bool> = Vec::new();
+    let mut cur = site.vars.clone();
+    while let Some(n) = cur {
+        if let crate::rules::VarEntry::Bound { name, .. } = &n.entry {
+            stack.push(name.is_some());
+        }
+        cur = n.parent.clone();
+    }
+    stack.reverse();
+    for (i, e) in entries[..outer].iter().enumerate() {
+        if !stack[i] {
+            let x = ps.binder_names.entry((e.dom, e.name)).or_insert_with(|| ctx[i].clone());
+            ctx[i] = x.clone();
+        }
+    }
+    // `shouldHide`'s `nameIsRecordName`: the record value of a record
+    // module's context is `RecordSelf`, so `isSelf` recognises it and a
+    // projection of it prints as the field (`Issue2868`).
+    for (i, e) in entries[..outer].iter().enumerate() {
+        let dom = *st.terms.dom(e.dom);
+        if st.terms.arg_info(dom.info).origin == agda_syntax::common::Origin::RecordSelf {
+            ctx[i].is_record_name = true;
+        }
+    }
+    Ok(SiteEnv { site: site.clone(), scope, ctx })
+}
+
+/// Is `v` something the reifier prints the way upstream does, as far as this
+/// port can tell?  Measured against the `test/Fail` goldens, each refusal
+/// here is a class that printed differently:
+///
+/// * a name with a display form (`defDisplay`, a module-application copy),
+///   an extended lambda, a `with`-function, a generalisation telescope field,
+///   a name `_` or a musical `♯-` name: upstream prints these through
+///   display forms or with names this port does not generate;
+/// * a binder named `_` (dependent `Pi` or `λ`): this port's elaborator
+///   names some binders `_` where upstream keeps the source name.
+fn printable(st: &TCState, site: &PrintSite, v: TermId) -> R<()> {
+    let _ = site;
+    let mut names: Vec<crate::syntax_internal::QNameId> = Vec::new();
+    printable_(st, v, &mut names)
+
+}
+
+fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::QNameId>) -> R<()> {
+    let t = &st.terms;
+    let names = std::cell::RefCell::new(names);
+    let name_ok = |q: crate::syntax_internal::QNameId| -> R<()> {
+        names.borrow_mut().push(q);
+        let qn = t.qname(q);
+        let s = qn.name.to_string();
+        // A name starting with `.` is one the checker made up (an extended
+        // lambda, a generalisation field), which upstream prints otherwise.
+        if s == "_" || s.starts_with('♯') || s.starts_with('.') || s.contains("generalizedField") || s.contains("GeneralizeTel") {
+            return Err("a name upstream prints differently");
+        }
+        if let Some(d) = st.def_id(q).and_then(|d| st.definition(d)) {
+            if d.copy || !d.display.is_empty() {
+                return Err("a name with a display form");
+            }
+            if let crate::monad::state::Defn::Function(f) = &d.the_def {
+                if f.ext_lam.is_some() || f.with.is_some() {
+                    return Err("an extended lambda or a with-function");
+                }
+            }
+        }
+        Ok(())
+    };
+    let mut seen: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
+    let mut work: Vec<TermId> = vec![v];
+    while let Some(u) = work.pop() {
+        if !seen.insert(u.raw()) {
+            continue;
+        }
+        let elims = |es: &[crate::syntax_internal::Elim], work: &mut Vec<TermId>| -> R<()> {
+            for e in es {
+                match *e {
+                    crate::syntax_internal::Elim::Apply(_, a) => work.push(a),
+                    crate::syntax_internal::Elim::Proj(_, q) => name_ok(q)?,
+                    crate::syntax_internal::Elim::IApply(x, y, r) => work.extend([x, y, r]),
+                }
+            }
+            Ok(())
+        };
+        match t.term(u) {
+            Term::Var(..) | Term::MetaV(..) | Term::Dummy(..) => elims(t.spine(u), &mut work)?,
+            Term::Def(q, _) => {
+                name_ok(q)?;
+                elims(t.spine(u), &mut work)?;
+            }
+            Term::Con(c, ci, _) => {
+                // `record where` prints as a layout block upstream.
+                if ci == agda_syntax::common::ConOrigin::ConORecWhere {
+                    return Err("a record where expression");
+                }
+                name_ok(t.con_head(c).name)?;
+                elims(t.spine(u), &mut work)?;
+            }
+            Term::Lam(_, b) => {
+                if b.kind == crate::syntax_internal::AbsKind::Abs && agda_utils::resolve(b.name) == "_" {
+                    return Err("a binder named _");
+                }
+                work.push(b.body);
+            }
+            Term::Pi(d, b) => {
+                if b.kind == crate::syntax_internal::AbsKind::Abs && agda_utils::resolve(b.name) == "_" {
+                    return Err("a binder named _");
+                }
+                work.push(t.dom(d).value);
+                work.push(b.body.term);
+            }
+            Term::DontCare(x) => work.push(x),
+            Term::Lit(_) | Term::Level(_) | Term::Sort(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Does `v` mention a context variable named `_`?  This port's elaborator
+/// leaves some variables unnamed where upstream's context names them (an
+/// unnamed pattern variable printed `_` where agda says `x`).
+fn unnamed_var(st: &TCState, env: &SiteEnv, v: TermId) -> R<()> {
+    let t = &st.terms;
+    let mut seen: rustc_hash::FxHashSet<(u32, u32)> = rustc_hash::FxHashSet::default();
+    let mut work: Vec<(TermId, u32)> = vec![(v, 0)];
+    while let Some((u, k)) = work.pop() {
+        if !seen.insert((u.raw(), k)) {
+            continue;
+        }
+        let push_elims = |es: &[crate::syntax_internal::Elim], work: &mut Vec<(TermId, u32)>| {
+            for e in es {
+                match *e {
+                    crate::syntax_internal::Elim::Apply(_, a) => work.push((a, k)),
+                    crate::syntax_internal::Elim::Proj(..) => {}
+                    crate::syntax_internal::Elim::IApply(x, y, r) => work.extend([(x, k), (y, k), (r, k)]),
+                }
+            }
+        };
+        match t.term(u) {
+            Term::Var(n, _) => {
+                if n >= k {
+                    let i = (n - k) as usize;
+                    let x = env.ctx.len().checked_sub(1 + i).and_then(|j| env.ctx.get(j));
+                    match x {
+                        Some(x) if !matches!(x.concrete, agda_syntax::concrete::name::Name::NoName { .. })
+                            && x.concrete.to_raw_name() != "_" => {}
+                        _ => return Err("a context variable named _"),
+                    }
+                }
+                push_elims(t.spine(u), &mut work);
+            }
+            Term::Def(..) | Term::Con(..) | Term::MetaV(..) | Term::Dummy(..) => push_elims(t.spine(u), &mut work),
+            Term::Lam(_, b) => work.push((b.body, k + 1)),
+            Term::Pi(d, b) => {
+                work.push((t.dom(d).value, k));
+                work.push((b.body.term, k + 1));
+            }
+            Term::DontCare(x) => work.push((x, k)),
+            Term::Lit(_) | Term::Level(_) | Term::Sort(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// `prettyTCMCtx TopCtx v` at `env`: `reify`, `abstractToConcrete`,
+/// `pretty`.
+fn pretty_term(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<Doc> {
+    printable(st, &env.site, v)?;
+    unnamed_var(st, env, v)?;
+    let e = reify_at(st, env, opts, ps, v)?;
+    a2c_at(st, env, opts, ps, &e)
+}
+
+fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<a::Expr> {
+    let mut tc = Tc::new(st);
+    let module = env.site.module;
+    let display_origins = tc
+        .st.printing.display_origins.clone();
+    let supply = std::mem::replace(
+        &mut ps.supply,
+        agda_syntax::abstract_syntax::name::NameIdSupply::new(
+            agda_syntax::top_level_module_name::ModuleNameHash(u64::MAX - 1),
+        ),
+    );
+    let mut r = Reifier {
+        tc: &mut tc,
+        ctx: env.ctx.clone(),
+        opts,
+        supply,
+        scope: env.scope.clone(),
+        interaction_of: FxHashMap::default(),
+        module_free_vars: Box::new(move |tc: &mut Tc<'_>, x| {
+            let mname = tc.st.terms.qname(x).module_name.clone();
+            let mid = tc.st.side.intern_module(mname);
+            tc.scoped(
+                |e| Rc::make_mut(&mut e.cold).current_module = module,
+                |tc| crate::rules::decl::get_module_free_vars(tc, mid),
+            )
+        }),
+        base_ctx_len: env.ctx.len(),
+        base_checkpoint: env.site.checkpoint,
+        display_origins,
+        let_folds: Vec::new(),
+        metas_bare: false,
+        register_bare_metas: false,
+        printing_pattern_lambdas: Vec::new(),
+        domain_free_pi: false,
+    };
+    let e = r.reify_term(true, v, 0);
+    ps.supply = std::mem::replace(
+        &mut r.supply,
+        agda_syntax::abstract_syntax::name::NameIdSupply::new(
+            agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+        ),
+    );
+    ni(e, "reify")
+}
+
+fn a2c_at(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr) -> R<Doc> {
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.ctx.clone(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+    a2c.hidden_argument_puns = opts.hidden_argument_puns;
+    a2c.refuse_metas = true;
+    let c = ni(a2c.expr_top(e), "abstractToConcrete")?;
+    Ok(c.pretty())
+}
+
+/* -------------------------------------------------------------------------- */
+/* PrettyTCM ConversionError (Conversion/Errors.hs:681-718)                    */
+/* -------------------------------------------------------------------------- */
+
+/// `WhyUnequalTypes`, the ported half.
+enum WhyUnequal {
+    /// `UnequalDomain a b`, already verbalised.
+    Domain(&'static str, &'static str),
+    /// `UnequalHiding a b`, verbalised with `Indefinite`.
+    Hiding(&'static str, &'static str),
+}
+
+/// `HeadMismatch`, as far as it changes what is printed when the two terms
+/// print differently: only `HdmTypes` does.
+enum Hdm {
+    None,
+    Types(WhyUnequal),
+    /// Any other mismatch: it only adds an explanation when the two terms
+    /// print the same, which is refused.
+    Other,
+}
+
+fn relevance_word(r: &agda_syntax::common::Relevance) -> &'static str {
+    use agda_syntax::common::Relevance as Rel;
+    match r {
+        Rel::Relevant(_) => "relevant",
+        Rel::Irrelevant(_) => "irrelevant",
+        Rel::ShapeIrrelevant(_) => "shape-irrelevant",
+    }
+}
+
+fn quantity_word(q: &agda_syntax::common::Quantity) -> &'static str {
+    use agda_syntax::common::Quantity as Q;
+    match q {
+        Q::Quantity0(_) => "erased",
+        Q::Quantity1(_) => "linear",
+        Q::Quantityω(_) => "unrestricted",
+    }
+}
+
+/// `verbalize (Indefinite h)` (`Errors.hs:2256,2301`).
+fn hiding_indefinite(h: &Hiding) -> &'static str {
+    match h {
+        Hiding::Hidden => "a hidden",
+        Hiding::NotHidden => "a visible",
+        Hiding::Instance(_) => "an instance",
+    }
+}
+
+/// `headMismatch` (`Conversion/Errors.hs:405-437`).
+fn head_mismatch(st: &TCState, l: TermId, r: TermId) -> R<Hdm> {
+    let t = &st.terms;
+    Ok(match (t.term(l), t.term(r)) {
+        (Term::Var(..), Term::Def(..))
+        | (Term::Def(..), Term::Var(..))
+        | (Term::Var(..), Term::Con(..))
+        | (Term::Con(..), Term::Var(..))
+        | (Term::Var(..), Term::Var(..)) => Hdm::Other,
+        (Term::Pi(d1, _), Term::Pi(d2, _)) => {
+            let i1 = t.arg_info(t.dom(d1).info);
+            let i2 = t.arg_info(t.dom(d2).info);
+            let (m1, m2) = (&i1.modality, &i2.modality);
+            if !agda_syntax::common::same_relevance(&m1.relevance, &m2.relevance) {
+                Hdm::Types(WhyUnequal::Domain(relevance_word(&m1.relevance), relevance_word(&m2.relevance)))
+            } else if !agda_syntax::common::same_quantity(&m1.quantity, &m2.quantity) {
+                Hdm::Types(WhyUnequal::Domain(quantity_word(&m1.quantity), quantity_word(&m2.quantity)))
+            } else if !agda_syntax::common::same_polarity(m1.polarity, m2.polarity)
+                || !agda_syntax::common::same_cohesion(m1.cohesion, m2.cohesion)
+            {
+                return Err("a polarity or cohesion mismatch");
+            } else if !agda_syntax::common::same_hiding(&i1.hiding, &i2.hiding) {
+                Hdm::Types(WhyUnequal::Hiding(hiding_indefinite(&i1.hiding), hiding_indefinite(&i2.hiding)))
+            } else {
+                Hdm::None
+            }
+        }
+        (Term::Def(..), Term::Def(..)) => Hdm::Other,
+        _ => Hdm::None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn conversion_error(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    cmp: Comparison,
+    lhs: TermId,
+    rhs: TermId,
+    ty: Option<Type>,
+    zip: &ConvZip,
+) -> R<Doc> {
+    // `flattenConversionError`'s `seek`: only a zipper that `seek` walks to
+    // `ConvStop` without reifying a frame is printed (`Here`).  The binders
+    // `seek` moves into the context (`addContext (name, dom)` for a
+    // `ConvLam`/`ConvCod`) are the error's innermost context entries; see
+    // `ConvZip::seek_binders`.
+    let binders = match zip {
+        ConvZip::Floating(fs) => {
+            if !ConvZip::seeks_to_stop(fs) {
+                return Err("a conversion zipper with a frame that is reified");
+            }
+            ConvZip::seek_binders(fs)
+        }
+        ConvZip::Finished { here, binders } => {
+            if !here {
+                return Err("a conversion zipper with a frame that is reified");
+            }
+            *binders
+        }
+    };
+    let es = error_site(st, recs, d)?;
+    let env = site_env(st, recs.top_module, &es.site, binders, ps)?;
+    // `headMismatch` reads the terms as they were compared.
+    let hdm = head_mismatch(st, lhs, rhs)?;
+    let frozen = |i: usize| es.inst.get(i).copied().flatten().map(|(t, _)| t).ok_or("a term that did not instantiate");
+    // `prettyInEqual Here hdm lhs rhs`.
+    let d1 = pretty_term(st, &env, opts, ps, frozen(0)?)?;
+    let d2 = pretty_term(st, &env, opts, ps, frozen(1)?)?;
+    let (what, disamb) = match hdm {
+        Hdm::Types(x) => {
+            let ecore: Vec<Doc> = match x {
+                WhyUnequal::Domain(a, b) => {
+                    let mut v = pwords("one has");
+                    v.push(text(a));
+                    v.extend(pwords("domain, while the other is"));
+                    v.push(text(format!("{b}.")));
+                    v
+                }
+                WhyUnequal::Hiding(a, b) => {
+                    let mut v = pwords("one takes");
+                    v.push(text(a));
+                    v.extend(pwords("argument, while the other takes"));
+                    v.push(text(b));
+                    v.push(text("argument."));
+                    v
+                }
+            };
+            (true, Some(fsep(ecore)))
+        }
+        // `displayDisamb` (and the other mismatches): something is added only
+        // when the two print the same, which needs the display-form-free
+        // re-render this port does not have.
+        Hdm::None | Hdm::Other => {
+            if render(&d1) == render(&d2) {
+                return Err("the two terms print the same");
+            }
+            (false, None)
+        }
+    };
+    let because = disamb.is_some();
+    let disambs = nest(2, disamb.unwrap_or_else(empty));
+    Ok(match ty {
+        // `FailAsTermsOf t t`: `pureBlockOrEqualType t t` is `Right True`.
+        Some(t) => {
+            let _ = t;
+            let dt = pretty_term(st, &env, opts, ps, frozen(2)?)?;
+            let mut line = text("are not equal at type ").beside(dt);
+            if because {
+                line = line.beside(text(",").beside_sp(text("because:")));
+            }
+            vcat([text("The terms"), nest(2, d1), text("and"), nest(2, d2), line, disambs])
+        }
+        None => match cmp {
+            Comparison::CmpEq => {
+                let head = if what { "function types" } else { "types" };
+                let mut line = text("are not equal");
+                if because {
+                    line = line.beside(text(",").beside_sp(text("because:")));
+                }
+                vcat([
+                    text("The").beside_sp(text(head)),
+                    nest(2, d1),
+                    text("and"),
+                    nest(2, d2),
+                    line,
+                    disambs,
+                ])
+            }
+            Comparison::CmpLeq => {
+                let head = if what { "function type" } else { "type" };
+                vcat([
+                    text("The").beside_sp(text(head)),
+                    nest(2, d1),
+                    text("is not a subtype of"),
+                    nest(2, d2),
+                    if because { text("because:") } else { empty() },
+                    disambs,
+                ])
+            }
+        },
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* PrettyTCM Call (Pretty/Call.hs)                                             */
+/* -------------------------------------------------------------------------- */
+
+/// `prettyTCM (clEnv e ^. eCall)`: the innermost interesting call, printed in
+/// its own closure.
+fn call_frame(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    call: Option<&Rc<CallNode>>,
+    frame_ty: Option<TermId>,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<(Doc, Option<agda_syntax::position::Range>)> {
+    // `envRange` is the range of the innermost call that has one, interesting
+    // or not (`traceClosureCall`).  `None` while undecided, `Some(None)`
+    // once a call whose range is not known here has decided it.
+    let mut range: Option<Option<agda_syntax::position::Range>> = None;
+    let mut decide = |r: Option<agda_syntax::position::Range>| {
+        if range.is_none() {
+            range = Some(r);
+        }
+    };
+    let mut cur = call.cloned();
+    while let Some(n) = cur {
+        match n.call {
+            // `interestingCall` is `False` for these: they never become
+            // `envCall`.  `InferDef x` has `x`'s range.
+            // A range-only frame (`Tc::trace_range`) is invisible here: it exists
+            // for meta ranges, and the error range is derived as it always was.
+            Call::Range => {}
+            Call::InferVar | Call::InferDef(_) | Call::SetRange => decide(None),
+            Call::Recorded(i) => match recs.calls.get(i as usize) {
+                Some(CallRecord::Uninteresting) => {}
+                Some(CallRecord::RangeOnly(_)) => decide(None),
+                Some(CallRecord::SetRange(r)) => decide(Some(r.clone())),
+                Some(CallRecord::CheckExpr { expr, range: r, site, .. }) => {
+                    // The type as of the throw (`record_error_site`).
+                    let ty = frame_ty.ok_or("the frame's type did not instantiate")?;
+                    let expr = expr.as_deref().ok_or("the frame's expression was not kept")?;
+                    let d = check_expr_frame(st, recs, expr, ty, site, opts, ps)?;
+                    let r = r.clone();
+                    // A call with no range does not set `envRange`; the walk
+                    // would go on outwards, which this does not.
+                    decide((!matches!(r, agda_syntax::position::Range::None)).then_some(r));
+                    // Under a pragma the expression's range is not the one
+                    // upstream gives it (see [`CHECK_PRAGMA`]).
+                    let mut up = n.parent.clone();
+                    while let Some(p) = up {
+                        if let Call::Recorded(j) = p.call {
+                            if matches!(recs.calls.get(j as usize), Some(CallRecord::Opaque(w)) if *w == CHECK_PRAGMA) {
+                                return Ok((d, None));
+                            }
+                        }
+                        up = p.parent.clone();
+                    }
+                    return Ok((d, range.flatten()));
+                }
+                Some(CallRecord::Opaque(w)) => {
+                    if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                        eprintln!("error_pretty: innermost call {w}");
+                    }
+                    return Err("the innermost call is not rendered");
+                }
+                None => return Err("the innermost call is not rendered"),
+            },
+            _ => return Err("the innermost call is not rendered"),
+        }
+        cur = n.parent.clone();
+    }
+    Err("no call recorded")
+}
+
+/// Does `e` contain a lambda the scope checker inserted (an operator section
+/// `tt ∷_`)?  `abstractToConcrete` prints it back as a section, where
+/// upstream's frame shows `λ section → tt ∷ section`; and the type checked
+/// against names the binder.  Measured on `Fail/Issue7741`, so refused.
+fn no_inserted_lambda(e: &a::Expr) -> R<()> {
+    let mut work: Vec<&a::Expr> = vec![e];
+    while let Some(e) = work.pop() {
+        match e {
+            a::Expr::ScopedExpr(s) => work.push(&s.expr),
+            a::Expr::App(ap) => {
+                work.push(&ap.fun);
+                work.push(&ap.arg.thing.thing);
+            }
+            a::Expr::Lam(l) => {
+                if let a::LamBinding::DomainFree(df) = &l.binding {
+                    if df.binder.info.origin == agda_syntax::common::Origin::Inserted {
+                        return Err("an inserted lambda (an operator section) in the frame");
+                    }
+                }
+                work.push(&l.body);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// `CheckExprCall cmp e t -> fsep $ pwords "when checking that the
+/// expression" ++ [prettyA e] ++ pwords "has type" ++ [prettyTCM t]`
+/// (`Pretty/Call.hs:80`).
+fn check_expr_frame(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    e: &a::Expr,
+    t: TermId,
+    site: &PrintSite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let env = site_env(st, recs.top_module, site, 0, ps)?;
+    no_inserted_lambda(e)?;
+    let de = a2c_at(st, &env, opts, ps, e)?;
+    let dt = pretty_term(st, &env, opts, ps, t)?;
+    let mut ws = pwords("when checking that the expression");
+    ws.push(de);
+    ws.extend(pwords("has type"));
+    ws.push(dt);
+    Ok(fsep(ws))
+}
+
+/// `prettyTCM (CheckExprCall cmp e t)` (`Pretty/Call.hs:80`), for a warning
+/// raised where that call is the innermost one, in the scope and context it
+/// was traced in (`site`):
+///
+/// ```haskell
+/// fsep $ pwords "when checking that the expression"
+///     ++ [prettyA e] ++ pwords "has type" ++ [prettyTCM t]
+/// ```
+///
+/// As [`clause_frame`]: nothing is printed inside a submodule, under a
+/// non-default printing option or `--cubical`, or for an expression or type
+/// the printers refuse.
+pub fn expr_frame(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    e: &a::Expr,
+    t: TermId,
+    opts: PrintOptions,
+) -> Result<String, &'static str> {
+    printing_as_checked(st, opts)?;
+    let mut ps = PrintState::default();
+    let env = site_env(st, top_module, site, 0, &mut ps)?;
+    no_inserted_lambda(e)?;
+    let de = a2c_at(st, &env, opts, &mut ps, e)?;
+    // `prettyTCM t` in the state the warning is raised in.
+    let (t, metas) = freeze(&mut Tc::new(st), t).ok_or("the expression's type did not instantiate")?;
+    if metas {
+        return Err("a metavariable in the expression's type");
+    }
+    let dt = pretty_term(st, &env, opts, &mut ps, t)?;
+    one_spelling(&ps)?;
+    let mut ws = pwords("when checking that the expression");
+    ws.push(de);
+    ws.extend(pwords("has type"));
+    ws.push(dt);
+    Ok(render(&fsep(ws)))
+}
+
+/// `prettyTCM v` for each of `ts`, for a warning raised at `site`, whose
+/// `binders` innermost context entries were added by the checker from a
+/// telescope (`addContext gamma1`: they are printed with the fresh,
+/// not-in-scope names upstream's `addContext` gives them, as for
+/// [`ConvZip::seek_binders`]).  One variable, one spelling across the terms.
+///
+/// As [`expr_frame`]: nothing is printed inside a submodule, under a
+/// non-default printing option or `--cubical`, or for a term the printers
+/// refuse or one with a metavariable in it.
+pub fn terms_at(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    binders: u32,
+    ts: &[TermId],
+    opts: PrintOptions,
+) -> Result<Vec<String>, &'static str> {
+    printing_as_checked(st, opts)?;
+    let mut ps = PrintState::default();
+    let env = site_env(st, top_module, site, binders, &mut ps)?;
+    let mut out = Vec::with_capacity(ts.len());
+    for &t in ts {
+        let (t, metas) = freeze(&mut Tc::new(st), t).ok_or("a term that did not instantiate")?;
+        if metas {
+            return Err("a metavariable in a term");
+        }
+        out.push(render(&pretty_term(st, &env, opts, &mut ps, t)?));
+    }
+    one_spelling(&ps)?;
+    Ok(out)
+}
+
+/// `prettyTCM (CheckPrimitive _ x e)` (`Pretty/Call.hs:159`), for a warning
+/// raised where that call is the innermost one, in the scope and context it
+/// was traced in (`site`):
+///
+/// ```haskell
+/// CheckPrimitive _ x e -> fsep $
+///   pwords "when checking that the type of the primitive function" ++
+///   [prettyTCM x] ++ pwords "is" ++ [prettyA e]
+/// ```
+///
+/// `x` is the name as the scope spells it.  As [`expr_frame`]: nothing is
+/// printed inside a submodule, under a non-default printing option or
+/// `--cubical`, or for an expression the printer refuses.
+pub fn primitive_frame(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    x: &str,
+    e: &a::Expr,
+    opts: PrintOptions,
+) -> Result<String, &'static str> {
+    printing_as_checked(st, opts)?;
+    let mut ps = PrintState::default();
+    let env = site_env(st, top_module, site, 0, &mut ps)?;
+    no_inserted_lambda(e)?;
+    let de = a2c_at(st, &env, opts, &mut ps, e)?;
+    one_spelling(&ps)?;
+    let mut ws = pwords("when checking that the type of the primitive function");
+    ws.push(text(x));
+    ws.extend(pwords("is"));
+    ws.push(de);
+    Ok(render(&fsep(ws)))
+}
+
+/// `prettyTCM (IsType_ e)` (`Pretty/Call.hs:76`), for a warning raised where
+/// that call is the innermost one, in the scope and context it was traced in
+/// (`site`), with `prettyTCM (A.mkTBind r xs e)` of a binding `tb` of that
+/// expression (`Rules/Term.hs:413-415`) printed at the same site:
+///
+/// ```haskell
+/// IsType_ e -> fsep $
+///   pwords "when checking that the expression" ++ [prettyA e] ++ pwords "is a type"
+/// ```
+///
+/// The pair is `(binding, frame)`.  As [`expr_frame`]: nothing is printed
+/// inside a submodule, under a non-default printing option or `--cubical`, or
+/// for an expression the printer refuses.
+pub fn binding_in_is_type_frame(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    tb: &a::TypedBinding,
+    e: &a::Expr,
+    opts: PrintOptions,
+) -> Result<(Doc, String), &'static str> {
+    printing_as_checked(st, opts)?;
+    let mut ps = PrintState::default();
+    let env = site_env(st, top_module, site, 0, &mut ps)?;
+    no_inserted_lambda(e)?;
+    let de = a2c_at(st, &env, opts, &mut ps, e)?;
+    let db = {
+        let mut a2c = AbsToCon::make_env(
+            env.scope.clone(),
+            env.ctx.clone(),
+            a2c_builtins_of(st),
+            opts.unicode,
+            &mut ps.concrete_names,
+        );
+        if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+        a2c.hidden_argument_puns = opts.hidden_argument_puns;
+        a2c.refuse_metas = true;
+        ni(a2c.typed_binding_top(tb), "abstractToConcrete")?.pretty()
+    };
+    one_spelling(&ps)?;
+    let mut ws = pwords("when checking that the expression");
+    ws.push(de);
+    ws.extend(pwords("is a type"));
+    Ok((db, render(&fsep(ws))))
+}

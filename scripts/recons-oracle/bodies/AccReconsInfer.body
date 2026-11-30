@@ -1,0 +1,18 @@
+bx : Box Nat
+bx = box 4
+
+macro
+  it : Term → TC ⊤
+  it hole = bindTC (withReconstructed true
+                     (inferType (tcon (quote refl) (arg hid (def (quote lzero) []) ∷
+                                                   arg hid (def (quote Box) (arg vis tNat ∷ [])) ∷
+                                                   arg hid (tcon (quote box) (arg vis (tlit (nat 4)) ∷ [])) ∷ [])))) λ t →
+            bindTC (quoteTC t) λ q → unify hole q
+
+BN : Term
+BN = def (quote Box) (arg vis tNat ∷ [])
+B4 : Term
+B4 = tcon (quote box) (arg hid tNat ∷ arg vis (tlit (nat 4)) ∷ [])
+
+t : it ≡ def (quote _≡_) (arg hid (def (quote lzero) []) ∷ arg hid BN ∷ arg vis B4 ∷ arg vis B4 ∷ [])
+t = refl

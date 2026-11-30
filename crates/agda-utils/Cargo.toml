@@ -1,0 +1,13 @@
+[package]
+name = "agda-utils"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rustc-hash.workspace = true
+indexmap.workspace = true
+smallvec.workspace = true
+num-bigint = "0.5.1"
+num-traits = "0.2.19"
+stacker.workspace = true

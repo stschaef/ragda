@@ -1,0 +1,6 @@
+-- REJECT: `refl : x == x` cannot have type `true == false`; the index
+-- equation `true =?= false` is a constructor clash.  This is the `refl`
+-- pattern that must fail because the indices do not unify -- accepting it
+-- would prove `Empty`.
+absurd : true == false -> Empty
+absurd refl = unit

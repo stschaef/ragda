@@ -1,0 +1,8 @@
+module RejLetPostulateUsed where
+open import Agda.Builtin.Nat
+open import Agda.Builtin.Equality
+f : Nat
+f = let postulate x : Nat
+    in x
+p : f ≡ 1
+p = refl

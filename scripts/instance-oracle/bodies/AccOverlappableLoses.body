@@ -1,0 +1,13 @@
+-- An OVERLAPPABLE generic instance loses to a strictly more specific one
+-- (`resolveInstanceOverlap`).  The discriminator pins the winner: `spec`
+-- answers `true`.
+instance
+  gen : {A : Set} -> Cls A
+  gen = cls (\ _ -> false)
+  {-# OVERLAPPABLE gen #-}
+
+  spec : Cls Bool
+  spec = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

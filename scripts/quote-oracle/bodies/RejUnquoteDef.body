@@ -1,0 +1,7 @@
+-- Guard, declaration level.  `unquoteDef` defines an already-declared
+-- signature from a reified term; it is refused at scope-check time.  Real
+-- `agda` rejects this particular spelling too (`a : Set` is not a
+-- `TC ⊤`), so the row is `no`/`no` for two reasons, as the other two guards
+-- are.
+t : Name
+unquoteDef t = a

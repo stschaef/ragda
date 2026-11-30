@@ -1,0 +1,15 @@
+module RejMissingOtherIllTyped where
+data Nat : Set where
+  zero : Nat
+  suc  : Nat → Nat
+
+data _≡_ {A : Set} (x : A) : A → Set where
+  refl : x ≡ x
+
+record D : Set where
+  field
+    a : Nat
+    b : a ≡ suc (suc zero)
+
+d : D
+d = record { b = zero }

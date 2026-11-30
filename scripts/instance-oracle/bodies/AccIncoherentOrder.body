@@ -1,0 +1,15 @@
+-- AccIncoherentLeftmost with the names in the opposite order to the
+-- declarations: `zz` is declared first, `aa` second.  If upstream's order
+-- were by name rather than by declaration this would pick `aa`.  Pinned
+-- against `agda` 2.9.0, because a wrong order is a wrong *choice*.
+instance
+  zz : Cls Bool
+  zz = cls (\ x -> x)
+  {-# INCOHERENT zz #-}
+
+  aa : Cls Bool
+  aa = cls (\ _ -> false)
+  {-# INCOHERENT aa #-}
+
+w : T (meth true)
+w = unit

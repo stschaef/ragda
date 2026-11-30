@@ -1,0 +1,14 @@
+-- extendContext puts its name into the scope the string is checked in
+-- (locallyScope scopeLocals, Unquote.hs:896).
+macro
+  inExt : Term → TC ⊤
+  inExt hole =
+    bindTC (extendContext "m" (arg vis (def (quote Nat) []))
+              (checkFromStringTC "(1 + n) + m" (def (quote Nat) []))) λ body →
+    unify hole (lam visible (abs "m" body))
+
+test2 : Nat → Nat → Nat
+test2 n = inExt
+
+_ : test2 ≡ λ n m → (suc n) + m
+_ = refl

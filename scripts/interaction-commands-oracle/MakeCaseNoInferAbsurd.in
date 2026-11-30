@@ -1,0 +1,2 @@
+IOTCM "MakeCaseNoInferAbsurd.agda" None Indirect (Cmd_load "MakeCaseNoInferAbsurd.agda" [])
+IOTCM "MakeCaseNoInferAbsurd.agda" None Indirect (Cmd_make_case 0 noRange "b")

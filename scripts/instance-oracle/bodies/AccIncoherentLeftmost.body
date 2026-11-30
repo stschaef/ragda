@@ -1,0 +1,15 @@
+-- All candidates INCOHERENT: "choose the leftmost".  Which one is leftmost
+-- is upstream's candidate order, so this row pins that order against
+-- `agda` 2.9.0: a port whose order differs picks the other instance, and
+-- only a discriminator can see it.
+instance
+  i1 : Cls Bool
+  i1 = cls (\ x -> x)
+  {-# INCOHERENT i1 #-}
+
+  i2 : Cls Bool
+  i2 = cls (\ _ -> false)
+  {-# INCOHERENT i2 #-}
+
+w : T (meth true)
+w = unit

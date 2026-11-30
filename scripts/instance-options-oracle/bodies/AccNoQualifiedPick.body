@@ -1,0 +1,14 @@
+--opts: --no-qualified-instances
+-- Two candidates by head, one only qualified: the filter leaves `cu`
+-- (false), so `S (meth true)` holds.  Without the filter it is ambiguous.
+module M where
+  instance
+    cq : Cls Bool
+    cq = cls (\ x -> x)
+
+instance
+  cu : Cls Bool
+  cu = cls (\ x -> false)
+
+w : S (meth true)
+w = unit

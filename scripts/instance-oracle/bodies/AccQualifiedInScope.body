@@ -1,0 +1,12 @@
+-- A *qualified* spelling is enough: with `import InstDepA` (not opened)
+-- `InstDepA.top` is in scope, so `top` is a candidate (the default
+-- `--qualified-instances`).  Pins that the filter is "in scope", not "in
+-- scope unqualified".
+import InstDepA
+open import InstDepB
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : get ≡ yes
+pin = refl

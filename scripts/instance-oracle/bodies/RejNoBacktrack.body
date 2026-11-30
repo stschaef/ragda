@@ -1,0 +1,19 @@
+-- Instance search does not backtrack (`canDropRecursiveInstance`): a
+-- candidate is judged on its head, and the `{{…}}` arguments it needs are
+-- searched only after the outer goal commits.  `c1`'s inner `Inner Bool` has
+-- no instance, but `c1` still *fits*, so with `c2` the goal is ambiguous
+-- upstream ("(stuck)").  A search that runs the inner goal while checking
+-- the candidate rules `c1` out and picks `c2` -- `meth true` is then `true`
+-- and this file was accepted here.
+postulate
+  Inner : Set -> Set
+
+instance
+  c1 : {{_ : Inner Bool}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

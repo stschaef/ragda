@@ -1,0 +1,10 @@
+-- A binder inside the string, and a name of the enclosing module.
+macro
+  fromSurface : String → Term → TC ⊤
+  fromSurface s hole = bindTC (checkFromStringTC s (def (quote Nat) [])) λ x → unify hole x
+
+test : Nat → Nat → Nat
+test x y = fromSurface "(λ z → z + N.f) y"
+
+_ : test 5 1 ≡ 4
+_ = refl

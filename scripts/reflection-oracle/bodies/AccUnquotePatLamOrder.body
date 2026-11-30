@@ -1,0 +1,6 @@
+tel2 : Tel
+tel2 = ("a" , arg vis tNat) ∷ ("b" , arg vis tNat) ∷ []
+f : Nat → Nat → Nat
+f = unquote (λ h → unify h (pat-lam (clause tel2 (arg vis (pvar 1) ∷ arg vis (pvar 0) ∷ []) (tvar 1 []) ∷ []) []))
+t : f 1 2 ≡ 1
+t = refl

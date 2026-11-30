@@ -1,0 +1,6 @@
+macro
+  fn : Term → TC ⊤
+  fn hole = bindTC (freshName "foo") λ x → unify hole (tlit (name x))
+
+t : Name
+t = fn

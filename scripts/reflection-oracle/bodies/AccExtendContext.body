@@ -1,0 +1,6 @@
+macro
+  ec : Term → TC ⊤
+  ec hole = bindTC (extendContext "x" (arg vis (def (quote Nat) [])) (inferType (tvar 0 []))) λ ty → unify hole ty
+
+t : ec
+t = 3

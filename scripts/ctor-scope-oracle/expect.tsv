@@ -1,0 +1,17 @@
+# stem		family	want		tag		what the row pins
+#
+# want:  ok       real agda 2.9.0 exits 0, and so must ragda
+#        no       real agda 2.9.0 exits non-zero, and so must ragda
+#        ok-xfail real agda exits 0; ragda is expected to over-reject, for the
+#                 documented reason in the script header.  XFAIL, not a pass.
+# tag:   the `[Name]` both binaries must agree on for a `no` row, or `-`.
+#
+LastRefA	Last	ok	-		ctor 3's type mentions ctor 1 -- the defect
+LastRefB	Last	no	UnequalTypes	ctor 3 mentions ctor 2: `Disc b = Empty`, so this is the discriminator
+LastRefC	Last	no	NotInScope	ctor 3 mentions itself
+MidRefA		Mid	ok	-		ctor 2's type mentions ctor 1
+MidRefB		Mid	no	NotInScope	ctor 2 mentions itself
+MidRefC		Mid	no	NotInScope	ctor 2 mentions ctor 3 -- forward, and `Disc c = Unit`
+HitRefEarlier	Hit	ok	-		the census's repro: a path constructor names the point above it
+HitRefSelf	Hit	no	NotInScope	a path constructor names itself
+HitRefLater	Hit	no	NotInScope	a path constructor names the point *below* it

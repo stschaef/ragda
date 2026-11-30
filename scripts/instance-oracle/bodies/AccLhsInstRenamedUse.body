@@ -1,0 +1,14 @@
+-- test/Succeed/Issue7392's `failstree`: the instance name `y` loses its slot
+-- to the visible `x` and is kept as an instance `let`, the only candidate.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : (x : Nat) {{y : Nat}} -> x == y -> Nat
+f x {{y}} refl = it

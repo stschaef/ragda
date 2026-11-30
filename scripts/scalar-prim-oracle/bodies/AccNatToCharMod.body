@@ -1,0 +1,2 @@
+_ : primNatToChar 1114112 == '\x0'
+_ = refl

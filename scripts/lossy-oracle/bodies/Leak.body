@@ -1,0 +1,26 @@
+postulate
+  p : P (m true false)
+
+-- **The rollback must-fail.**
+--
+-- The comparison is `P (m true false) =?= P (m ?b true)`.  Under
+-- `--lossy-unification` the first-order approximation on `m` compares the
+-- spines pointwise:
+--
+--   1. `true =?= ?b`   -- solves `?b := true`
+--   2. `false =?= true` -- FAILS
+--
+-- so the attempt fails *after* having solved a meta, and every effect of it
+-- must be undone.  With `?b` open again the fallback unfolds `m true false`
+-- to `true`, finds `m ?b true` blocked on `?b`, parks the constraint, and
+-- nothing wakes it: [UnsolvedMetaVariables], exit 42, under both binaries and
+-- under both flag settings.
+--
+-- If the attempt were *not* undone -- upstream's `orelse` is `catchError`,
+-- which restores the whole `TCState`, not a bare `Err(_) => fallback` --
+-- `?b := true` would survive, `m true true` would reduce to `true`, and the
+-- file would be ACCEPTED.  That is a wrong accept, and it is not
+-- hypothetical: building this port with `try_speculative` replaced by a plain
+-- `.is_ok()` makes `ragda --lossy-unification` exit 0 on exactly this file.
+q : P (m _ true)
+q = p

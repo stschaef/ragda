@@ -1,0 +1,2 @@
+t : quoteTerm (λ (l m : Level) → m ⊔ l) ≡ lam visible (abs "l" (lam visible (abs "m" (def (quote _⊔_) (arg vis (tvar 0 []) ∷ arg vis (tvar 1 []) ∷ [])))))
+t = refl

@@ -1,0 +1,6 @@
+-- `λ _ x → ?` against `(X : Set) → X → X`: the `_` binder's context entry
+-- is named from the Pi (`lambdaAddContext`, issue #630), so agda prints
+-- `?0 : X`.  The port used to keep the binder's own `_` and printed `?0 : _`
+-- (test/interaction/Issue630).
+lamUnderscore : (X : Set) → X → X
+lamUnderscore = λ _ x → ?

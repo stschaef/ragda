@@ -1,0 +1,73 @@
+# quoteTerm / unquote applied to nothing or to a hidden argument
+# (Rules/Term.hs:1536-1546).
+AccQuoteTermVisible	ok
+RejQuoteTermVisible	no	UnequalTerms
+RejQuoteTermNothing	no	CannotQuoteTerm.Nothing
+RejQuoteTermHidden	no	CannotQuoteTerm.Hidden
+RejQuoteTermInstance	no	CannotQuoteTerm.Hidden
+AccUnquoteApplied	ok
+RejUnquoteApplied	no	UnequalTerms
+RejNakedUnquote	no	Unquote.NakedUnquote
+# runUnquoteM isDefined (Unquote.hs:118-123) and tcDefineFun's
+# MissingDeclaration (Unquote.hs:1105), a typeError that catchTC sees.
+AccDeclDefined	ok
+RejDeclNotDefined	no	Unquote.MissingDefinition
+RejDeclHelperNotDefined	no	Unquote.MissingDefinition
+RejDefineUndeclared	no	Unquote.MissingDeclaration
+AccDefineUndeclaredCaught	ok
+RejDefineUndeclaredCaught	no	UnequalTerms
+# tcExec's requireAllowExec (Unquote.hs:1185-1201), a typeError.
+RejExecNoAllow	no	NeedOptionAllowExec
+AccExecNoAllowCaught	ok
+RejExecNoAllowCaught	no	UnequalTerms
+# tcRunSpeculative (Unquote.hs:1129-1138).
+AccSpecPair	ok
+RejSpecPair	no	UnequalTerms
+RejSpecNonPair	no	UserError
+AccSpecNonPairCaught	ok
+RejSpecNonPairCaught	no	UnequalTerms
+# tcDeclarePostulate (Unquote.hs:1015-1019) through tcDeclareDef_.
+AccDeclarePostulate	ok
+RejDeclarePostulate	no
+RejDeclarePostulateClash	no	ClashingDefinition
+RejDeclarePostulateHidden	no	Unquote.CannotDeclareHiddenFunction
+AccDeclarePostulateCaught	ok
+RejDeclarePostulateCaught	no	UnequalTerms
+# tcNoConstraints (Unquote.hs:777, Constraints.hs:164-183); catchTC catches
+# its UnsolvedConstraints, as upstream (see also scripts/no-constraints-oracle.sh).
+AccNoConstraintsSolved	ok
+RejNoConstraintsSolved	no	UnequalTerms
+RejNoConstraintsLeft	no	UnsolvedConstraints
+AccNoConstraintsLeftCaught	ok	
+# tcGetDefinition's instantiateDef (Unquote.hs:953) from inside the function's
+# parameterised module: the clauses are applied to the module parameters.
+AccGetDefInModule	ok
+RejGetDefInModule	no	UnequalTerms
+AccGetDefInModule2	ok
+RejGetDefInModule2	no	UnequalTerms
+AccGetDefOutsideModule	ok
+# unquoteDecl data (ConcreteToAbstract.hs:2185-2214, Rules/Decl.hs:215),
+# tcDeclareData (Unquote.hs:1023-1040) and tcDefineData's leading errors
+# (Unquote.hs:1043-1048).  The definition itself is refused.
+AccDeclData	ok
+RejDeclDataTooMany	no	Unquote.TooManyParameters
+AccDeclDataPar	ok
+RejDeclDataPar	no
+RejDefineDataOverFun	no	Unquote.DefineDataNotData
+RejDefineDataUndeclared	no	Unquote.MissingDeclaration
+RejDeclDataClash	no	ClashingDefinition
+RejUnquoteDataConClash	no	ClashingDefinition
+AccDefineData	ok	known
+RejUnquoteDataConUndefined	no	known
+# tcSolveInstances (Unquote.hs:1148-1164) and runUnquoteM's problem
+# (Unquote.hs:112): the run's own instance constraints are solved on demand,
+# one left unsolved fails an enclosing noConstraints, and instance
+# constraints from outside the run are not charged to it.
+AccSolveInstances	ok	
+RejSolveInstances	no	UnequalTerms
+AccNoSolveInstances	ok	
+RejNoSolveInstances	no	UnequalTerms
+AccSolveInstancesFails	ok	
+RejSolveInstancesFails	no	UnequalTerms
+AccSolveInstancesOutside	ok	
+RejSolveInstancesOutside	no	UnequalTerms

@@ -1,0 +1,2 @@
+IOTCM "SharedHoleType.agda" None Indirect (Cmd_load "SharedHoleType.agda" [])
+IOTCM "SharedHoleType.agda" None Indirect (Cmd_give WithoutForce 0 noRange "Set")

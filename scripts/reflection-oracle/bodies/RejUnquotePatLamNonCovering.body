@@ -1,0 +1,4 @@
+pl : Term
+pl = pat-lam (clause noTel (arg vis (pcon (quote zero) []) ∷ []) (tlit (nat 7)) ∷ []) []
+f : Nat → Nat
+f = unquote (λ h → unify h pl)

@@ -1,0 +1,13 @@
+-- `RejStrippedIllTyped` with the with-expression written as a literal.  Two
+-- porting gaps let this through: the literal's type carried an instantiated
+-- sort meta applied to `f0` (so `splitTelForWith` put `f0` in Δ₁, beyond the
+-- abstraction), and `equalSy` compared literal *ids*, which scratch terms do
+-- not intern.  Upstream `normalise`s the type, sort included.
+postulate P : Nat → Set
+
+data R : Set where
+  mk : P 0 → R
+
+foo : R → Set
+foo (mk f0) with 0
+foo r | x = Nat

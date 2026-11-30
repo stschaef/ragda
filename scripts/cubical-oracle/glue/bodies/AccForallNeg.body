@@ -1,0 +1,4 @@
+-- `∀ i. ~ i` is `i0` too, and for the same reason — the sign of the constraint
+-- does not matter, only that it mentions the quantified variable.
+postulate q : Q (primFaceForall (λ i → primINeg i))
+postulate ok : use i0 q

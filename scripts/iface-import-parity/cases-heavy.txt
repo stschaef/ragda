@@ -1,0 +1,22 @@
+# Heavier iface-import-parity cases (`scripts/iface-import-parity.sh -f` this
+# file).  Run with CUBICAL_ROOT pointing at a scratch copy of ~/cubical.
+# The cubical rows were 0 cold and 86 warm before funInv was serialised
+# (2026-10-29): a verdict that depended on whether imports came from images.
+# HLevels (and Equiv.Properties, through it) stayed 0 cold / 86 warm until a
+# resumed CheckFunDef stopped running its mutual block's termination check
+# before the block's own post-passes (fixture:LateCheckFunDef); both rows
+# must PASS with exit=0.
+fixture:Injective
+corpus:Succeed/CopatternsWith.agda
+corpus:Succeed/DontPruneBlocked.agda
+corpus:Succeed/FunExt.agda
+corpus:Succeed/Issue1290b.agda
+corpus:Succeed/Issue1530.agda
+corpus:Succeed/Issue1719.agda
+cubical:Data.Nat.Properties
+cubical:Foundations.HLevels
+cubical:Foundations.Equiv.Properties
+# Foundations.Pointed was 86 cold, write and warm alike (so it PASSed while
+# wrong): Structures.Pointed's own abstract block could not unfold its own
+# definitions when imported (fixture:AbstractOwn).  Must PASS with exit=0.
+cubical:Foundations.Pointed

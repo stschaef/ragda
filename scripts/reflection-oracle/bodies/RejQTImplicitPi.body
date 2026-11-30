@@ -1,0 +1,2 @@
+t : quoteTerm (∀ {ℓ} (A : Set ℓ) → A) ≡ pi (arg hid (def (quote Level) [])) (abs "ℓ" (pi (arg vis (agda-sort (set (tvar 1 [])))) (abs "A" (tvar 0 []))))
+t = refl

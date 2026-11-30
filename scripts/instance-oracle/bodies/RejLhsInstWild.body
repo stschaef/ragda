@@ -1,0 +1,13 @@
+-- Twin of AccLhsInstWild: the kept instance is `suc y`, not `y`.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : {{x : Nat}} (y : Nat) -> x == suc y -> it == y
+f y refl = refl

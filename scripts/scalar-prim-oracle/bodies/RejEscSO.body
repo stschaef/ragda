@@ -1,0 +1,2 @@
+_ : primShowString "\SO\&H" == "\"\\SOH\""
+_ = refl

@@ -1,0 +1,5 @@
+ww : MM.W Nat
+ww = MM.w 1
+
+t : body ww ≡ tcon (quote MM.w) (arg hid tNat ∷ arg vis (tlit (nat 1)) ∷ [])
+t = refl

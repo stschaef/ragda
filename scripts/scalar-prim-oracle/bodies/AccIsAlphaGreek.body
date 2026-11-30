@@ -1,0 +1,2 @@
+_ : primIsAlpha '\x3BB' == true
+_ = refl

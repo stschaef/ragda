@@ -1,0 +1,17 @@
+-- All candidates INCOHERENT, from two modules: the leftmost in `NameId`
+-- order wins, counter first.  `klate` is declared after 300 other names of
+-- its module, this case's `kno2` after far fewer of its own, so `kno2` is
+-- chosen although `klate` is imported first.  Pinned against agda 2.9.0.
+open import InstDepK
+open import InstDepKLate
+
+instance
+  kno2 : K2
+  kno2 = k2 no
+  {-# INCOHERENT kno2 #-}
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : pick2 ≡ no
+pin = refl

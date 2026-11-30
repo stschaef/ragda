@@ -1,0 +1,10 @@
+-- `AccUseOrder` with the implicits in declaration order: checks only if the
+-- telescope were `{b} {c}`.
+variable
+  b c : Bool
+
+postulate
+  g : T c -> S b -> Bool
+
+ok : Bool
+ok = g {false} {true} unit unit

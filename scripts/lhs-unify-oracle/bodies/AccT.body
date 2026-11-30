@@ -1,0 +1,7 @@
+-- The sharp pair.  `h b mk = b` forces `b := true`, so `h true mk` must
+-- reduce to `true` and `T (h true mk)` must be `Unit`.
+h : (b : Bool) -> Ix b -> Bool
+h b mk = b
+
+w : T (h true mk)
+w = unit

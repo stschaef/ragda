@@ -1,0 +1,9 @@
+macro
+  first : Term → TC ⊤
+  first hole = unify hole (tvar 1 [])
+
+f : Nat → Nat → Nat
+f n m = first
+
+t : f 5 6 ≡ 6
+t = refl

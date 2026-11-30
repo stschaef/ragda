@@ -1,0 +1,1975 @@
+//! Mirrors the goal half of `Agda.Interaction.BasicOps`: `getGoals`,
+//! `typeOfMetaMI`, `typesOfVisibleMetas`, `typesOfHiddenMetas` and
+//! `prettyGoals` — what `Cmd_metas` puts in the `*All Goals*` buffer.
+//!
+//! # Deviation from the Haskell original
+//!
+//! * `withMetaInfo` re-enters the meta's closure.  This port's closures do
+//!   not carry the scope or the abstract names of the context, so they come
+//!   from [`DisplaySites`](crate::monad::state::DisplaySites), which an
+//!   interaction load turns on.  A meta with no recorded site cannot be
+//!   printed and refuses.
+//! * The hidden metas are printed `AsIs`, where upstream uses `Simplified`
+//!   (`getGoals = getGoals' AsIs Simplified`).  This port has no `simplify`,
+//!   so a hidden meta whose type upstream would simplify prints unsimplified.
+//!   That is a mismatch in the transcript, never a wrong verdict.
+
+use std::rc::Rc;
+
+use agda_syntax::abstract_syntax::{self as a, name::Name as AName};
+use agda_syntax::common::pretty::{nest, render, sep, text, Doc, Pretty};
+use agda_syntax::common::{InteractionId, MetaId, NameId};
+use agda_syntax::concrete::name::Name as CName;
+use agda_syntax::scope::base::ScopeInfo;
+use rustc_hash::FxHashMap;
+
+use super::abs_to_con::{A2cBuiltins, AbsToCon};
+use super::reify::{PrintOptions, Reifier};
+use crate::monad::base::{Judgement, MetaInstantiation, TCErr, Tc, TCM};
+use crate::monad::state::TCState;
+
+fn ni(what: &'static str) -> TCErr {
+    TCErr::NotImplemented(what)
+}
+
+/// The per-session printing state that upstream keeps in the `TCState`:
+/// `stConcreteNames`, and the name supply `reify` mints from.
+pub struct PrintState {
+    pub concrete_names: FxHashMap<NameId, Vec<CName>>,
+    pub supply: agda_syntax::abstract_syntax::name::NameIdSupply,
+    /// Error rendering (`crate::error_pretty`): the name a context entry with
+    /// no elaborator name was given, by its domain, so that the same
+    /// variable is the same `Name` at every printing site (as upstream's
+    /// context entry is).
+    pub binder_names: FxHashMap<(crate::syntax_internal::DomId, agda_utils::Symbol), AName>,
+    /// Goal printing ([`context_names`]): the `Name` of a binder the checker
+    /// inserted, by its variable-stack node (address, kept alive by the
+    /// entry) and spelling, so that every goal under it sees one `Name`.
+    pub inserted_binder_names:
+        FxHashMap<(usize, agda_utils::Symbol), (Rc<crate::rules::VarStack>, AName)>,
+    /// [`AbsToCon::def_site_files`] for the interaction printers.
+    pub def_site_files: Option<crate::interaction::abs_to_con::DefSiteFiles>,
+}
+
+impl Default for PrintState {
+    fn default() -> PrintState {
+        PrintState {
+            concrete_names: FxHashMap::default(),
+            binder_names: FxHashMap::default(),
+            inserted_binder_names: FxHashMap::default(),
+            def_site_files: None,
+            // A name space of its own, disjoint from the scope checker's
+            // (`ModuleNameHash::NONE`) and the type checker's
+            // (`TC_NAME_SPACE`): a printing name must never compare equal to
+            // a real one.
+            supply: agda_syntax::abstract_syntax::name::NameIdSupply::new(
+                agda_syntax::top_level_module_name::ModuleNameHash(u64::MAX - 1),
+            ),
+        }
+    }
+}
+
+/// `Goals`, rendered: what `prettyGoals` prints, one entry per goal.
+pub struct RenderedGoals {
+    /// `?n : A`, in interaction-point order.
+    pub visible: Vec<agda_syntax::common::pretty::AnnText>,
+    /// `_n : A [ at r ]`, in meta order.
+    pub hidden: Vec<agda_syntax::common::pretty::AnnText>,
+    /// The visible goals' interaction ids and types alone (`None` for a
+    /// `JustSort`), for the JSON encoding of `OfType i a`.
+    pub visible_types: Vec<(u32, Option<String>)>,
+}
+
+/// `isInteractionMeta`, as a table.
+pub fn interaction_metas(st: &TCState) -> FxHashMap<MetaId, InteractionId> {
+    st.interaction_points()
+        .filter(|(_, ip)| !ip.solved)
+        .filter_map(|(ii, ip)| ip.meta.map(|m| (m, InteractionId(ii.0 as i64 as _))))
+        .collect()
+}
+
+/// May the non-interaction meta `m` be printed by its number (`_8`)?
+///
+/// Only when the driver vouched for the loaded file
+/// ([`DisplaySites::meta_numbers_file`](crate::monad::state::DisplaySites))
+/// and `m` was made in that file: a meta made while checking an import, a
+/// builtin or a macro's expansion is numbered in a module (or an order) this
+/// port does not reproduce.  Measured over `test/interaction` (2026-10-31):
+/// with the file guards the printed numbers agreed with `agda` 2.9.0 in every
+/// case that listed one; the three disagreements were a `let` pattern
+/// (Issue7639) and two macro/builtin metas (Issue5700, ElaborateGive).
+pub fn meta_number_printable(st: &TCState, m: MetaId) -> bool {
+    let Some(file) = st.display.as_deref().and_then(|d| d.meta_numbers_file) else {
+        return false;
+    };
+    st.side.range(st.meta(m).info.range).file().path() == Some(file)
+}
+
+/// `getGoals` followed by `prettyGoals`.
+pub fn render_goals(
+    st: &mut TCState,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<RenderedGoals> {
+    let iis = interaction_metas(st);
+    // `getInteractionIdsAndMetas`: unsolved points that have a meta, by
+    // interaction id.
+    let mut visible_ids: Vec<(InteractionId, MetaId)> = st
+        .interaction_points()
+        .filter(|(_, ip)| !ip.solved)
+        .filter_map(|(ii, ip)| ip.meta.map(|m| (InteractionId(ii.0 as _), m)))
+        .collect();
+    visible_ids.sort_by_key(|(ii, _)| ii.0);
+    let mut visible = Vec::with_capacity(visible_ids.len());
+    let mut visible_types = Vec::with_capacity(visible_ids.len());
+    for (ii, m) in visible_ids {
+        let (_, ty) = type_of_meta(st, m, Rewrite::AsIs, opts, ps, &iis)?;
+        // `C.QuestionMark`: `hlSymbol "?" <> text (show n)`.
+        let head = agda_syntax::common::pretty::hl_symbol(text("?")).beside(text(ii.0.to_string()));
+        visible_types.push((ii.0 as u32, ty.as_ref().map(render)));
+        visible.push(agda_syntax::common::pretty::AnnText::of_doc(&of_type(head, ty)));
+    }
+    // `typesOfHiddenMetas`: open metas that are not interaction metas and
+    // have no twin; `OpenMeta` only (a `BlockedConst` or a postponed problem
+    // is not a hidden goal).
+    let mut hidden_ids: Vec<MetaId> = Vec::new();
+    // `stOpenMetaStore` is this module's: the cone's metas are not goals
+    // (an import with one open is refused before this runs).
+    let base = st.display.as_deref().map_or(0, |d| d.meta_base);
+    for i in base..st.meta_count() {
+        let m = MetaId::new(i as u64, agda_syntax::top_level_module_name::ModuleNameHash::NONE);
+        let mv = st.meta(m);
+        if mv.twin.is_some() {
+            continue;
+        }
+        if matches!(mv.instantiation, MetaInstantiation::OpenMeta(_)) && !iis.contains_key(&m) {
+            hidden_ids.push(m);
+        }
+    }
+    // A hidden goal is printed by its number, `_8`, and upstream numbers
+    // metas in creation order.  This port does not create exactly the metas
+    // upstream creates for every file (`scripts/interaction-oracle.sh`
+    // `RejWithUnsolvedMeta`: `_E_8` there, `_E_6` here), so a number is
+    // printed only under [`meta_number_printable`]'s guards.  Silence is the
+    // allowed answer otherwise.
+    if !hidden_ids.iter().all(|m| meta_number_printable(st, *m)) {
+        return Err(ni(
+            "listing unsolved non-interaction metas, whose numbers this port does not reproduce",
+        ));
+    }
+    let mut hidden = Vec::with_capacity(hidden_ids.len());
+    for m in hidden_ids {
+        // `getGoals = getGoals' AsIs Simplified` (`BasicOps.hs:844`): the
+        // hidden goals are simplified, the visible ones printed as is.
+        let (name, ty) = type_of_meta(st, m, Rewrite::Simplified, opts, ps, &iis)?;
+        // A meta made under a frame whose range this port does not compute
+        // (`CallRange::Unknown`) has no position to print.
+        if st.meta(m).info.range.is_unknown() {
+            return Err(ni("printing the position of a meta whose range this port does not compute"));
+        }
+        let range = st.side.range(st.meta(m).info.range).clone();
+        let d = match ty {
+            Some(ty) => of_type(text(name), Some(ty)),
+            None => of_type(text(name), None),
+        };
+        // `d <+> "[ at" <+> pretty r <+> "]"`, one document: the range takes
+        // part in deciding whether `d`'s `sep` fits on the line.
+        let doc = d
+            .beside_sp(text("[ at"))
+            .beside_sp(text(range.to_string()))
+            .beside_sp(text("]"));
+        hidden.push(agda_syntax::common::pretty::AnnText::of_doc(&doc));
+    }
+    Ok(RenderedGoals { visible, hidden, visible_types })
+}
+
+/// `pretty (OfType e t) = bin (pretty e) ":" (pretty t)`, with
+/// `bin a op b = sep [a, nest 2 $ op <+> b]`; `JustSort e` is `"Sort" <+> e`.
+fn of_type(head: Doc, ty: Option<Doc>) -> Doc {
+    match ty {
+        Some(t) => sep([head, nest(2, text(":").beside_sp(t))]),
+        None => text("Sort").beside_sp(head),
+    }
+}
+
+/// `typeOfMetaMI norm m`, rendered: the meta's printed name and its type
+/// (`None` for an `IsSort` meta, which is `JustSort`).
+fn type_of_meta(
+    st: &mut TCState,
+    m: MetaId,
+    norm: Rewrite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    iis: &FxHashMap<MetaId, InteractionId>,
+) -> TCM<(String, Option<Doc>)> {
+    let mv = st.meta(m).clone();
+    let suggestion = st.meta_aux(mv.aux).and_then(|a| a.name_suggestion);
+    let suggestion = match st.display.as_deref() {
+        Some(d) => d.suggestion(suggestion, m),
+        None => suggestion,
+    };
+    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let name = super::abs_to_con::named_meta(suggestion, m.id.saturating_sub(meta_base));
+    if matches!(mv.judgement, Judgement::IsSort { .. }) {
+        return Ok((name, None));
+    }
+    let doc = type_of_meta_doc(st, m, norm, opts, ps, iis)?;
+    Ok((name, Some(doc)))
+}
+
+/// `typeOfMetaMI norm m`'s type, printed (`prettyATop`).
+pub(crate) fn type_of_meta_doc(
+    st: &mut TCState,
+    m: MetaId,
+    norm: Rewrite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    iis: &FxHashMap<MetaId, InteractionId>,
+) -> TCM<Doc> {
+    let env = meta_env(st, m, ps, iis)?;
+    let ty = env.teletype.ty.term;
+    let e = reify_in_meta(st, &env, opts, ps, norm, ty)?;
+    let ce = a2c_in_meta(st, &env, opts, ps, &e)?;
+    Ok(ce.pretty())
+}
+
+/// `Rewrite`: how far a printed type is normalised first (`normalForm`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rewrite {
+    AsIs,
+    Instantiated,
+    HeadNormal,
+    Simplified,
+    Normalised,
+}
+
+/// What printing in a meta's closure needs: upstream's `withMetaInfo`,
+/// plus the abstract names of the context (see the module docs).
+#[derive(Clone)]
+pub(crate) struct MetaEnv {
+    pub m: MetaId,
+    /// The closure's context and checkpoint: the meta's own (`mvInfo`), or
+    /// a constraint's (`theConstraint`'s `clEnv`, see
+    /// [`render_unsolved_constraints`]).
+    pub context: crate::monad::base::ContextId,
+    pub checkpoint: crate::monad::base::CheckpointId,
+    pub scope: Rc<ScopeInfo>,
+    pub site: crate::monad::state::MetaSite,
+    /// The context's abstract names, outermost first.
+    pub ctx: Vec<AName>,
+    /// Whether [`MetaEnv::ctx`] is the elaborator's own variable stack, entry
+    /// for entry.  Otherwise the names are fresh, and which of them are in
+    /// scope is not known.
+    pub aligned: bool,
+    pub teletype: crate::telescope::Teletype,
+    pub meta_base: u64,
+    pub display_origins: Vec<agda_syntax::abstract_syntax::name::ModuleName>,
+    pub iis: FxHashMap<MetaId, InteractionId>,
+    /// `eLetBindings`, in `Map.toAscList` order (by name).
+    pub lets: Vec<MetaLet>,
+    /// How many of [`MetaEnv::lets`] `tryReifyAsLetBinding` may fold to
+    /// (`removeLetBindingsFrom x` lowers it while `x`'s value is printed).
+    pub fold_upto: usize,
+}
+
+impl MetaEnv {
+    /// `makeEnv`'s `takenVarNames`: `getContextNames' ++ Map.keys
+    /// eLetBindings`.
+    pub(crate) fn taken_names(&self) -> Vec<AName> {
+        let mut v = self.ctx.clone();
+        v.extend(self.lets.iter().map(|l| l.name.clone()));
+        v
+    }
+}
+
+/// A `let` in a meta's context.
+#[derive(Clone)]
+pub(crate) struct MetaLet {
+    pub name: AName,
+    /// The value and its type, in the meta's whole context.
+    pub value: crate::syntax_internal::TermId,
+    pub ty: crate::syntax_internal::TermId,
+    /// The sort of [`MetaLet::ty`], raised likewise.
+    pub ty_sort: crate::syntax_internal::SortId,
+    pub modality: agda_syntax::common::Modality,
+    pub instance: bool,
+    /// `UserWritten` (a `let` the user wrote), as opposed to an inserted
+    /// binding such as an as-pattern's, which is never folded.
+    pub user_written: bool,
+}
+
+/// The `let`s of a meta's variable stack, with their scope names.
+fn meta_lets(
+    st: &mut TCState,
+    site: &crate::monad::state::MetaSite,
+    scope: &ScopeInfo,
+) -> TCM<Vec<MetaLet>> {
+    let mut out = Vec::new();
+    let mut cur = site.vars.clone();
+    // How many bound variables are inside the binding being looked at.
+    let mut idx: u32 = 0;
+    while let Some(n) = cur {
+        match &n.entry {
+            crate::rules::VarEntry::Bound { .. } => idx += 1,
+            crate::rules::VarEntry::Let {
+                name,
+                value,
+                ty,
+                modality,
+                instance,
+                open_at,
+                inserted: _,
+            } => {
+                // A checkpoint-relative binding (a flattened system's
+                // `getOpen`) is not located by counting `Bound` entries,
+                // so the raise below would be wrong for it.
+                if open_at.is_some() {
+                    return Err(ni("a let binding relative to a checkpoint (a flattened system)"));
+                }
+                let Some((_, lv)) = scope.locals.iter().find(|(_, lv)| lv.var.id == *name) else {
+                    return Err(ni("a let binding whose name is not in the hole's scope"));
+                };
+                let user_written = matches!(
+                    lv.binding_source,
+                    agda_syntax::scope::base::BindingSource::LetBound
+                );
+                let (v, t) = (value.get(), ty.get());
+                let value = crate::substitute::raise(
+                    &mut st.terms,
+                    crate::syntax_internal::Tier::Scratch,
+                    idx,
+                    v,
+                );
+                let ty = crate::substitute::raise(
+                    &mut st.terms,
+                    crate::syntax_internal::Tier::Scratch,
+                    idx,
+                    t.term,
+                );
+                let rho = crate::substitute::raise_s(&mut st.terms, idx);
+                let ty_sort = crate::substitute::apply_subst_sort(
+                    &mut st.terms,
+                    crate::syntax_internal::Tier::Scratch,
+                    rho,
+                    t.sort,
+                );
+                out.push(MetaLet {
+                    name: lv.var.clone(),
+                    value,
+                    ty,
+                    ty_sort,
+                    modality: modality.clone(),
+                    instance: instance.is_some(),
+                    user_written,
+                });
+            }
+        }
+        cur = n.parent.clone();
+    }
+    out.sort_by(|a, b| a.name.id.cmp(&b.name.id));
+    Ok(out)
+}
+
+/// The [`MetaEnv`] of `m`, which must be a `HasType` meta.
+pub(crate) fn meta_env(
+    st: &mut TCState,
+    m: MetaId,
+    ps: &mut PrintState,
+    iis: &FxHashMap<MetaId, InteractionId>,
+) -> TCM<MetaEnv> {
+    let mv = st.meta(m);
+    let mut teletype = match &mv.judgement {
+        Judgement::HasType { ty, .. } => ty.clone(),
+        Judgement::IsSort { .. } => return Err(ni("printing in the closure of a sort meta")),
+    };
+    if let Some(perm) = st.meta_aux(mv.aux).and_then(|a| a.permutation.clone()) {
+        // `getMetaTypeInContext` (`Monad/MetaVars.hs`): the type at the
+        // creation context's arguments the permutation keeps,
+        // `piApplyM (jMetaType) (permute (takeP n perm) ctxArgs)`.  A pruned
+        // meta's telescope is its kept variables (and, past the context, the
+        // arguments `killArgs` saw that are not context variables, which
+        // stay in the type); read in the whole creation context `Γ`:
+        //
+        //   Γ ⊢ (Π extra → ty)[kept_j := var (perm j)]
+        let full: Vec<crate::monad::context::CxEntry> = {
+            let mut es = st.contexts.entries(mv.info.context);
+            es.reverse();
+            es
+        };
+        let n = full.len() as u32;
+        let kc = perm.iter().take_while(|&&p| p < n).count();
+        if perm[kc..].iter().any(|&p| p < n) || teletype.tel.entries.len() != perm.len() {
+            return Err(ni(
+                "printing the type of a meta whose permutation interleaves context and \
+                 non-context arguments",
+            ));
+        }
+        let extra = crate::syntax_internal::Tele { entries: teletype.tel.entries[kc..].to_vec() };
+        let ty_ext = crate::telescope::tele_pi(
+            &mut st.terms,
+            crate::syntax_internal::Tier::Scratch,
+            &extra,
+            teletype.ty,
+        );
+        let mut kept: Vec<crate::syntax_internal::TermId> = Vec::with_capacity(kc);
+        for &p in perm[..kc].iter() {
+            kept.push(st.terms.var(crate::syntax_internal::Tier::Scratch, n - 1 - p, &[]));
+        }
+        kept.reverse();
+        let rho = crate::substitute::parallel_s(&mut st.terms, &kept);
+        teletype.ty = crate::substitute::apply_subst_type(
+            &mut st.terms,
+            crate::syntax_internal::Tier::Scratch,
+            rho,
+            ty_ext,
+        );
+        teletype.tel = crate::syntax_internal::Tele {
+            entries: full
+                .iter()
+                .map(|e| crate::syntax_internal::TeleEntry { name: e.name, dom: e.dom })
+                .collect(),
+        };
+    }
+    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let display_origins = st.printing.display_origins.clone();
+    let (scope, site, ctx, aligned) = meta_site_names_aligned(st, m, &teletype, ps)?;
+    // See `ColdEnv::in_flattened_def`: upstream's context there keeps the
+    // ambient variables' own names and binds a refined one as `x = v`.
+    if site.cold.in_flattened_def {
+        return Err(ni(
+            "printing in the context of a definition checked with its ambient context \
+             flattened into the patterns (the context's names and refined variables are \
+             not upstream's)",
+        ));
+    }
+    let lets = meta_lets(st, &site, &scope)?;
+    if !lets.is_empty() && !aligned {
+        return Err(ni(
+            "printing under a let binding in a context whose variable names were not recorded entry for entry",
+        ));
+    }
+    let fold_upto = lets.len();
+    let (context, checkpoint) = {
+        let mv = st.meta(m);
+        (mv.info.context, mv.info.checkpoint)
+    };
+    Ok(MetaEnv {
+        m,
+        context,
+        checkpoint,
+        scope,
+        site,
+        ctx,
+        aligned,
+        teletype,
+        meta_base,
+        display_origins,
+        iis: iis.clone(),
+        lets,
+        fold_upto,
+    })
+}
+
+/// `withMetaInfo`'s printing half: the scope and the context's abstract
+/// names at `m`'s creation (see [`type_of_meta`]).
+pub(crate) fn meta_site_names(
+    st: &TCState,
+    m: MetaId,
+    teletype: &crate::telescope::Teletype,
+    ps: &mut PrintState,
+) -> TCM<(
+    std::rc::Rc<ScopeInfo>,
+    crate::monad::state::MetaSite,
+    Vec<AName>,
+)> {
+    let (scope, site, ctx, _) = meta_site_names_aligned(st, m, teletype, ps)?;
+    Ok((scope, site, ctx))
+}
+
+/// [`meta_site_names`], also saying whether the names are the elaborator's.
+fn meta_site_names_aligned(
+    st: &TCState,
+    m: MetaId,
+    teletype: &crate::telescope::Teletype,
+    ps: &mut PrintState,
+) -> TCM<(
+    std::rc::Rc<ScopeInfo>,
+    crate::monad::state::MetaSite,
+    Vec<AName>,
+    bool,
+)> {
+    let mv = st.meta(m);
+    let (scope, site) = {
+        let d = st
+            .display
+            .as_deref()
+            .ok_or_else(|| ni("printing a goal without the interaction display table"))?;
+        let scope = d
+            .scope(mv.info.scope)
+            .cloned()
+            .ok_or_else(|| ni("printing a goal whose scope was not recorded"))?;
+        let site = d
+            .meta_sites
+            .get(&m)
+            .cloned()
+            .ok_or_else(|| ni("printing a goal whose context was not recorded"))?;
+        (scope, site)
+    };
+    let names: Vec<agda_utils::Symbol> = teletype.tel.entries.iter().map(|e| e.name).collect();
+    let (ctx, aligned) = context_names(&scope, &site.vars, &names, ps);
+    Ok((scope, site, ctx, aligned))
+}
+
+/// The context's abstract names, outermost first: the elaborator's own
+/// names (and the scope's locals for them) when the variable stack `vars`
+/// lines up with the context entry for entry, fresh names from the
+/// entries' own `names` otherwise.  The `bool` says which.
+pub(crate) fn context_names(
+    scope: &ScopeInfo,
+    vars: &Option<Rc<crate::rules::VarStack>>,
+    names: &[agda_utils::Symbol],
+    ps: &mut PrintState,
+) -> (Vec<AName>, bool) {
+    let tel = names;
+    // The `Bound` nodes, outermost first, with their elaborator names.
+    let nodes: Vec<(Option<NameId>, Rc<crate::rules::VarStack>)> = {
+        let mut v = Vec::new();
+        let mut cur = vars.clone();
+        while let Some(n) = cur {
+            if let crate::rules::VarEntry::Bound { name, .. } = &n.entry {
+                v.push((*name, n.clone()));
+            }
+            cur = n.parent.clone();
+        }
+        v.reverse();
+        v
+    };
+    let stack_names: Vec<Option<NameId>> = nodes.iter().map(|(n, _)| *n).collect();
+    let aligned = stack_names.len() == tel.len();
+    let mut ctx: Vec<AName> = Vec::with_capacity(tel.len());
+    for (i, e) in tel.iter().enumerate() {
+        let local = if aligned {
+            stack_names[i].and_then(|id| {
+                scope
+                    .locals
+                    .iter()
+                    .find(|(_, lv)| lv.var.id == id)
+                    .map(|(_, lv)| lv.var.clone())
+            })
+        } else {
+            None
+        };
+        let x = match local {
+            Some(x) => x,
+            None => {
+                let s = agda_utils::resolve(*e).to_string();
+                let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
+                match aligned.then(|| stack_names[i]) {
+                    Some(Some(id)) => {
+                        // The elaborator's own name for this variable, which
+                        // a scope local of the same id would also carry.
+                        x.id = id;
+                    }
+                    // `_` is a `NoName`, which is always in scope.
+                    Some(None) if s == "_" => {}
+                    Some(None) => {
+                        // A binder the checker inserted itself: upstream
+                        // names it from a `String` (`addContext (String,
+                        // Dom Type)`), which is `setNotInScope`.
+                        x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
+                        // That `Name` is made once, when the binder is
+                        // pushed, and every meta under the binder shares
+                        // it: `stConcreteNames` remembers the spelling it
+                        // was first printed with (`toConcreteName`), and a
+                        // later goal's `chooseName` avoids it
+                        // (`test/interaction/Issue3678`: `B x₁`).  The
+                        // variable-stack node is that binder's identity
+                        // here; the entry holds the node, so its address
+                        // is never reused while the name is remembered.
+                        let node = &nodes[i].1;
+                        let key = (Rc::as_ptr(node) as usize, *e);
+                        match ps.inserted_binder_names.get(&key) {
+                            Some((_, y)) => x = y.clone(),
+                            None => {
+                                ps.inserted_binder_names.insert(key, (node.clone(), x.clone()));
+                            }
+                        }
+                    }
+                    None => {}
+                }
+                x
+            }
+        };
+        ctx.push(x);
+    }
+    (ctx, aligned)
+}
+
+/// `withMetaInfo (getMetaInfo mv)`: run `k` in `m`'s context, checkpoint and
+/// environment.
+pub(crate) fn with_meta_info<R>(
+    tc: &mut Tc<'_>,
+    env: &MetaEnv,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    let entries = tc.st.contexts.entries(env.context);
+    if entries.len() != env.teletype.tel.entries.len() {
+        return Err(ni("a meta whose type does not line up with its context"));
+    }
+    let mut cx = crate::monad::context::Context::empty();
+    for en in entries.into_iter().rev() {
+        cx.push(en);
+    }
+    let cp = env.checkpoint;
+    let site = env.site.clone();
+    tc.scoped(
+        |e| {
+            e.context = cx;
+            e.current_checkpoint = cp;
+            e.vars = site.vars.clone();
+            e.cold = site.cold.clone();
+        },
+        k,
+    )
+}
+
+/// `normalForm norm v`, after the `instantiateFull` (with its `etaOnce`) a
+/// meta's type has been through upstream.
+///
+/// Upstream's `instantiateFull` is `instantiate' >=> recurse >=> etaOnce`
+/// (`Reduce.hs:1629`), and a meta's type has been through it — the
+/// signature it was read from was (`isType_`'s `instantiateFull`).  This
+/// port's `instantiate_full` does not eta-contract, so the contraction a
+/// goal type would carry is done here, at printing (`W (λ x → V x) x` is
+/// shown as `W V x`; `scripts/interaction-oracle.sh` `RejGoalEtaContract`).
+pub(crate) fn normal_form(
+    tc: &mut Tc<'_>,
+    norm: Rewrite,
+    v: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    normal_form_(tc, norm, v, true)
+}
+
+/// [`normal_form`] of a meta's *solution*, which upstream has been through
+/// `instantiateFull` (and so `etaOnce`) whatever its origin: no guard on
+/// the eta-contraction (Mimer's `normaliseSolution`).
+pub(crate) fn normal_form_solution(
+    tc: &mut Tc<'_>,
+    norm: Rewrite,
+    v: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    normal_form_(tc, norm, v, false)
+}
+
+fn normal_form_(
+    tc: &mut Tc<'_>,
+    norm: Rewrite,
+    v: crate::syntax_internal::TermId,
+    guard: bool,
+) -> TCM<crate::syntax_internal::TermId> {
+    let v = crate::meta_vars::instantiate_full::instantiate_full(tc, v)?;
+    let v0 = v;
+    let v = crate::reflection::eta::eta_contract(tc, v)?;
+    // Whether upstream's type went through `instantiateFull` (and so
+    // `etaOnce`) depends on where it came from: a function's signature
+    // does, a postulate's does not (`checkAxiom` never instantiates it).
+    // A section's inserted lambda shows which: kept, it prints as the
+    // section (`test/interaction/Issue3072`: `R (id C.∘_)` from a
+    // postulate's type); contracted, as a partial application.  Not knowing
+    // which, refuse when the contraction removed such a lambda.
+    if guard && v != v0
+        && !crate::conversion::syn_eq::syntactic_equal(tc, v, v0)?
+        && contains_inserted_lambda(tc, v0)
+    {
+        return Err(ni(
+            "printing a type in which eta-contraction would remove a section's inserted \
+             lambda (whether upstream contracted it depends on the type's origin)",
+        ));
+    }
+    // More generally: upstream contracts only what went through
+    // `instantiateFull` (measured against agda 2.9.0: a goal under a
+    // pattern or lambda bound by a dependent `Pi` is contracted, one at the
+    // top of a signature, or under a non-dependent arrow, is not —
+    // `test/interaction/Issue4160`'s `⊨ (λ {b} → G {b})`).  Where that
+    // happened is not recorded here, so a contraction that shows (one not
+    // inside a hidden argument) is refused.
+    if guard && v != v0 && visible_contraction(tc, v0)? {
+        return Err(ni(
+            "printing a type with an eta-redex in a visible position (whether upstream's \
+             instantiateFull contracted it depends on where the type came from)",
+        ));
+    }
+    watch_copatterns(tc, |tc| match norm {
+        Rewrite::AsIs | Rewrite::Instantiated => Ok(v),
+        Rewrite::HeadNormal => crate::reduce::reduce(tc, v),
+        Rewrite::Simplified => crate::reduce::simplify_display(tc, v),
+        Rewrite::Normalised => crate::reduce::normalise_display(tc, v),
+    })
+}
+
+/// Run a normalisation for display under [`DisplaySites::copattern_watch`],
+/// refusing if it unfolded a clause upstream would have turned into
+/// copatterns.  Without the display table (a batch run) it just runs `k`.
+///
+/// [`DisplaySites::copattern_watch`]: crate::monad::state::DisplaySites::copattern_watch
+pub(crate) fn watch_copatterns<R>(
+    tc: &mut Tc<'_>,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    let saved = match tc.st.display.as_deref_mut() {
+        Some(d) => d.copattern_watch.replace(false),
+        None => return k(tc),
+    };
+    let r = k(tc);
+    let hit = tc
+        .st
+        .display
+        .as_deref_mut()
+        .and_then(|d| std::mem::replace(&mut d.copattern_watch, saved))
+        == Some(true);
+    if hit {
+        // An enclosing watch must see it too.
+        if let Some(d) = tc.st.display.as_deref_mut() {
+            if d.copattern_watch.is_some() {
+                d.copattern_watch = Some(true);
+            }
+        }
+        r?;
+        return Err(ni(
+            "printing a normal form that unfolds a clause whose body is a record \
+             expression that recordExpressionsToCopatterns would have translated \
+             (revisitRecordPatternTranslation, Rules/Decl.hs:330, is not ported: agda \
+             would not unfold it)",
+        ));
+    }
+    r
+}
+
+/// Does `etaContract` contract a lambda or record constructor of `v` that is
+/// not inside a hidden or instance argument?
+fn visible_contraction(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<bool> {
+    use crate::syntax_internal::{Elim, Term};
+    let mut work = vec![(v, false)];
+    while let Some((t, hidden)) = work.pop() {
+        match tc.st.terms.view(t) {
+            Term::Var(..) | Term::Def(..) | Term::Con(..) | Term::MetaV(..) => {
+                if !hidden && matches!(tc.st.terms.view(t), Term::Con(..)) {
+                    let c = crate::reflection::eta::eta_contract(tc, t)?;
+                    if !matches!(tc.st.terms.view(c), Term::Con(..)) {
+                        return Ok(true);
+                    }
+                }
+                let es: Vec<Elim> = tc.st.terms.spine(t).to_vec();
+                for e in es {
+                    match e {
+                        Elim::Apply(i, u) => {
+                            let vis = agda_syntax::common::visible(&tc.st.terms.arg_info(i).hiding);
+                            work.push((u, hidden || !vis));
+                        }
+                        Elim::Proj(..) => {}
+                        Elim::IApply(x, y, r) => work.extend([(x, hidden), (y, hidden), (r, hidden)]),
+                    }
+                }
+            }
+            Term::Lam(info, b) => {
+                // A hidden lambda the checker inserted is dropped by
+                // `toConcrete`'s `lamView` (#3238) unless `--show-implicit`,
+                // so its contraction does not show (`test/interaction/
+                // Issue3238`'s `(f ∘ g)`).
+                let ai = tc.st.terms.arg_info(info);
+                let inserted_hidden = ai.origin == agda_syntax::common::Origin::Inserted
+                    && !agda_syntax::common::visible(&ai.hiding);
+                if !hidden && !inserted_hidden {
+                    let c = crate::reflection::eta::eta_contract(tc, t)?;
+                    if !matches!(tc.st.terms.view(c), Term::Lam(..)) {
+                        return Ok(true);
+                    }
+                }
+                work.push((b.body, hidden));
+            }
+            Term::Pi(dom, cod) => {
+                work.push((tc.st.terms.dom(dom).value, hidden));
+                work.push((cod.body.term, hidden));
+            }
+            Term::DontCare(u) => work.push((u, hidden)),
+            Term::Level(_) | Term::Sort(_) | Term::Lit(_) | Term::Dummy(..) => {}
+        }
+    }
+    Ok(false)
+}
+
+/// Does `v` contain a visible lambda the checker inserted (a section's)?
+fn contains_inserted_lambda(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> bool {
+    use crate::syntax_internal::{Elim, Term};
+    let mut work = vec![v];
+    while let Some(t) = work.pop() {
+        match tc.st.terms.view(t) {
+            Term::Var(..) | Term::Def(..) | Term::Con(..) | Term::MetaV(..) => {
+                for e in tc.st.terms.spine(t).iter() {
+                    match *e {
+                        Elim::Apply(_, u) => work.push(u),
+                        Elim::Proj(..) => {}
+                        Elim::IApply(x, y, r) => work.extend([x, y, r]),
+                    }
+                }
+            }
+            Term::Lam(info, b) => {
+                let ai = tc.st.terms.arg_info(info);
+                if ai.origin == agda_syntax::common::Origin::Inserted
+                    && agda_syntax::common::visible(&ai.hiding)
+                {
+                    return true;
+                }
+                work.push(b.body);
+            }
+            Term::Pi(dom, cod) => {
+                work.push(tc.st.terms.dom(dom).value);
+                work.push(cod.body.term);
+            }
+            Term::DontCare(u) => work.push(u),
+            Term::Level(l) => {
+                for p in tc.st.terms.level_plus(l).iter() {
+                    work.push(p.atom);
+                }
+            }
+            Term::Sort(_) | Term::Lit(_) | Term::Dummy(..) => {}
+        }
+    }
+    false
+}
+
+/// `reifyUnblocked =<< normalForm norm v`, for a `v` in `env`'s context.
+pub(crate) fn reify_in_meta(
+    st: &mut TCState,
+    env: &MetaEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    norm: Rewrite,
+    v: crate::syntax_internal::TermId,
+) -> TCM<a::Expr> {
+    let mut tc = Tc::new(st);
+    let v = with_meta_info(&mut tc, env, |tc| normal_form(tc, norm, v))?;
+    reify_term_in_meta(&mut tc, env, opts, ps, v)
+}
+
+/// `reify v` in `env`'s context, for a `v` already normalised as wanted.
+///
+/// The reifier runs outside the meta's context: it keeps its own stack of
+/// names (`base_ctx_len`), as the goal listing always has.
+pub(crate) fn reify_term_in_meta(
+    tc: &mut Tc<'_>,
+    env: &MetaEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    v: crate::syntax_internal::TermId,
+) -> TCM<a::Expr> {
+    reify_term_in_meta_with(tc, env, opts, ps, v, false)
+}
+
+/// [`reify_term_in_meta`], with `ePrintMetasBare` as given.
+pub(crate) fn reify_term_in_meta_with(
+    tc: &mut Tc<'_>,
+    env: &MetaEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    v: crate::syntax_internal::TermId,
+    metas_bare: bool,
+) -> TCM<a::Expr> {
+    let module = env.site.module;
+    let supply = std::mem::replace(
+        &mut ps.supply,
+        agda_syntax::abstract_syntax::name::NameIdSupply::new(
+            agda_syntax::top_level_module_name::ModuleNameHash(u64::MAX - 1),
+        ),
+    );
+    let mut r = Reifier {
+        tc,
+        ctx: env.ctx.clone(),
+        opts,
+        supply,
+        scope: env.scope.clone(),
+        interaction_of: env.iis.clone(),
+        module_free_vars: Box::new(move |tc: &mut Tc<'_>, x| {
+            let mname = tc.st.terms.qname(x).module_name.clone();
+            let mid = tc.st.side.intern_module(mname);
+            tc.scoped(
+                |e| std::rc::Rc::make_mut(&mut e.cold).current_module = module,
+                |tc| crate::rules::decl::get_module_free_vars(tc, mid),
+            )
+        }),
+        base_ctx_len: env.ctx.len(),
+        base_checkpoint: env.checkpoint,
+        display_origins: env.display_origins.clone(),
+        let_folds: env.lets[..env.fold_upto.min(env.lets.len())]
+            .iter()
+            // `LetBinding _ UserWritten body _`, `not $ isNoName name`.
+            .filter(|l| {
+                l.user_written
+                    && !matches!(l.name.concrete, CName::NoName { .. })
+                    && l.name.concrete.to_raw_name() != "_"
+            })
+            .map(|l| (l.value, l.name.clone()))
+            .collect(),
+        metas_bare,
+        register_bare_metas: metas_bare,
+        printing_pattern_lambdas: Vec::new(),
+        domain_free_pi: false,
+    };
+    if std::env::var_os("RAGDA_REIFY_DEBUG").is_some() {
+        eprintln!(
+            "REIFYDEBUG _{} : {}",
+            env.m.id,
+            render(&crate::pretty::raw_term(&r.tc.st.terms, v))
+        );
+    }
+    let e = r.reify_term(true, v, 0);
+    ps.supply = std::mem::replace(
+        &mut r.supply,
+        agda_syntax::abstract_syntax::name::NameIdSupply::new(
+            agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+        ),
+    );
+    e
+}
+
+/// `abstractToConcrete_ e` in `env`'s scope and context.
+pub(crate) fn a2c_in_meta(
+    st: &TCState,
+    env: &MetaEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    e: &a::Expr,
+) -> TCM<agda_syntax::concrete::Expr> {
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.taken_names(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+    a2c.hidden_argument_puns = opts.hidden_argument_puns;
+    a2c.def_site_files = ps.def_site_files.clone();
+    a2c.meta_base = env.meta_base;
+    a2c.expr_top(e)
+}
+
+/// `abstractToConcrete_ e` at the precedence of `env`'s scope (`toConcrete`
+/// without a context, i.e. `prettyTCM` of an `A.Expr` under
+/// `withInteractionId`), rather than at `TopCtx`.
+pub(crate) fn a2c_in_meta_scope_prec(
+    st: &TCState,
+    env: &MetaEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    e: &a::Expr,
+) -> TCM<agda_syntax::concrete::Expr> {
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.taken_names(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+    a2c.hidden_argument_puns = opts.hidden_argument_puns;
+    a2c.def_site_files = ps.def_site_files.clone();
+    a2c.meta_base = env.meta_base;
+    a2c.expr(e)
+}
+
+/// The builtins `makeEnv` looks up.
+pub fn a2c_builtins_of(st: &TCState) -> A2cBuiltins {
+    use agda_syntax::builtin::BuiltinId;
+    let name = |b: BuiltinId| {
+        crate::monad::builtin::get_builtin(st, b).and_then(|v| match st.terms.term(v) {
+            crate::syntax_internal::Term::Def(q, _) => Some(st.terms.qname(q).clone()),
+            crate::syntax_internal::Term::Con(c, _, _) => {
+                Some(st.terms.qname(st.terms.con_head(c).name).clone())
+            }
+            _ => None,
+        })
+    };
+    A2cBuiltins {
+        from_nat: name(BuiltinId::BuiltinFromNat),
+        from_string: name(BuiltinId::BuiltinFromString),
+        from_neg: name(BuiltinId::BuiltinFromNeg),
+        zero: name(BuiltinId::BuiltinZero),
+        suc: name(BuiltinId::BuiltinSuc),
+    }
+}
+
+#[allow(dead_code)]
+fn _unused(_: &Rc<ScopeInfo>, _: &a::Expr) {}
+
+/// `solveInstantiatedGoals norm mii` (`InteractionTop.hs`): for every
+/// interaction point whose meta is instantiated (and not just to another
+/// meta), its solution, `normalForm norm`, reified with `ePrintMetasBare`,
+/// `blankNotInScope`d and printed in the meta's closure
+/// (`abstractToConcreteCtx TopCtx`).  `getSolvedInteractionPoints False
+/// norm` runs over every point; `mii` only filters the answer.
+pub fn solved_interaction_points(
+    st: &mut TCState,
+    norm: Rewrite,
+    only: Option<InteractionId>,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<Vec<(InteractionId, agda_syntax::concrete::Expr)>> {
+    solved_points(st, norm, only, false, true, opts, ps)
+}
+
+/// `getSolvedInteractionPoints all norm` (`BasicOps.hs:894`), each solution
+/// printed in its meta's closure; `metas_bare` is `ePrintMetasBare`.
+///
+/// With `all`, a point solved by another meta is kept (`isMeta && not all`
+/// is what skips it).  It is printed only when that meta is itself an
+/// interaction point (`?n`); a hidden meta's number is one this port does
+/// not reproduce, so that refuses.
+#[allow(clippy::too_many_arguments)]
+fn solved_points(
+    st: &mut TCState,
+    norm: Rewrite,
+    only: Option<InteractionId>,
+    all: bool,
+    metas_bare: bool,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<Vec<(InteractionId, agda_syntax::concrete::Expr)>> {
+    use agda_syntax::concrete::name::{LensInScope, NameInScope};
+    let iis = interaction_metas(st);
+    // `getInteractionIdsAndMetas`: in interaction-id order.
+    let mut points: Vec<(InteractionId, MetaId)> = iis.iter().map(|(m, i)| (*i, *m)).collect();
+    points.sort_by_key(|(i, _)| i.0);
+    let mut out = Vec::new();
+    for (ii, m) in points {
+        if !matches!(st.meta(m).instantiation, MetaInstantiation::InstV(_)) {
+            // `OpenMeta`, `BlockedConst`, `PostponedTypeCheckingProblem`:
+            // `unsol`.
+            continue;
+        }
+        // `isInteractionMeta` reads the state: a meta an earlier solution
+        // turned into an interaction point (`ePrintMetasBare`) is one now.
+        let iis = interaction_metas(st);
+        let env = meta_env(st, m, ps, &iis)?;
+        if !env.aligned {
+            return Err(ni(
+                "solving a goal whose context names are not the elaborator's (blankNotInScope needs their scope)",
+            ));
+        }
+        let mut tc = Tc::new(st);
+        // A point made while a signature's generalisable variables were
+        // still packed into the `.GeneralizeTel` record: upstream's
+        // generalisation re-creates such metas over the variables
+        // themselves, which this port does not, so its solution would print
+        // as a projection of that record (`_ ..generalizedField-A` for `A`,
+        // `interaction/Issue4228`).
+        if made_in_generalize_tel(&mut tc, &env)? {
+            return Err(ni("printing the solution of a hole made inside a generalisation telescope"));
+        }
+        // `sol (MetaV m $ map Apply args)`: `instantiate`, and a meta solved
+        // by a meta is skipped.
+        let v = with_meta_info(&mut tc, &env, |tc| {
+            let es = crate::telescope::tele_args(
+                &mut tc.st.terms,
+                crate::syntax_internal::Tier::Scratch,
+                &env.teletype.tel,
+            );
+            let v = tc.st.terms.meta_v(crate::syntax_internal::Tier::Scratch, m, &es);
+            let v = crate::reduce::instantiate(tc, v)?;
+            if let crate::syntax_internal::Term::MetaV(m2, _) = tc.st.terms.view(v) {
+                if !all {
+                    return Ok(None);
+                }
+                if !iis.contains_key(&m2) {
+                    return Err(ni(
+                        "a goal solved by a hidden meta, whose number this port does not reproduce",
+                    ));
+                }
+            }
+            normal_form(tc, norm, v).map(Some)
+        })?;
+        let Some(v) = v else { continue };
+        let e = reify_term_in_meta_with(&mut tc, &env, opts, ps, v, metas_bare)?;
+        // `blankNotInScope`: the context and let names that are in scope.
+        let bound: rustc_hash::FxHashSet<NameId> = env
+            .ctx
+            .iter()
+            .chain(env.lets.iter().map(|l| &l.name))
+            .filter(|x| x.concrete.is_in_scope() == NameInScope::InScope)
+            .map(|x| x.id)
+            .collect();
+        let e = super::make_case::blank_expr(&bound, e)?;
+        let ce = a2c_in_meta(st, &env, opts, ps, &e)?;
+        out.push((ii, ce));
+    }
+    Ok(match only {
+        Some(o) => out.into_iter().filter(|(i, _)| *i == o).collect(),
+        None => out,
+    })
+}
+
+/// Whether a context entry of `env`'s meta has the `.GeneralizeTel` record
+/// type (see [`super::context::GoalPrinter::context_of_meta`]).
+pub(crate) fn made_in_generalize_tel(tc: &mut Tc<'_>, env: &MetaEnv) -> TCM<bool> {
+    for en in env.teletype.tel.entries.clone() {
+        let a = tc.st.terms.dom(en.dom).value;
+        let head = crate::reduce::reduce(tc, a)?;
+        if let crate::syntax_internal::Term::Def(q, _) = tc.st.terms.view(head) {
+            if tc.st.terms.qname(q).name.concrete.to_raw_name() == ".GeneralizeTel" {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// `Cmd_constraints norm` (`InteractionTop.hs:519`): `Info_Constraints`
+/// of `getConstraints norm` (`BasicOps.hs:750`), rendered (`EmacsTop.hs:180`,
+/// `vcat $ map prettyTCM s`):
+///
+/// ```haskell
+/// getConstraints norm = do
+///     cs <- stripConstraintPids <$> M.getAllConstraints
+///     cs <- forM cs \ c -> do cl <- reify =<< normalForm norm c; enterClosure cl abstractToConcrete_
+///     ss <- mapM toOutputForm =<< getSolvedInteractionPoints True norm
+///     return $ ss ++ cs
+///   where toOutputForm (ii, mi, e) = … OutputForm noRange [] alwaysUnblock $ Assign m e
+/// ```
+///
+/// Each solved point prints as `bin (pretty m) ":=" (pretty e)`, `m` the
+/// point's `?n`; with no range, no pids and `alwaysUnblock`, `OutputForm`'s
+/// suffix is empty.  Reifying an open constraint (`Reify ProblemConstraint`)
+/// is not ported, so any live constraint refuses.
+pub fn constraints_doc(
+    st: &mut TCState,
+    norm: Rewrite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<Doc> {
+    let live = st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).count();
+    if live > 0 || st.awake_constraint_count() > 0 {
+        return Err(ni("Cmd_constraints with an open constraint (reifying a ProblemConstraint is not ported)"));
+    }
+    let ss = solved_points(st, norm, None, true, false, opts, ps)?;
+    let lines = ss.into_iter().map(|(ii, ce)| {
+        // `bin a op b = sep [a, nest 2 $ op <+> b]`.
+        agda_syntax::common::pretty::sep(vec![
+            text(format!("?{}", ii.0)),
+            agda_syntax::common::pretty::nest(2, text(":=").beside_sp(ce.pretty())),
+        ])
+    });
+    Ok(agda_syntax::common::pretty::vcat(lines))
+}
+
+/// The `UnsolvedConstraints` warning of a load, as the goal buffer's
+/// `———— Error ———` block prints it: `getAllUnsolvedWarnings`
+/// (`Pretty/Warning.hs:983`) over `getAllConstraints`, rendered by
+/// `prettyWarning` (`Pretty/Warning.hs:108`):
+///
+/// ```haskell
+/// UnsolvedConstraints cs -> do
+///   pcs <- prettyInterestingConstraints $ List1.toList cs
+///   if null pcs
+///     then fsep $ pwords "Unsolved constraints"
+///     else vcat [ fsep $ pwords "Failed to solve the following constraints:"
+///               , nest 2 $ return $ P.vcat $ List.nub pcs ]
+/// ```
+///
+/// under the `error: [UnsolvedConstraints]` header (a range-less
+/// `errorWarnings` member).  `Ok(None)`: no constraint is live.
+///
+/// `prettyInterestingConstraints` (`Pretty/Constraint.hs:54`) and
+/// `prettyConstraint` are ported for the shapes whose every piece this port
+/// can print as `agda` does; anything else refuses:
+///
+/// * an awake constraint, or one with no recorded closure site;
+/// * `--cubical` (`isBoundaryConstraint` splits some constraints off into
+///   `InteractionMetaBoundaries`, which is not ported);
+/// * an `UnBlock` on a postponed `DisambiguateConstructor` (the one
+///   interesting `UnBlock`); any other `UnBlock` is not interesting and is
+///   dropped, as upstream;
+/// * a constraint other than `ValueCmp` (not `AsSizes`), `SortCmp` or
+///   `LevelCmp`;
+/// * a blocker that mentions a problem (`stripPids` would print the problem
+///   numbers, which are this port's) or a definition, or a meta whose number
+///   [`meta_number_printable`] does not vouch for;
+/// * a blocked meta in a printed term (`stInstantiateBlocking`).
+pub fn render_unsolved_constraints(
+    st: &mut TCState,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<Option<String>> {
+    use crate::monad::state::{CompareAsKind, Constraint};
+    use agda_syntax::common::pretty::{fsep, hang, parens_non_empty, pwords, vcat};
+    let mut cs: Vec<crate::monad::state::ConstraintId> =
+        st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
+    if st.awake_constraint_count() > 0 {
+        return Err(ni("listing unsolved constraints while one is awake"));
+    }
+    // `--allow-unsolved-metas` takes the three unsolved warnings out of the
+    // warning set (`conformWarningsToOption unsolvedWarnings (not .
+    // optAllowUnsolved)`, `Options/Base.hs:816`), so `applyFlagsToTCWarnings`
+    // drops this one.
+    if cs.is_empty() || st.pragma_options().allow_unsolved {
+        return Ok(None);
+    }
+    if st.pragma_options().cubical.is_some() {
+        return Err(ni("listing unsolved constraints under --cubical (isBoundaryConstraint)"));
+    }
+    // `getAllConstraints`: `stSleepingConstraints`, most recently parked
+    // first (`addConstraintTo … (pc :)`).
+    cs.sort_by_key(|c| std::cmp::Reverse(st.constraint_sleep_seq(*c)));
+    let iis = interaction_metas(st);
+    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    // `prettyTCM (x :: MetaId)`: `NamedMeta` of its suggestion.
+    let meta_doc = |st: &TCState, m: MetaId| -> TCM<Doc> {
+        if !meta_number_printable(st, m) {
+            return Err(ni(
+                "a constraint blocked on a meta whose number this port does not reproduce",
+            ));
+        }
+        let aux = st.meta_aux(st.meta(m).aux).and_then(|a| a.name_suggestion);
+        let s = match st.display.as_deref() {
+            Some(d) => d.suggestion(aux, m),
+            None => aux,
+        };
+        Ok(text(super::abs_to_con::named_meta(s, m.id.saturating_sub(meta_base))))
+    };
+    let mut docs: Vec<Doc> = Vec::new();
+    for c in cs {
+        let pc = st.constraint(c).clone();
+        // `interestingConstraint`.
+        if let Constraint::UnBlock(m) = &pc.constraint.value {
+            match &st.meta(*m).instantiation {
+                // `DisambiguateConstructor{} -> return True`: interesting, and
+                // its printing is not ported.
+                MetaInstantiation::PostponedTypeCheckingProblem(p)
+                    if matches!(
+                        st.problem_closure(*p).value,
+                        crate::monad::state::TypeCheckingProblem::DisambiguateConstructor { .. }
+                    ) =>
+                {
+                    return Err(ni(
+                        "an unsolved constraint on a postponed constructor disambiguation",
+                    ))
+                }
+                // `_ -> return False`.
+                _ => continue,
+            }
+        }
+        // `blockedOn unblock`, refusing what `stripPids` would print.
+        let blocked = blocker_doc(st, &pc.unblocker, &meta_doc)?;
+        let env = constraint_env(st, c, ps, &iis)?;
+        let mut pt = |st: &mut TCState, v: crate::syntax_internal::TermId| -> TCM<Doc> {
+            let mut tc = Tc::new(st);
+            let v = with_meta_info(&mut tc, &env, |tc| {
+                crate::meta_vars::instantiate_full::instantiate_full(tc, v)
+            })?;
+            let mut ms = Vec::new();
+            crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
+            if ms.iter().any(|m| {
+                !matches!(
+                    tc.st.meta(*m).instantiation,
+                    MetaInstantiation::OpenMeta(_) | MetaInstantiation::InstV(_)
+                )
+            }) {
+                return Err(ni("printing a constraint that mentions a blocked meta (stInstantiateBlocking)"));
+            }
+            let e = reify_term_in_meta(&mut tc, &env, opts, ps, v)?;
+            Ok(a2c_in_meta(st, &env, opts, ps, &e)?.pretty())
+        };
+        let cmp_doc = |cmp: crate::monad::base::Comparison| match cmp {
+            crate::monad::base::Comparison::CmpEq => text("="),
+            crate::monad::base::Comparison::CmpLeq => text("=<"),
+        };
+        // `prettyCmp cmp x y = prettyTCMCtx TopCtx x <?> (cmp <+> prettyTCMCtx TopCtx y)`.
+        let body = match &pc.constraint.value {
+            // `ValueCmp cmp ty s t -> prettyCmp (prettyTCM cmp) s t <?> prettyTCM ty`.
+            Constraint::ValueCmp { cmp, as_kind, ty, lhs, rhs } => {
+                // Which terms upstream parks depends on which `catchConstraint`
+                // (`compareTerm'`, `compareAtom`) caught the block, and on how
+                // far the caller had reduced them; this port's conversion
+                // parks at its own sites.  Two sides in weak head normal form
+                // are what both park for a stuck comparison; a side that still
+                // reduces may have been parked reduced upstream
+                // (`interaction/Issue2286`: `?0 (x = n)` there, `f n` here),
+                // so refuse.
+                //
+                // Orientation: when exactly one side is a blocked non-meta
+                // application, upstream's `compareAtom` hands it to
+                // `useInjectivity` *first* (`Conversion.hs:644-645`), whose
+                // `fallback` parks `ValueCmp cmp ty blk neu`
+                // (`Injectivity.hs:396`): for `CmpEq` the blocked side is on
+                // the left whatever the original order.  This port parks the
+                // original order (`compareAtom`'s `catchConstraint`), so a
+                // `CmpEq` with the blocked side on the right is refused
+                // (oracle row `RejGoalUnsolvedConstraint`).
+                let mut blocked_app = [false; 2];
+                for (k, side) in [lhs.get(), rhs.get()].into_iter().enumerate() {
+                    let mut tc = Tc::new(st);
+                    let (same, bl) = with_meta_info(&mut tc, &env, |tc| {
+                        let v = crate::meta_vars::instantiate_full::instantiate_full(tc, side)?;
+                        let b = crate::reduce::whnf(tc, v)?;
+                        let w = *b.value();
+                        let is_meta =
+                            matches!(tc.st.terms.view(w), crate::syntax_internal::Term::MetaV(..));
+                        let blocked =
+                            matches!(b, crate::syntax_internal::Blocked::Blocked(..)) && !is_meta;
+                        Ok((w == v, blocked))
+                    })?;
+                    if !same {
+                        return Err(ni(
+                            "printing an unsolved comparison whose side still reduces \
+                             (upstream may have parked it reduced)",
+                        ));
+                    }
+                    blocked_app[k] = bl;
+                }
+                if *cmp == crate::monad::base::Comparison::CmpEq && !blocked_app[0] && blocked_app[1] {
+                    return Err(ni(
+                        "printing an unsolved equation whose blocked side is on the right \
+                         (upstream's useInjectivity fallback parks it on the left)",
+                    ));
+                }
+                let l = pt(st, lhs.get())?;
+                let r = pt(st, rhs.get())?;
+                let d = hang(l, 2, cmp_doc(*cmp).beside_sp(r));
+                match as_kind {
+                    CompareAsKind::TermsOf => {
+                        let t = pt(st, ty.get().term)?;
+                        hang(d, 2, text(":").beside_sp(t))
+                    }
+                    // `AsTypes -> empty`; `hang d 2 empty` is `d`.
+                    CompareAsKind::Types => d,
+                    CompareAsKind::Sizes => {
+                        return Err(ni("printing an unsolved constraint compared as sizes"))
+                    }
+                }
+            }
+            Constraint::SortCmp { cmp, lhs, rhs } | Constraint::LevelCmp { cmp, lhs, rhs } => {
+                let l = pt(st, lhs.get())?;
+                let r = pt(st, rhs.get())?;
+                hang(l, 2, cmp_doc(*cmp).beside_sp(r))
+            }
+            _ => return Err(ni("printing an unsolved constraint of this kind")),
+        };
+        // `prettyRangeConstraint noRange pids unblock c`: `c <?> sep [prange
+        // r, parensNonEmpty $ sep [blockedOn unblock, prPids pids]]`, the
+        // range and (stripped) pids empty.
+        let suffix = sep([agda_syntax::common::pretty::empty(), parens_non_empty(sep([blocked]))]);
+        docs.push(hang(body, 2, suffix));
+    }
+    let header = "error: [UnsolvedConstraints]";
+    if docs.is_empty() {
+        let d = fsep(pwords("Unsolved constraints"));
+        return Ok(Some(format!("{header}\n{}", render(&d))));
+    }
+    // `List.nub pcs`.
+    let mut seen: Vec<String> = Vec::new();
+    let mut kept: Vec<Doc> = Vec::new();
+    for d in docs {
+        let s = render(&d);
+        if !seen.contains(&s) {
+            seen.push(s);
+            kept.push(d);
+        }
+    }
+    let d = vcat([fsep(pwords("Failed to solve the following constraints:")), nest(2, vcat(kept))]);
+    Ok(Some(format!("{header}\n{}", render(&d))))
+}
+
+/// `blockedOn` (`Pretty/Constraint.hs:84`) with `prettyTCM Blocker`
+/// (`Pretty.hs:482`), the pids stripped: `empty` for `alwaysUnblock`,
+/// `"stuck"` for `neverUnblock`, `"blocked on" <+> u` otherwise.
+fn blocker_doc(
+    st: &TCState,
+    b: &crate::syntax_internal::Blocker,
+    meta_doc: &dyn Fn(&TCState, MetaId) -> TCM<Doc>,
+) -> TCM<Doc> {
+    use crate::syntax_internal::Blocker as B;
+    use agda_syntax::common::pretty::{fsep, punctuate};
+    fn go(
+        st: &TCState,
+        b: &B,
+        meta_doc: &dyn Fn(&TCState, MetaId) -> TCM<Doc>,
+    ) -> TCM<Doc> {
+        let set = |name: &str, bs: &[B]| -> TCM<Doc> {
+            // `Set.toList`: by `MetaId`, i.e. by number.
+            let mut ms: Vec<MetaId> = Vec::with_capacity(bs.len());
+            for b in bs {
+                match b {
+                    B::UnblockOnMeta(m) => ms.push(*m),
+                    _ => return Err(ni("printing a nested blocker")),
+                }
+            }
+            ms.sort_by_key(|m| m.id);
+            let mut ds = Vec::with_capacity(ms.len());
+            for m in ms {
+                ds.push(meta_doc(st, m)?);
+            }
+            Ok(text(name).beside(
+                text("(").beside(fsep(punctuate(text(","), ds))).beside(text(")")),
+            ))
+        };
+        match b {
+            B::UnblockOnMeta(m) => meta_doc(st, *m),
+            B::UnblockOnAll(bs) => set("all", &bs.iter().cloned().collect::<Vec<_>>()),
+            B::UnblockOnAny(bs) => set("any", &bs.iter().cloned().collect::<Vec<_>>()),
+            B::UnblockOnProblem(_) => Err(ni(
+                "printing a constraint blocked on a problem (its number is this port's)",
+            )),
+            B::UnblockOnDef(_) => Err(ni("printing a constraint blocked on a definition")),
+        }
+    }
+    match b {
+        B::UnblockOnAll(bs) if bs.is_empty() => Ok(agda_syntax::common::pretty::empty()),
+        B::UnblockOnAny(bs) if bs.is_empty() => Ok(text("stuck")),
+        b => Ok(text("blocked on").beside_sp(go(st, b, meta_doc)?)),
+    }
+}
+
+/// `enterClosure` for a constraint, as far as printing goes: the closure's
+/// context and checkpoint, and the scope and names recorded for it
+/// (`DisplaySites::constraint_sites`).
+fn constraint_env(
+    st: &mut TCState,
+    c: crate::monad::state::ConstraintId,
+    ps: &mut PrintState,
+    iis: &FxHashMap<MetaId, InteractionId>,
+) -> TCM<MetaEnv> {
+    let pc = st.constraint(c).clone();
+    let (scope, site) = {
+        let d = st
+            .display
+            .as_deref()
+            .ok_or_else(|| ni("printing a constraint without the interaction display table"))?;
+        let (sid, site) = d
+            .constraint_sites
+            .get(&c)
+            .cloned()
+            .ok_or_else(|| ni("printing a constraint whose closure was not recorded"))?;
+        let scope = d
+            .scope(sid)
+            .cloned()
+            .ok_or_else(|| ni("printing a constraint whose scope was not recorded"))?;
+        (scope, site)
+    };
+    let entries = st.contexts.entries(pc.constraint.context);
+    let mut cx = crate::monad::context::Context::empty();
+    for en in entries.into_iter().rev() {
+        cx.push(en);
+    }
+    let tel = cx.to_telescope();
+    let names: Vec<agda_utils::Symbol> = tel.entries.iter().map(|e| e.name).collect();
+    let (ctx, aligned) = context_names(&scope, &site.vars, &names, ps);
+    let lets = meta_lets(st, &site, &scope)?;
+    if !lets.is_empty() && !aligned {
+        return Err(ni(
+            "printing under a let binding in a context whose variable names were not recorded entry for entry",
+        ));
+    }
+    // `teletype.ty` is never read for a constraint; any type will do.
+    let s = st.terms.inf_sort(crate::syntax_internal::Tier::Scratch, crate::syntax_internal::Univ::UType, 0);
+    let ty = crate::syntax_internal::Type { sort: s, term: st.terms.sort_term(crate::syntax_internal::Tier::Scratch, s) };
+    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let display_origins = st.printing.display_origins.clone();
+    let fold_upto = lets.len();
+    Ok(MetaEnv {
+        // Only `helper_function_type` reads it, never for a constraint.
+        m: MetaId::new(u64::MAX, agda_syntax::top_level_module_name::ModuleNameHash::NONE),
+        context: pc.constraint.context,
+        checkpoint: pc.constraint.checkpoint,
+        scope,
+        site,
+        ctx,
+        aligned,
+        teletype: crate::telescope::Teletype { tel, ty },
+        meta_base,
+        display_origins,
+        iis: iis.clone(),
+        lets,
+        fold_upto,
+    })
+}
+
+/// `elaborate_give norm`'s answer (`BasicOps.hs`): `locallyTC
+/// ePrintMetasBare (const True) $ reify =<< reduceProjectionLike =<<
+/// normalForm norm v`, for `v` (in `mi`'s context) the term the give
+/// checked.
+pub fn elaborated_give(
+    st: &mut TCState,
+    mi: MetaId,
+    v: crate::syntax_internal::TermId,
+    norm: Rewrite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<a::Expr> {
+    let iis = interaction_metas(st);
+    let env = meta_env(st, mi, ps, &iis)?;
+    let mut tc = Tc::new(st);
+    let nv = with_meta_info(&mut tc, &env, |tc| {
+        // `normalForm`: `AsIs` is the term itself (no `instantiateFull`,
+        // no eta-contraction; `reify` instantiates as it goes).
+        let v = watch_copatterns(tc, |tc| match norm {
+            Rewrite::AsIs => Ok(v),
+            Rewrite::Instantiated => crate::meta_vars::instantiate_full::instantiate_full(tc, v),
+            Rewrite::HeadNormal => crate::reduce::reduce(tc, v),
+            Rewrite::Simplified => crate::reduce::simplify_display(tc, v),
+            Rewrite::Normalised => crate::reduce::normalise_display(tc, v),
+        })?;
+        reduce_projection_like(tc, v)
+    })?;
+    reify_term_in_meta_with(&mut tc, &env, opts, ps, nv, true)
+}
+
+/// `reduceProjectionLike` (`ProjectionLike.hs`): a relevant projection(-like)
+/// function applied to its principal argument is reduced with only
+/// `ProjectionReductions` allowed; anything else is left alone.
+fn reduce_projection_like(
+    tc: &mut Tc<'_>,
+    v: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    use crate::syntax_internal::{Elim, Term};
+    let Term::Def(f, _) = tc.st.terms.view(v) else { return Ok(v) };
+    let Some(def) = tc.st.def_id(f).and_then(|d| tc.st.definition(d)).cloned() else { return Ok(v) };
+    // `isRelevantProjection f`, `projIndex isP > 0`.
+    let proj = match &def.the_def {
+        crate::monad::state::Defn::Function(fd) => fd.projection.clone(),
+        _ => None,
+    };
+    let Some(p) = proj else {
+        // With `makeProjection` ported and on, a function that is not
+        // projection-like here is not one upstream either, unless the reason
+        // is one of this port's own (`port_only`) or it would be made one now
+        // (read from an interface written before makeProjection ran).  Under `--no-projection-like`
+        // nothing is projection-like upstream.
+        if !tc.st.pragma_options().projection_like {
+            return Ok(v);
+        }
+        return match crate::projection_like::decide_projection_like(tc, f)? {
+            crate::projection_like::Decision::No { port_only: false, .. } => Ok(v),
+            _ => Err(ni(
+                "reduceProjectionLike on a function upstream may make projection-like \
+                 (this port did not)",
+            )),
+        };
+    };
+    if agda_syntax::common::is_irrelevant(&def.modality) || p.index == 0 {
+        return Ok(v);
+    }
+    // `Apply a : es -> ProjectionView`; `[] -> LoneProjectionLike`.
+    if !matches!(tc.st.terms.spine(v).first(), Some(Elim::Apply(..))) {
+        return Ok(v);
+    }
+    // `onlyReduceProjections $ reduce v`.
+    tc.scoped(
+        |e| {
+            e.allowed_reductions = crate::monad::base::AllowedReductions(
+                e.allowed_reductions.0 & crate::monad::base::AllowedReductions::PROJECTION.0,
+            )
+        },
+        |tc| crate::reduce::reduce(tc, v),
+    )
+}
+
+/// `metaHelperType norm ii rng s` (`BasicOps.hs`), for arguments that are
+/// all context variables in context order (`Just xs | xs `isSubsequenceOf`
+/// cxtNames`): `telePiVisible tel a0`, with `tel` the hole's local context
+/// (not the module's parameters) in which exactly `xs` are visible, reified
+/// with `ePrintDomainFreePi`, `ePrintMetasBare`, no generalised arguments and
+/// no let-folding, in the module parameters' context.  The printed type of
+/// `h : _`.  Any other argument list (the `withFunctionType` path) refuses.
+pub fn helper_function_type(
+    st: &mut TCState,
+    mi: MetaId,
+    args: &[agda_syntax::common::NamedArg<a::Expr>],
+    norm: Rewrite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<agda_syntax::concrete::Expr> {
+    use crate::syntax_internal::{Abs, AbsKind, Tier, Type};
+    let iis = interaction_metas(st);
+    let env = meta_env(st, mi, ps, &iis)?;
+    if !env.aligned {
+        return Err(ni("a helper function for a hole whose context names are not the elaborator's"));
+    }
+    // `mapM (isVar . namedArg) args`, then `xs `isSubsequenceOf` cxtNames`.
+    let mut xs: Option<Vec<NameId>> = Some(Vec::with_capacity(args.len()));
+    for a in args {
+        let mut e = &a.thing.thing;
+        while let a::Expr::ScopedExpr(s) = e {
+            e = &s.expr;
+        }
+        match (e, xs.as_mut()) {
+            (a::Expr::Var(x), Some(v)) => v.push(x.id),
+            _ => xs = None,
+        }
+    }
+    let names: Vec<NameId> = env.ctx.iter().map(|x| x.id).collect();
+    let xs = xs.filter(|xs| {
+        let mut it = names.iter();
+        xs.iter().all(|x| it.any(|n| n == x))
+    });
+    let n = env.teletype.tel.entries.len();
+    let module = env.site.module;
+    let mut tc = Tc::new(st);
+    // `getCurrentModuleFreeVars`: the module's parameters, which are not
+    // abstracted over.
+    let free_vars = with_meta_info(&mut tc, &env, |tc| {
+        let Some(m) = module else { return Ok(0) };
+        Ok(crate::rules::decl::get_module_free_vars(tc, m))
+    })?;
+    if free_vars > n {
+        return Err(ni("a helper function in a context smaller than its module's parameters"));
+    }
+    let escaped = (n - free_vars) as u32;
+    // `escapeContext impossible (length contextForAbstracting)` (see
+    // below): a checkpoint under the goal's.
+    let mv_checkpoint = tc.st.meta(env.m).info.checkpoint;
+    let base_checkpoint = if escaped == 0 {
+        mv_checkpoint
+    } else {
+        let delta = crate::substitute::strengthen_s(&mut tc.st.terms, escaped, crate::substitute::id_s());
+        tc.st.checkpoints.push(mv_checkpoint, delta)
+    };
+    let Some(xs) = xs else {
+        // "If some arguments are not variables or not in the right order".
+        let out = helper_with_function_type(&mut tc, &env, args, norm, free_vars, base_checkpoint)?;
+        return print_helper_type(tc, &env, opts, ps, out, free_vars, base_checkpoint, module);
+    };
+    // `telePiVisible tel a0`, innermost entry first.
+    let mut out: Type = env.teletype.ty;
+    for j in (free_vars..n).rev() {
+        let e = env.teletype.tel.entries[j].clone();
+        let visible = xs.contains(&env.ctx[j].id);
+        let free0 = crate::free::free_in(&mut tc.st.terms, 0, &out);
+        if !visible && !free0 {
+            // `notVisible u, NoAbs x t' <- b' = t'`.
+            let rho = crate::substitute::strengthen_s(&mut tc.st.terms, 1, crate::substitute::id_s());
+            out = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, out);
+            continue;
+        }
+        // `El (mkPiSort u b) $ Pi u b`, with `u` made visible or hidden.
+        let mut dom = tc.st.terms.dom(e.dom).clone();
+        let mut info = tc.st.terms.arg_info(dom.info).clone();
+        info.hiding = if visible { agda_syntax::common::Hiding::NotHidden } else { agda_syntax::common::Hiding::Hidden };
+        dom.info = tc.st.terms.intern_arg_info(info);
+        let dom_sort = dom.sort.ok_or_else(|| ni("a context entry whose type carries no sort"))?;
+        let dom_id = tc.st.terms.alloc_dom(Tier::Scratch, dom);
+        // `b = tel <&> (`telePiVisible` t)`: a telescope's `Abs`, never
+        // `NoAbs`, so a kept binder prints with its name.
+        let kind = AbsKind::Abs;
+        let sort = tc.st.terms.pi_sort(
+            Tier::Scratch,
+            dom_id,
+            dom_sort,
+            Abs { name: e.name, kind, body: out.sort },
+        );
+        let term = tc.st.terms.pi(Tier::Scratch, dom_id, Abs { name: e.name, kind, body: out });
+        out = Type { sort, term };
+    }
+    print_helper_type(tc, &env, opts, ps, out, free_vars, base_checkpoint, module)
+}
+
+/// The helper's type, `runInPrintingEnvironment $ reify`'d: in the module
+/// parameters' context (`escapeContext impossible (length
+/// contextForAbstracting)`, whose checkpoint `base_checkpoint` is), with
+/// `ePrintDomainFreePi`, `ePrintMetasBare`, no generalised arguments and no
+/// let-folding; then `inTopContext $ prettyATop`.
+#[allow(clippy::too_many_arguments)]
+fn print_helper_type(
+    mut tc: Tc<'_>,
+    env: &MetaEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    out: crate::syntax_internal::Type,
+    free_vars: usize,
+    base_checkpoint: crate::monad::context::CheckpointId,
+    module: Option<crate::monad::base::ModuleId>,
+) -> TCM<agda_syntax::concrete::Expr> {
+    let supply = std::mem::replace(
+        &mut ps.supply,
+        agda_syntax::abstract_syntax::name::NameIdSupply::new(
+            agda_syntax::top_level_module_name::ModuleNameHash(u64::MAX - 1),
+        ),
+    );
+    let mut opts2 = opts;
+    // `withoutPrintingGeneralization`.
+    opts2.show_generalized = false;
+    // `escapeContext` is `updateContext (strengthenS impossible n) (drop n)`
+    // (Monad/Context.hs): a new checkpoint under the goal's, whose
+    // substitution every older checkpoint's is composed with.  What is
+    // printed below lives there, and an `Open` thing (a module
+    // application's display form) is opened from there.
+    let mut r = Reifier {
+        tc: &mut tc,
+        ctx: env.ctx[..free_vars].to_vec(),
+        opts: opts2,
+        supply,
+        scope: env.scope.clone(),
+        interaction_of: env.iis.clone(),
+        module_free_vars: Box::new(move |tc: &mut Tc<'_>, x| {
+            let mname = tc.st.terms.qname(x).module_name.clone();
+            let mid = tc.st.side.intern_module(mname);
+            tc.scoped(
+                |e| std::rc::Rc::make_mut(&mut e.cold).current_module = module,
+                |tc| crate::rules::decl::get_module_free_vars(tc, mid),
+            )
+        }),
+        base_ctx_len: free_vars,
+        base_checkpoint,
+        display_origins: env.display_origins.clone(),
+        // `dontFoldLetBindings`.
+        let_folds: Vec::new(),
+        metas_bare: true,
+        register_bare_metas: false,
+        printing_pattern_lambdas: Vec::new(),
+        domain_free_pi: true,
+    };
+    let e = r.reify_type(out, 0);
+    ps.supply = std::mem::replace(
+        &mut r.supply,
+        agda_syntax::abstract_syntax::name::NameIdSupply::new(
+            agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+        ),
+    );
+    drop(r);
+    let e = e?;
+    // `inTopContext $ prettyATop helperType`.
+    let builtins = a2c_builtins_of(tc.st);
+    let mut a2c = AbsToCon::make_env(env.scope.clone(), Vec::new(), builtins, opts.unicode, &mut ps.concrete_names);
+    if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&tc.st.pattern_syns);
+    }
+    a2c.hidden_argument_puns = opts.hidden_argument_puns;
+    a2c.def_site_files = ps.def_site_files.clone();
+    a2c.meta_base = env.meta_base;
+    a2c.expr_top(&e)
+}
+
+/// Does a binder named `w` occur in `t` (a `Pi` or `Lam` name, through
+/// everything `onNamesTm` traverses: not into sorts, levels or a meta's
+/// arguments)?
+fn binds_w(tc: &mut Tc<'_>, t: crate::syntax_internal::TermId) -> bool {
+    use crate::syntax_internal::{Elim, Term};
+    let w = agda_utils::intern("w");
+    tc.st.terms.force_deep(t);
+    let mut seen: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
+        if !seen.insert(t.raw()) {
+            continue;
+        }
+        let es: Vec<Elim> = match tc.st.terms.view(t) {
+            Term::Lam(_, b) => {
+                if b.name == w {
+                    return true;
+                }
+                stack.push(b.body);
+                continue;
+            }
+            Term::Pi(dom, b) => {
+                if b.name == w {
+                    return true;
+                }
+                stack.push(tc.st.terms.dom(dom).value);
+                stack.push(b.body.term);
+                continue;
+            }
+            Term::DontCare(v) => {
+                stack.push(v);
+                continue;
+            }
+            Term::Var(..) | Term::Def(..) | Term::Con(..) => tc.st.terms.spine(t).to_vec(),
+            _ => continue,
+        };
+        for e in es {
+            match e {
+                Elim::Apply(_, v) => stack.push(v),
+                Elim::IApply(x, y, r) => stack.extend([x, y, r]),
+                Elim::Proj(..) => {}
+            }
+        }
+    }
+    false
+}
+
+/// `metaHelperType`'s other branch, "if some arguments are not variables or
+/// not in the right order":
+///
+/// ```haskell
+/// let tel = runIdentity . onNamesTel unW . contextToTel . Context $ contextForAbstracting
+/// let a = runIdentity . onNames unW $ a0
+/// vtys <- mapM (\ a -> fmap (Arg (getArgInfo a) . fmap OtherType) $ inferExpr $ namedArg a) args
+/// TelV atel _ <- telView a
+/// let arity = size atel
+///     (delta1, delta2, _, a', vtys') = splitTelForWith tel a vtys
+/// a <- runInPrintingEnvironment $ do
+///   reify =<< cleanupType arity args =<< normalForm norm =<< fst <$> withFunctionType delta1 vtys' delta2 a' empty
+/// ```
+///
+/// returning the type `cleanupType` makes, in the module parameters'
+/// context.  `unW` renames a context variable or a binder of the goal named
+/// `w`, so that `cleanupType`'s `renameVar` sees only the with-binders; this
+/// port refuses such a context instead, and refuses a `w` binder anywhere but
+/// on the result's top-level spine (`renameVars` walks the whole type).
+fn helper_with_function_type(
+    tc: &mut Tc<'_>,
+    env: &MetaEnv,
+    args: &[agda_syntax::common::NamedArg<a::Expr>],
+    norm: Rewrite,
+    free_vars: usize,
+    base_checkpoint: crate::monad::context::CheckpointId,
+) -> TCM<crate::syntax_internal::Type> {
+    use crate::monad::builtin::EqualityView;
+    use crate::syntax_internal::{Abs, AbsKind, Term, Tier, Type};
+    let w = agda_utils::intern("w");
+    let n = env.teletype.tel.entries.len();
+    let tel = crate::syntax_internal::Tele { entries: env.teletype.tel.entries[free_vars..n].to_vec() };
+    let a0 = env.teletype.ty;
+    // `onNamesTel unW`, `onNames unW`: refused rather than renamed.
+    let mut has_w = binds_w(tc, a0.term);
+    for e in &tel.entries {
+        let v = tc.st.terms.dom(e.dom).value;
+        has_w = has_w || e.name == w || binds_w(tc, v);
+    }
+    if has_w {
+        return Err(ni(
+            "a helper function in a context or for a goal that binds a variable named w \
+             (cleanupType's unW renaming is not ported)",
+        ));
+    }
+    // `inferExpr` each argument in the hole.
+    let scope = env.scope.clone();
+    let vtys: Vec<agda_syntax::common::Arg<(crate::syntax_internal::TermId, EqualityView)>> =
+        with_meta_info(tc, env, |tc| {
+            crate::rules::term::set_scope(tc, &scope);
+            let mut out = Vec::with_capacity(args.len());
+            for a in args {
+                let (v, t) = crate::rules::term::infer_expr(tc, &a.thing.thing)?;
+                out.push(agda_syntax::common::Arg::new(a.info.clone(), (v, EqualityView::OtherType(t))));
+            }
+            Ok(out)
+        })?;
+    // The escaped context: the module parameters, under the new checkpoint.
+    let entries = tc.st.contexts.entries(env.context);
+    let mut cx = crate::monad::context::Context::empty();
+    for en in entries.into_iter().rev().take(free_vars) {
+        cx.push(en);
+    }
+    let site = env.site.clone();
+    tc.scoped(
+        |e| {
+            e.context = cx;
+            e.current_checkpoint = base_checkpoint;
+            e.cold = site.cold.clone();
+        },
+        |tc| {
+            // `TelV atel _ <- telView a` (in the hole, i.e. under `tel`).
+            let tel_c = tel.clone();
+            let (atel, _) = tc.add_context_tele(&tel_c, |tc| crate::coverage::split::pi_view(tc, a0))?;
+            let arity = atel.len();
+            let (delta1, delta2, _perm, a1, vtys1) =
+                crate::rules::with::split_tel_for_with(&mut tc.st.terms, &tel, a0, &vtys);
+            let (t, _) =
+                crate::rules::with::with_function_type(tc, &delta1, &vtys1, &delta2, a1, &Vec::new())?;
+            let t = Type { sort: t.sort, term: normal_form(tc, norm, t.term)? };
+            // `cleanupType arity args t`: `TelV ttel _ <- telView t`,
+            // `n = size ttel - arity`.
+            let (ttel, _) = crate::coverage::split::pi_view(tc, t)?;
+            let Some(k) = ttel.len().checked_sub(arity) else {
+                return crate::monad::base::impossible();
+            };
+            // `stripUnused n t`: peel the first `k` syntactic `Pi`s.
+            let mut spine: Vec<(Type, crate::syntax_internal::DomId, agda_utils::Symbol, AbsKind)> = Vec::new();
+            let mut cur = t;
+            while spine.len() < k {
+                let Term::Pi(dom, b) = tc.st.terms.view(cur.term) else { break };
+                spine.push((cur, dom, b.name, b.kind));
+                cur = b.body;
+            }
+            // `strip 0 = id`, `v -> v`: the rest is kept as it is.
+            let mut body = cur;
+            for &(outer, dom, name, kind) in spine.iter().rev() {
+                let keep_pi = |tc: &mut Tc<'_>, dom, kind, body: Type| Type {
+                    sort: outer.sort,
+                    term: tc.st.terms.pi(Tier::Scratch, dom, Abs { name, kind, body }),
+                };
+                body = if name == w {
+                    // `b | absName b == "w" -> I.Pi a b`.  The with-binder
+                    // was made by `piAbstractTerm`'s `mkPi`, whose `mkAbs`
+                    // is `NoAbs` when the variable does not occur; this
+                    // port's `pi_abstract_term` always makes an `Abs`.
+                    if kind == AbsKind::Abs && !crate::free::free_in(&mut tc.st.terms, 0, &body) {
+                        let rho = crate::substitute::strengthen_s(&mut tc.st.terms, 1, crate::substitute::id_s());
+                        let b2 = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, body);
+                        keep_pi(tc, dom, AbsKind::NoAbs, b2)
+                    } else {
+                        keep_pi(tc, dom, kind, body)
+                    }
+                } else if kind == AbsKind::NoAbs {
+                    // `NoAbs _ b -> unEl b`.
+                    Type { sort: outer.sort, term: body.term }
+                } else if crate::free::free_in(&mut tc.st.terms, 0, &body) {
+                    // `Abs s b | 0 `freeIn` b -> I.Pi (hide a) (Abs s b)`.
+                    let mut d = tc.st.terms.dom(dom).clone();
+                    let mut info = tc.st.terms.arg_info(d.info).clone();
+                    info.hiding = agda_syntax::common::Hiding::Hidden;
+                    d.info = tc.st.terms.intern_arg_info(info);
+                    let dom2 = tc.st.terms.alloc_dom(Tier::Scratch, d);
+                    keep_pi(tc, dom2, kind, body)
+                } else {
+                    // `otherwise -> strengthen impossible (unEl b)`.
+                    let rho = crate::substitute::strengthen_s(&mut tc.st.terms, 1, crate::substitute::id_s());
+                    let b2 = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, body);
+                    Type { sort: outer.sort, term: b2.term }
+                };
+            }
+            // `evalState (renameVars …) args`: each binder named `w`, in
+            // `onNamesTm`'s order, takes the next argument's name: a
+            // variable's, else a named argument's, else `w`.  Only the
+            // top-level `Pi` spine is renamed here; a `w` anywhere else is
+            // refused.
+            let mut names = args.iter();
+            let mut tops: Vec<(Type, crate::syntax_internal::DomId, agda_utils::Symbol, AbsKind)> = Vec::new();
+            let mut cur = body;
+            while let Term::Pi(dom, b) = tc.st.terms.view(cur.term) {
+                let v = tc.st.terms.dom(dom).value;
+                if binds_w(tc, v) {
+                    return Err(ni("a helper function type with a binder named w inside a domain"));
+                }
+                let name = if b.name == w {
+                    let Some(arg) = names.next() else { return crate::monad::base::impossible() };
+                    let mut e = &arg.thing.thing;
+                    while let a::Expr::ScopedExpr(s) = e {
+                        e = &s.expr;
+                    }
+                    match (e, &arg.thing.name) {
+                        (a::Expr::Var(x), _) => agda_utils::intern(&x.concrete.to_string()),
+                        (_, Some(nm)) => nm.thing.thing,
+                        _ => w,
+                    }
+                } else {
+                    b.name
+                };
+                tops.push((cur, dom, name, b.kind));
+                cur = b.body;
+            }
+            if binds_w(tc, cur.term) {
+                return Err(ni("a helper function type with a binder named w past its arguments"));
+            }
+            let mut out = cur;
+            for &(outer, dom, name, kind) in tops.iter().rev() {
+                out = Type {
+                    sort: outer.sort,
+                    term: tc.st.terms.pi(Tier::Scratch, dom, Abs { name, kind, body: out }),
+                };
+            }
+            Ok(out)
+        },
+    )
+}

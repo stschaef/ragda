@@ -1,0 +1,12 @@
+-- Twin of AccIncoherentLeftmost.
+instance
+  i1 : Cls Bool
+  i1 = cls (\ x -> x)
+  {-# INCOHERENT i1 #-}
+
+  i2 : Cls Bool
+  i2 = cls (\ _ -> false)
+  {-# INCOHERENT i2 #-}
+
+w : S (meth true)
+w = unit

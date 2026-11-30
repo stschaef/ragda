@@ -1,0 +1,2 @@
+IOTCM "GiveHlEmacs.agda" NonInteractive Indirect (Cmd_load "GiveHlEmacs.agda" [])
+IOTCM "GiveHlEmacs.agda" NonInteractive Indirect (Cmd_give WithoutForce 0 (intervalsToRange (Just (mkAbsolute "@DIR@/GiveHlEmacs.agda")) [Interval () (Pn () 230 10 12) (Pn () 239 10 21)]) "suc m")

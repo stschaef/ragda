@@ -1,0 +1,6 @@
+macro
+  gd : Name → Term → TC ⊤
+  gd n hole = bindTC (getDefinition n) λ d → bindTC (quoteTC d) λ q → unify hole q
+
+t : gd P ≡ record-type (quote _,,_) (arg vis (quote P.p1) ∷ arg vis (quote P.p2) ∷ [])
+t = refl

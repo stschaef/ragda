@@ -1,0 +1,3 @@
+IOTCM "RefineWideHole.agda" None Indirect (Cmd_load "RefineWideHole.agda" [])
+IOTCM "RefineWideHole.agda" None Indirect (Cmd_refine 0 noRange "f (g ?)")
+IOTCM "RefineWideHole.agda" None Indirect (Cmd_refine 1 noRange "h ? (g ?)")

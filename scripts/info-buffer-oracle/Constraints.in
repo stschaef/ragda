@@ -1,0 +1,3 @@
+IOTCM "Constraints.agda" None Indirect (Cmd_load "Constraints.agda" [])
+IOTCM "Constraints.agda" None Indirect (Cmd_constraints AsIs)
+IOTCM "Constraints.agda" None Indirect (Cmd_constraints Normalised)

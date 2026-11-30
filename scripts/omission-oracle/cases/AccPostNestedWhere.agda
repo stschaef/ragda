@@ -1,0 +1,19 @@
+module AccPostNestedWhere where
+open import Agda.Builtin.Equality
+postulate
+  A : Set
+  op : A → A → A
+data Unit : Set where
+  tt : Unit
+g : Set
+g = Unit
+  where
+  T : Set
+  T = _
+  k : Unit
+  k = tt
+    where
+    f : T → A → A
+    f tt x = op x x
+  T-def : T ≡ Unit
+  T-def = refl

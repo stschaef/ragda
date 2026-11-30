@@ -1,0 +1,11 @@
+v1 : V Nat 1
+v1 = cons 3 nil
+
+macro
+  nr : Term → TC ⊤
+  nr hole = bindTC (withReconstructed true (normalise (def (quote v1) []))) λ t →
+            bindTC (quoteTC t) λ q → unify hole q
+
+t : nr ≡ tcon (quote cons) (arg hid tNat ∷ arg hid (tlit (nat 0)) ∷ arg vis (tlit (nat 3)) ∷
+                            arg vis (tcon (quote nil) (arg hid tNat ∷ [])) ∷ [])
+t = refl

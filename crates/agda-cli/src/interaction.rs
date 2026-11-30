@@ -1,0 +1,774 @@
+//! The editor protocol, wired to the front end.
+//!
+//! `Agda.Main`'s `getInteractor` picks an *interactor* — the Emacs protocol
+//! (`--interaction`), the JSON protocol (`--interaction-json`) or the GHCi-like
+//! REPL (`-I`) — and runs it instead of type checking a file named on the
+//! command line.  The first two are `agda_driver::interaction::agda_top`'s
+//! `mimicGHCi` and `jsonREPL`; this module is the glue that hands them the one
+//! thing that crate deliberately does not have, namely a way to *load a file*.
+//!
+//! # What `Cmd_load` can and cannot say
+//!
+//! [`PipelineLoader`] runs [`crate::pipeline::run`], the same staged front end
+//! `ragda File.agda` runs, and translates its verdict into an
+//! [`interaction_top::LoadResult`]:
+//!
+//! | `pipeline::Outcome` | `LoadResult` | What the editor sees |
+//! |---|---|---|
+//! | `Failed { text }` | `Rejected` | Agda's own diagnostic in `*Error*` |
+//! | `Unsupported { stage, detail }` | `Undecided` | "not implemented in this port", naming the stage |
+//! | `Ok { .. }` and the file has no hole | `Checked` | `(agda2-status-action "Checked")`, `*All Done*`, `'()` |
+//! | the file has a hole | `Undecided` | a hole makes the verdict `Unsupported` (`checkSolvedMetas`), so this is the row above |
+//!
+//! The last two rows are one decision, and the decision is about **two
+//! different claims**.
+//!
+//! `(agda2-status-action "Checked")` is a claim about the *module*.
+//! [`crate::typecheck::Verdict::Checked`] carries a certificate that all six
+//! post-passes `errorWarnings` covers are discharged, and
+//! [`crate::pipeline::run`] only reports `Outcome::Ok` after `certifiable` has
+//! agreed as well, so that claim has exactly the evidence the command-line
+//! front end has.  `ragda File.agda` exiting 0 and `Cmd_load File.agda`
+//! saying `Checked` are now, deliberately, the same statement — an
+//! interaction command cannot certify a module the checker would not, and
+//! cannot refuse one it would.
+//!
+//! `((last . 1) . (agda2-goals-action '()))` is a claim about the *file's
+//! holes*, and the certificate is now evidence for one half of it.
+//!
+//! Interaction points **are** registered: the scope checker allocates an
+//! `InteractionId` per `?` (`ScopeM::register_interaction_point`), the driver
+//! replays them into the type checker before it checks the module
+//! (`agda_tc::meta_vars::register_interaction_points`),
+//! `rules::term::check_question_mark` connects each one to its metavariable,
+//! and the certificate's `checkSolvedMetas` row refuses the module if any
+//! point is left unsolved — which, in a batch run, is every point, because
+//! that is exactly what `getUnsolvedInteractionMetas` reports and why `agda`
+//! 2.9.0 exits 42 on a file with a hole in it.  So a `Checked` verdict now
+//! *implies* the file has no holes, and the empty goal list follows from it.
+//!
+//! [`no_interaction_points`] is nevertheless still consulted, and still
+//! refuses unless the file contains neither `?` nor `{!`, the only two
+//! spellings of a hole in `Agda.Syntax.Parser.Lexer`.  It is kept because it
+//! is a proof about the *file* rather than about the checker: it is
+//! independent of every line above, it over-refuses on a `?` in a comment, and
+//! it can never under-refuse.  Two independent reasons to say `'()` are worth
+//! more than one, and this one costs a `String::find`.
+//!
+//! # Why this does not use `typecheck::check_keeping_state`
+//!
+//! [`crate::typecheck::check_keeping_state`] hands back the `TCState` the
+//! elaborator built, so the interaction points *are* reachable from here: one
+//! could pull the open metas out of it and answer `Cmd_load` with a goal list.
+//! That is precisely the wrong-accept this project forbids, and its own doc
+//! comment says so — "the state is the evidence, not a licence".  The state
+//! after an `Unsupported` verdict is the state of a check that stopped early:
+//! its meta store is missing every goal in every declaration the elaborator
+//! never reached, and termination, coverage and confluence never ran over the
+//! ones it did.  A goal list drawn from it would be *short*, not empty, which
+//! is worse still — an editor would show the user three holes when their file
+//! has nine, and they would believe the other six were solved.  So `Cmd_load`
+//! goes through `pipeline::run`, which returns an `Outcome` and no state.
+//! That stays true now that the success arm exists: a `Checked` verdict says
+//! the *module* is sound, not that this file's interaction points have been
+//! enumerated, and the two are different claims.
+
+mod loaded;
+
+use agda_driver::interaction::agda_top;
+use agda_driver::interaction::interaction_top::{FileLoader, LoadResult, LoadedHandle, Session};
+use crate::options::Invocation;
+use crate::pipeline::Outcome;
+
+/// A [`FileLoader`] backed by this binary's front-end pipeline.
+pub struct PipelineLoader {
+    /// `optionsOnReload`: the command line the session was started with, kept
+    /// unparsed so that a `Cmd_load`'s own `argv` can be layered on top of it
+    /// by the *same* option parser rather than a second, subtly different one.
+    program_name: String,
+    base_args: Vec<String>,
+    /// The parsed form of `base_args`, for the common case of an `argv`-free
+    /// load.
+    base: Invocation,
+    /// [`FileLoader::set_highlighting`]: log the next load's highlighting.
+    highlighting: bool,
+}
+
+impl PipelineLoader {
+    pub fn new(program_name: String, base_args: Vec<String>, base: Invocation) -> PipelineLoader {
+        PipelineLoader {
+            program_name,
+            base_args,
+            base,
+            highlighting: false,
+        }
+    }
+}
+
+impl FileLoader for PipelineLoader {
+    fn set_highlighting(&mut self, on: bool) {
+        self.highlighting = on;
+    }
+
+    fn take_running_info(&mut self) -> Vec<(i32, String)> {
+        crate::take_running_info()
+            .into_iter()
+            .map(|(level, msg)| (level as i32, msg))
+            .collect()
+    }
+
+    fn load(&mut self, file: &str, argv: &[String]) -> LoadResult {
+        // `cmd_load'`: `runOptM $ parseBackendOptions backends argv opts0`,
+        // where `opts0 = optionsOnReload` — the options the session started
+        // with — followed by `setCommandLineOptions'`.  Appending `argv` to
+        // the original command line and re-running the parser is the same
+        // thing for this option table, where every flag is a fold over the
+        // defaults in argument order.  `test/interaction` uses this: 25 of the
+        // 465 scripts load with `["-i.","-i.."]` or `["--ignore-interfaces"]`.
+        let mut inv = if argv.is_empty() {
+            self.base.clone()
+        } else {
+            let mut args = self.base_args.clone();
+            args.extend(argv.iter().cloned());
+            match crate::options::parse(&self.program_name, &args) {
+                // `cmd_load'` follows `parseBackendOptions backends argv opts0`
+                // with `TCM.setCommandLineOptions' root`, which is where
+                // `setLibraryPaths` runs.  The re-parse starts from the raw
+                // command line, so the library include paths `main::run`
+                // resolved for `self.base` are *not* in this value and have to
+                // be resolved again — otherwise a load that carries its own
+                // `argv` (25 of the 465 `test/interaction` scripts do) would
+                // silently lose the project's `.agda-lib`.
+                #[cfg(feature = "libraries")]
+                Ok(mut i) => {
+                    if let Err(why) = crate::libraries::set_library_paths(&mut i) {
+                        return LoadResult::Undecided { detail: why };
+                    }
+                    i
+                }
+                #[cfg(not(feature = "libraries"))]
+                Ok(i) => i,
+                // Upstream is `typeError $ OptionError err`, a real Agda
+                // error.  We do not have its `TypeError` rendering, so this is
+                // the refusing arm rather than a diagnostic we made up.
+                Err(e) => {
+                    return LoadResult::Undecided {
+                        detail: format!(
+                            "the options this load carries ({}) are not accepted: {}",
+                            argv.join(" "),
+                            e.0
+                        ),
+                    }
+                }
+            }
+        };
+        inv.agda.input_file = Some(std::path::PathBuf::from(file));
+        inv.ragda.interaction_load = true;
+        inv.ragda.interaction_highlighting = self.highlighting;
+        // Nothing an earlier load left unreported belongs to this one, nor
+        // any highlighting an earlier load logged and left untaken.
+        let _ = crate::take_running_info();
+        let _ = crate::typecheck::take_highlighting();
+        let _ = crate::warnings::take_interaction_warnings();
+
+        match crate::pipeline::run(&inv) {
+            Outcome::Failed { text, .. } => {
+                if let Some(why) = load_error_not_rendered(&text) {
+                    return LoadResult::Undecided { detail: why };
+                }
+                let jump_to = jump_target(&text);
+                LoadResult::Rejected {
+                    message: text,
+                    jump_to,
+                    highlighting: crate::typecheck::take_highlighting(),
+                }
+            }
+            Outcome::Unsupported { stage, detail } => LoadResult::Undecided {
+                detail: format!("{}: {detail}", stage.name()),
+            },
+            // `Verdict::Goals`, rendered by `pipeline::render_goals`.  The
+            // warnings of such a load are printed inside the goal buffer
+            // under `———— Warnings ———` (`formatWarningsAndErrors`), from the
+            // rendering the batch success report prints
+            // ([`interaction_warnings`]).
+            Outcome::Goals(g) => {
+                let warnings = interaction_warnings(&g.warnings);
+                // An error warning in the `———— Error ———` block is not kept
+                // for the listings that follow either.
+                let warned = !warnings.is_empty() || g.error_warnings;
+                // A module left with unsolved constraints keeps its state as
+                // well: the goal listings that follow re-print the
+                // `———— Error ———` block from the live constraints
+                // (`Loaded::metas`), and a goal's context, whose
+                // `———— Constraints ———` section is not rendered, refuses
+                // while any is live (`check_goal_sections`).
+                let highlighting = crate::typecheck::take_highlighting();
+                let give_hl = loaded::GiveHlContext::of_load(crate::pipeline::take_load_files());
+                let loaded = g.state.take().map(|state| {
+                    LoadedHandle(Box::new(loaded::Loaded::new(state, warned, give_hl)))
+                });
+                let mut goals = g.visible;
+                goals.extend(g.hidden);
+                LoadResult::Goals {
+                    goals,
+                    interaction_points: g
+                        .interaction_points
+                        .into_iter()
+                        .map(|i| agda_syntax::common::InteractionId(i as _))
+                        .collect(),
+                    warnings,
+                    errors: g.errors,
+                    module: None,
+                    loaded,
+                    highlighting,
+                }
+            }
+            // The success arm.  `pipeline::run` reaches it only through
+            // `Verdict::Checked` *and* `certifiable`, so the module half of the
+            // answer is already evidenced; `no_interaction_points` supplies
+            // the other half.  See the module docs.
+            Outcome::Ok { stdout } => match no_interaction_points(file) {
+                Err(why) => LoadResult::Undecided { detail: why },
+                // Answered from the module's interface: its highlighting and
+                // warnings as recorded, and the state the commands that
+                // follow need checked for when one of them asks.
+                #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
+                Ok(()) if crate::pipeline::replayed_pending() => {
+                    let r = crate::pipeline::take_replayed().expect("replayed_pending");
+                    let warnings = match crate::warnings::take_interaction_warnings() {
+                        Some(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
+                        _ => Vec::new(),
+                    };
+                    let mut again = inv.clone();
+                    again.ragda.interaction_no_replay = true;
+                    again.ragda.interaction_highlighting = false;
+                    // Nothing on disk changes: the interfaces this answer
+                    // was read from stay as they are.
+                    again.ragda.option_words.push("--no-write-interfaces".to_owned());
+                    let warned = r.warned;
+                    let build = Box::new(move || -> Option<loaded::Loaded> {
+                        let out = crate::pipeline::run(&again);
+                        let _ = crate::take_running_info();
+                        let _ = crate::typecheck::take_highlighting();
+                        let _ = crate::warnings::take_interaction_warnings();
+                        let state = match out {
+                            Outcome::Ok { .. } => crate::pipeline::take_loaded_on_success(),
+                            _ => None,
+                        };
+                        let give_hl = loaded::GiveHlContext::of_load(crate::pipeline::take_load_files());
+                        state.map(|s| loaded::Loaded::new(s, warned, give_hl))
+                    });
+                    LoadResult::Checked {
+                        warnings,
+                        module: None,
+                        loaded: Some(LoadedHandle(Box::new(loaded::Deferred::new(
+                            build,
+                            r.show,
+                            r.module_paths.clone(),
+                        )))),
+                        highlighting: None,
+                        replayed: Some(agda_driver::interaction::interaction_top::Replayed {
+                            info: r.info,
+                            module_paths: r.module_paths,
+                        }),
+                    }
+                }
+                Ok(()) => {
+                    // The same set, joined as the buffer joins it
+                    // (`prettyTCWarnings`), when the run rendered one.
+                    let warnings = match crate::warnings::take_interaction_warnings() {
+                        Some(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
+                        _ => interaction_warnings(&stdout),
+                    };
+                    let warned = !warnings.is_empty();
+                    let highlighting = crate::typecheck::take_highlighting();
+                    let give_hl = loaded::GiveHlContext::of_load(crate::pipeline::take_load_files());
+                    LoadResult::Checked {
+                        warnings,
+                        module: None,
+                        loaded: crate::pipeline::take_loaded_on_success().map(|state| {
+                            LoadedHandle(Box::new(loaded::Loaded::new(state, warned, give_hl)))
+                        }),
+                        highlighting,
+                        replayed: None,
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// The warnings of a successful load, for `Info_AllGoalsWarnings`.
+///
+/// The batch success report (`crate::warnings::on_success`) prints the
+/// benign warnings twice — once as the module finishes
+/// (`reportWarningsForModule`) and once more after
+/// `delimiter "All done; warnings encountered"` (`printAccumulatedWarnings`,
+/// `Agda.Main`).  Neither happens in an interaction load: `Cmd_metas` shows
+/// the warnings once, in the `*All Warnings*` buffer.  So the block after
+/// the delimiter is the list.
+fn interaction_warnings(stdout: &str) -> Vec<String> {
+    const DELIM: &str = "———— All done; warnings encountered";
+    let body = match stdout.find(DELIM) {
+        Some(i) => match stdout[i..].find('\n') {
+            Some(j) => &stdout[i + j..],
+            None => "",
+        },
+        None => stdout,
+    };
+    let body = body.trim();
+    if body.is_empty() {
+        vec![]
+    } else {
+        vec![body.to_owned()]
+    }
+}
+
+/// Proof obligation for [`LoadResult::Checked`]: the file has no interaction
+/// points.
+///
+/// # Why this is a text scan and not a parse
+///
+/// `Agda.Syntax.Parser.Lexer` has exactly two rules that make an interaction
+/// point:
+///
+/// ```text
+/// <0,code> "{!"           { hole }
+/// <0,code> "?"            { symbol SymQuestionMark }
+/// ```
+///
+/// so every interaction point in a source file *contains* one of the two
+/// substrings `{!` and `?`.  The converse does not hold — a `?` in a name
+/// (`is-decidable?`), a comment, a string literal or literate prose is not a
+/// hole — and in library code it often fails: 180 of 1420 library modules
+/// sampled (2026-11-28) were refused on it, none with a hole.  So a text
+/// that contains either spelling is then lexed ([`lexes_a_hole`]), and only
+/// a `SymQuestionMark` token refuses; anything the lexer does not take, or a
+/// literate file under either Markdown reading, still refuses.
+///
+/// # What it does not cover, and why that is sound
+///
+/// Holes in an *imported* module are not visible here, and this scan does not
+/// walk the loaded cone.
+///
+/// The argument that used to stand here was that they cannot arise, because
+/// `certifiable`'s `D::Import` arm refused a module with any import at all,
+/// so the file *was* the whole load.  **That is no longer true**: the import
+/// cone has been discharged and `ragda File.agda` exits 0 on a module with
+/// imports (`test/interaction/BeforeSpaces` is the measured instance).  The
+/// conclusion survives, but for a different reason, and the different reason
+/// is the one to rely on:
+///
+/// * This function is never reached for a load whose cone has a hole in it.
+///   It is called only on `Outcome::Ok`, which needs a
+///   `Verdict::Checked` certificate, whose `checkSolvedMetas` row counts
+///   unsolved interaction *points* over everything the load checked — and a
+///   `?` anywhere in the cone leaves one, because the scope checker registers
+///   a point per `?` and `getInteractionMetas` never looks at the
+///   instantiation.  So the case this scan would have to catch cannot occur:
+///   the load has already been refused.
+///   `scripts/interaction-oracle.sh`'s `RejHoleInImportedModule` is the
+///   must-fail that holds this, and it is checked against `agda` 2.9.0, which
+///   refuses that load too.
+/// * What the scan therefore adds is a second, independent reason for the
+///   *file* half of the answer, one that does not depend on any of the
+///   above — a `String::find` over the text the user is looking at.  Two
+///   independent reasons to say `'()` are worth more than one.
+///
+/// Asserted by `interaction_load_does_not_certify_a_file_with_a_hole` in
+/// `tests` for the single-file half, and by the oracle for the cone.
+fn no_interaction_points(file: &str) -> Result<(), String> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        // A file the front end just read and we cannot: report "cannot say"
+        // rather than assume the good case.
+        Err(e) => {
+            return Err(format!(
+                "the loaded file could not be re-read to check it for holes: {e}"
+            ))
+        }
+    };
+    if let Some(what) = hole_marker(&text).filter(|_| lexes_a_hole(file, &text)) {
+        return Err(format!(
+            "the module type checked, but the file contains `{what}` and this \
+             port registers and counts interaction points without enumerating \
+             them, so it cannot say what the goal list is"
+        ));
+    }
+    Ok(())
+}
+
+/// Does the lexer make an interaction point of anything in this file?  Asked
+/// only when [`hole_marker`] found one of the two spellings somewhere in the
+/// text, which in a library module is mostly a `?` inside a name
+/// (`is-decidable?`), a comment, a string or the prose of a literate file —
+/// none of them a hole.
+///
+/// Both lexer rules make `TokSymbol SymQuestionMark` (`hole` returns it for
+/// `{! … !}` too), so the question is whether that token occurs in the code.
+/// The code is what `parseFile` hands the lexer: the file itself, or for a
+/// literate file its `illiterate` code layers.  A Markdown file is lexed
+/// under both readings of `--md-only-agda-blocks`, so that the answer does
+/// not depend on which one this load used; and anything that does not lex,
+/// or a file of no known extension, counts as having a hole.  Every failure
+/// is the "cannot say" answer.
+///
+/// That this is the same lexer the scope checker's interaction points come
+/// from does not cost the second reason its independence from the
+/// certificate: what the certificate counts is the scope checker's and type
+/// checker's interaction metas, and what this reads is the token stream
+/// alone.
+fn lexes_a_hole(file: &str, text: &str) -> bool {
+    #[cfg(feature = "scope")]
+    {
+        use agda_syntax::parser::literate;
+        use agda_syntax::parser::tokens::{Symbol, Token};
+        let codes: Vec<String> = if file.ends_with(".agda") {
+            vec![text.to_owned()]
+        } else {
+            let mut v = Vec::new();
+            for md_only in [false, true] {
+                let ps = literate::literate_processors(md_only);
+                let Some((_, (p, _))) = ps.iter().find(|(e, _)| file.ends_with(e.as_str())) else {
+                    return true;
+                };
+                v.push(literate::illiterate(&p(agda_syntax::position::Position::START, text)));
+            }
+            v
+        };
+        for code in &codes {
+            let lexer = agda_syntax::parser::lexer::Lexer::new(
+                agda_syntax::position::SrcFile::NONE,
+                code,
+                agda_syntax::parser::monad::ParseFlags { keep_comments: false },
+            );
+            let Ok(tokens) = agda_syntax::parser::grammar::tokens_parser(lexer) else {
+                return true;
+            };
+            if tokens.iter().any(|t| matches!(t, Token::TokSymbol(Symbol::SymQuestionMark, _))) {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(feature = "scope"))]
+    {
+        let _ = (file, text);
+        true
+    }
+}
+
+/// The first of the two hole spellings that occurs in `text`, if either does.
+fn hole_marker(text: &str) -> Option<&'static str> {
+    let q = text.find('?');
+    let h = text.find("{!");
+    match (q, h) {
+        (None, None) => None,
+        (Some(_), None) => Some("?"),
+        (None, Some(_)) => Some("{!"),
+        (Some(a), Some(b)) => Some(if a <= b { "?" } else { "{!" }),
+    }
+}
+
+/// `tellEmacsToJumpToError`'s argument, recovered from the rendered message.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream takes `getRange e` off the `TCErr` itself and reads `posPos` out
+/// of its start position.  [`Outcome::Failed`] carries only the rendered text,
+/// so we read the location back out of the `PATH:LINE.COL...:` prefix that
+/// [`crate::report::Diagnostic`] wrote there, and convert line/column into the
+/// character offset Agda counts (from 1).  The round trip is exact whenever
+/// the prefix is exact, and yields `None` — upstream's answer for a rangeless
+/// error — whenever it is not.
+///
+pub(crate) fn jump_target(rendered: &str) -> Option<(String, u32)> {
+    jump_target_(rendered)
+}
+
+/// Is a batch rejection one whose interaction answer is *not* the batch
+/// error in an `*Error*` buffer?  `Some(why)` refuses the load.
+///
+/// * An **error warning** (`errorWarnings`, `Interaction/Options/
+///   Warnings.hs:166`) does not abort an interaction load: upstream finishes
+///   the load and lists it under `*All Errors*` / `*All Goals, Errors*`
+///   (`test/interaction/Issue639`, `Issue1169`, `Issue8139`), where the
+///   batch run (`--interaction` aside) exits with it as an error.  And this
+///   port's `[TerminationIssue]` is a bare tag, with the first real error
+///   of the module possibly elsewhere (`Issue3416`).
+/// * `[ClashingDefinition]` is rendered without upstream's "Previous
+///   definition …" part (`explainWhyInScope`; `Issue8105`).
+fn load_error_not_rendered(rendered: &str) -> Option<String> {
+    const NOT_RENDERED: &[&str] = &[
+        // `errorWarnings`.
+        "CoverageIssue",
+        "InvalidCharacterLiteral",
+        "MissingDefinitions",
+        "MissingDataDeclaration",
+        "NotAllowedInMutual",
+        "NotStrictlyPositive",
+        "ConstructorDoesNotFitInData",
+        "OverlappingTokensWarning",
+        "PragmaCompiled",
+        "RecursiveRecordNeedsInductivity",
+        "SafeFlagPostulate",
+        "SafeFlagPragma",
+        "SafeFlagNonTerminating",
+        "SafeFlagTerminating",
+        "SafeFlagWithoutKFlagPrimEraseEquality",
+        "SafeFlagNoPositivityCheck",
+        "SafeFlagPolarity",
+        "SafeFlagNoUniverseCheck",
+        "SafeFlagInjective",
+        "SafeFlagNoCoverageCheck",
+        "TerminationIssue",
+        "TooManyArgumentsToSort",
+        "UnsolvedMetaVariables",
+        "UnsolvedInteractionMetas",
+        "UnsolvedConstraints",
+        "InfectiveImport",
+        "CoInfectiveImport",
+        "RewriteNonConfluent",
+        "RewriteMaybeNonConfluent",
+        "RewriteAmbiguousRules",
+        "RewriteMissingRule",
+        "LocalRewriteOutsideTelescope",
+        "InferredLocalRewrite",
+        "TopLevelPolarity",
+        "MismatchedBrackets",
+        "HiddenNotInArgumentPosition",
+        "InstanceNotInArgumentPosition",
+        "MacroInLetBindings",
+        "AbstractInLetBindings",
+        "IllegalDeclarationInDataDefinition",
+        "UnknownNamesInFixityDecl",
+        "UnknownNamesInPolarityPragmas",
+        // Rendered differently.
+        "ClashingDefinition",
+    ];
+    // The nicifier's `unsafeDeclarationWarning`s (`Concrete/Definitions/
+    // Errors.hs:282-296`) are *not* deferred under `--safe`: `niceDecls`
+    // partitions them out and raises them as an error on the spot, so the
+    // interaction load answers `*Error*` exactly as the batch run does
+    // (`scripts/load-warnings-oracle.sh`'s `PassSafeNonTerminating`).  Only a
+    // lone one: upstream raises the ones of a single `niceDecls` call, where
+    // this port reports every one of the module (`test/Fail/Issue2250-2`).
+    const RAISED_BY_NICE_DECLS: &[&str] = &[
+        "SafeFlagInjective",
+        "SafeFlagNoCoverageCheck",
+        "SafeFlagNoPositivityCheck",
+        "SafeFlagNoUniverseCheck",
+        "SafeFlagNonTerminating",
+        "SafeFlagPolarity",
+        "SafeFlagTerminating",
+    ];
+    let errors = rendered.lines().filter(|l| l.contains("error: [")).count();
+    for line in rendered.lines() {
+        let Some((_, rest)) = line.split_once("error: [") else {
+            continue;
+        };
+        let Some((tag, _)) = rest.split_once(']') else {
+            continue;
+        };
+        if errors == 1 && RAISED_BY_NICE_DECLS.contains(&tag) {
+            continue;
+        }
+        if NOT_RENDERED.contains(&tag) {
+            return Some(format!(
+                "the load fails with error: [{tag}], which an interaction load does not \
+                 report as this error (an error warning is listed under *All Errors* \
+                 after the load completes, or the rendering differs from agda's)"
+            ));
+        }
+    }
+    None
+}
+
+fn jump_target_(rendered: &str) -> Option<(String, u32)> {
+    let first = rendered.lines().next()?;
+    // `instance HasRange ParseError`'s `ReadFileError{}` arm is
+    // `posToRange p p where p = startPos (Just errPath)`, i.e. the very start
+    // of the file that could not be read — which has no `LINE.COL` prefix to
+    // parse, because `pretty ReadFileError` prints the path as prose.  See
+    // `crate::report::cannot_read_file` for the exact shape, and
+    // `test/interaction/FileNotFound` for the golden.
+    if let Some(path) = first.strip_prefix("Cannot read file ") {
+        return Some((path.to_owned(), 1));
+    }
+    // `PATH:LINE.COL`, then optionally `-...`, then `: error: [Name]`.  The
+    // path may contain colons on some systems, so split at the *last* colon
+    // that is followed by a digit-dot-digit.
+    let head = first.split(": error:").next()?;
+    let (path, pos) = head.rsplit_once(':')?;
+    let (line, col) = pos.split_once('.')?;
+    // A multi-line range prints `LINE.COL-LINE.COL`; a same-line one prints
+    // `LINE.COL-COL`.  Either way the start is what we want.
+    let col = col.split('-').next()?;
+    let line: u32 = line.parse().ok()?;
+    let col: u32 = col.parse().ok()?;
+    // Read as upstream's `readTextFile` reads it (`Utils/IO/UTF8.hs:70`): BOM
+    // stripped, every line separator normalised to `\n`, so a CRLF file
+    // counts each line break once (`test/interaction/Issue6398`).
+    let text = agda_utils::utf8::decode_text(&std::fs::read(path).ok()?)?;
+    Some((path.to_owned(), char_offset(&text, line, col)))
+}
+
+/// The 1-based character offset of `line`/`col` (both 1-based) in `text`.
+///
+/// `Agda.Syntax.Position`'s `posPos` counts characters, not bytes, and starts
+/// at 1; `startPos` is `Pn _ 1 1 1`.
+fn char_offset(text: &str, line: u32, col: u32) -> u32 {
+    let mut pos: u32 = 1;
+    let mut l: u32 = 1;
+    for c in text.chars() {
+        if l == line {
+            return pos + (col - 1);
+        }
+        if c == '\n' {
+            l += 1;
+        }
+        pos += 1;
+    }
+    pos
+}
+
+/// Run the interactor the command line asked for.  Returns the process's exit
+/// code.
+///
+/// `mimicGHCi`/`jsonREPL` read commands until end of input, so this returns
+/// when stdin closes or a `Cmd_exit` arrives.
+pub fn run(
+    program_name: &str,
+    args: &[String],
+    inv: &Invocation,
+    json: bool,
+) -> i32 {
+    // `Cmd_show_version` reports the Agda version the protocol implements, not
+    // this port's own version: the Emacs mode compares it against what it
+    // expects to talk to, and `crate::AGDA_VERSION` is the release this port
+    // tracks.  `ragda --version` still says `Ragda version 0.1.0` on the first
+    // line, so nothing here hides which binary is running.
+    let mut session = Session::new(crate::AGDA_VERSION);
+    // `optMdOnlyAgdaBlocks`, which `generateTokenInfoFromSource` reads.
+    session.md_only_agda_blocks = inv.agda.md_only_agda_blocks;
+    // `wantBufferHighlighting`.
+    session.buffer_highlighting =
+        !matches!(inv.agda.diagnostics_colour, crate::options::DiagnosticsColours::NeverColour);
+    let mut loader =
+        PipelineLoader::new(program_name.to_owned(), args.to_vec(), inv.clone());
+    // `optExitOnError`, which `interact'` and `handleErr` read.
+    let exit_on_error = inv.agda.exit_on_error;
+
+    let outcome = if json {
+        agda_top::json_repl(&mut session, &mut loader, exit_on_error)
+    } else {
+        agda_top::mimic_ghci(&mut session, &mut loader, exit_on_error)
+    };
+
+    match outcome {
+        Ok(agda_top::Outcome::Done) => crate::exit_code::SUCCESS,
+        // `interact'`: a line `parseIOTCM` rejects.
+        Ok(agda_top::Outcome::CommandError) => {
+            crate::exit_code::AgdaError::CommandError.to_int()
+        }
+        // `handleErr`.
+        Ok(agda_top::Outcome::TCMError) => crate::exit_code::AgdaError::TCMError.to_int(),
+        // The transcript already carries the refusal; the exit code must not
+        // claim the verdict `handleErr` would have exited with.
+        Ok(agda_top::Outcome::Unimplemented) => {
+            eprintln!(
+                "{}",
+                crate::pipeline::unimplemented_line(
+                    crate::pipeline::Stage::TypeCheck,
+                    "an interaction command this port cannot answer, under --interaction-exit-on-error",
+                )
+            );
+            crate::exit_code::RagdaError::Unimplemented.to_int()
+        }
+        // A broken pipe is how an editor that went away looks; upstream's
+        // `mimicGHCi` dies the same way.
+        Err(e) => {
+            eprintln!("{}: {e}", crate::PROGRAM_NAME);
+            crate::exit_code::AgdaError::UnknownError.to_int()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`lexes_a_hole`]: a `?` or `{! !}` the lexer makes a point of
+    /// refuses; a `?` in a name, a comment, a string or literate prose does
+    /// not.
+    #[test]
+    #[cfg(feature = "scope")]
+    fn a_hole_is_a_token_not_a_character() {
+        let holes = [
+            ("A.agda", "module A where\nx : Set₁\nx = ?\n"),
+            ("A.agda", "module A where\nx : Set₁\nx = {! Set !}\n"),
+            ("A.lagda.md", "# t ?\n```agda\nmodule A where\nx : Set₁\nx = ?\n```\n"),
+            ("A.lagda", "prose ?\n\\begin{code}\nmodule A where\nx = {! !}\n\\end{code}\n"),
+        ];
+        for (f, t) in holes {
+            assert!(hole_marker(t).is_some(), "{f}: {t}");
+            assert!(lexes_a_hole(f, t), "a hole not found in {f}: {t}");
+        }
+        let none = [
+            ("A.agda", "module A where\nis-x? : Set₁\nis-x? = Set\n"),
+            ("A.agda", "module A where\n-- why?\n{- {! not a hole !} -}\nx = \"?\"\n"),
+            ("A.lagda.md", "# what?\n```agda\nmodule A where\n```\nand {! this !}\n"),
+            ("A.lagda", "is it?\n\\begin{code}\nmodule A where\n\\end{code}\n"),
+        ];
+        for (f, t) in none {
+            assert!(hole_marker(t).is_some(), "{f}: {t}");
+            assert!(!lexes_a_hole(f, t), "a hole found in {f}: {t}");
+        }
+        // Unknown extension: cannot say.
+        assert!(lexes_a_hole("A.txt", "?"));
+    }
+
+    #[test]
+    fn char_offset_counts_characters_from_one() {
+        assert_eq!(char_offset("abc\ndef\n", 1, 1), 1);
+        assert_eq!(char_offset("abc\ndef\n", 1, 3), 3);
+        assert_eq!(char_offset("abc\ndef\n", 2, 1), 5);
+        assert_eq!(char_offset("abc\ndef\n", 2, 3), 7);
+        // Not bytes: a three-byte character still advances the count by one.
+        assert_eq!(char_offset("λ→\nx", 2, 1), 4);
+    }
+
+    #[test]
+    fn jump_target_reads_back_a_rendered_range() {
+        let dir = std::env::temp_dir().join(format!("ragda-jump-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("F.agda");
+        std::fs::write(&f, "-- x\nfoo : Set\nfoo = b\n").unwrap();
+        let p = f.to_string_lossy().into_owned();
+
+        // Same-line range, `LINE.COL-COL`.
+        let msg = format!("{p}:3.7-8: error: [NotInScope]\nNot in scope: b");
+        assert_eq!(jump_target(&msg), Some((p.clone(), 22)));
+
+        // A point range, and a multi-line one, parse the same start.
+        assert_eq!(
+            jump_target(&format!("{p}:1.1: error: [X]\nm")),
+            Some((p.clone(), 1))
+        );
+        assert_eq!(
+            jump_target(&format!("{p}:2.1-3.4: error: [X]\nm")),
+            Some((p.clone(), 6))
+        );
+
+        // No range: upstream sends no jump either.
+        assert_eq!(jump_target("error: [X]\nm"), None);
+
+        // `ReadFileError`: the start of the file that could not be read.
+        assert_eq!(
+            jump_target("Cannot read file NoSuch.agda\nError: ..."),
+            Some(("NoSuch.agda".to_owned(), 1))
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

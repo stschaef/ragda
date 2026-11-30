@@ -1,0 +1,6 @@
+-- Two record splits stacked: `fr` splits `R` and its right-hand side calls `f`,
+-- which splits `P`.  Both have to become eta branches, and the outer one has to
+-- be translated *after* its subtree, which is the bottom-up order upstream's
+-- `loops` uses (`traverse loop conMap` before the `Map.toList conMap` test).
+neutral : (r : R) -> fr r == one (inner r)
+neutral r = refl

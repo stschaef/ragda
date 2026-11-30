@@ -1,0 +1,6 @@
+-- The plainest `with`: one visible with-expression, two with-clauses, the
+-- parent's patterns repeated verbatim.
+f : Bool → Bool
+f x with not x
+f x | true  = true
+f x | false = false

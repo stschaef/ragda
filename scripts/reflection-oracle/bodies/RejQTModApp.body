@@ -1,0 +1,2 @@
+t : quoteTerm (M.f 3) ≡ def (quote M.f) []
+t = refl

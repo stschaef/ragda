@@ -1,0 +1,16 @@
+--opts: --backtracking-instance-search
+-- Both candidates survive their nested search (there *is* an `Inner Bool`),
+-- so backtracking does not disambiguate: ambiguity, as without the flag.
+postulate
+  Inner : Set -> Set
+  instance ib : Inner Bool
+
+instance
+  c1 : {{_ : Inner Bool}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

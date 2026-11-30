@@ -1,0 +1,20 @@
+{-# OPTIONS --cubical #-}
+module AccTranspIxTwiceLine where
+open import Agda.Primitive
+open import Agda.Primitive.Cubical renaming (primTransp to transp; primHComp to hcomp; primComp to comp; primIMax to _∨_; primIMin to _∧_; primINeg to ~_)
+open import Agda.Builtin.Cubical.Path
+open import Agda.Builtin.Nat
+data Vec (X : Set) : Nat → Set where
+  [] : Vec X zero
+  _∷_ : ∀ {n} → X → Vec X n → Vec X (suc n)
+postulate
+  A B : Set
+  p : A ≡ B
+  q : A ≡ A
+  a : A
+  m : Nat
+  r : zero ≡ m
+-- c_trX along a line in the index
+t : (ψ : I) → transp (λ i → Vec A (r i)) i0 (transp (λ i → Vec A zero) i0 [])
+            ≡ transp (λ i → Vec A (r i)) (i0 ∧ ψ) (transp (λ i → Vec A zero) i0 [])
+t ψ = λ _ → transp (λ i → Vec A (r i)) i0 (transp (λ i → Vec A zero) i0 [])

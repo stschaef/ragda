@@ -1,0 +1,19 @@
+-- A goal type mentioning a call of a function defined by `with`.  Printed
+-- AsIs it stays `R (f x)` under both binaries (a reach row); normalised it
+-- would be a stuck call of the generated with-function, which `agda`
+-- displays through its with-display form and the port refuses to print
+-- (`reify_def`, `abs_to_con::is_generated_name`): the name `with-N` must
+-- never reach a goal.
+data Two : Set where
+  tt ff : Two
+
+postulate
+  R : B → Set
+
+f : Two → B
+f x with x
+... | tt = b
+... | ff = b
+
+goalWith : (x : Two) → R (f x)
+goalWith x = ?

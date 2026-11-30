@@ -1,0 +1,1 @@
+unquoteDecl p = declarePostulate (arg vis (quote a)) tNat

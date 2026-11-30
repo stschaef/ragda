@@ -1,0 +1,64 @@
+[package]
+name = "agda-tc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agda-utils.workspace = true
+agda-syntax.workspace = true
+rustc-hash.workspace = true
+indexmap.workspace = true
+smallvec.workspace = true
+# The evaluator needs `Literal::LitNat`'s payload to implement the
+# literal/constructor duality for naturals ("without this, `1000000 + 1`
+# unary-expands").  Same version `agda-syntax` already pins.
+num-bigint = "0.5.1"
+
+[features]
+default = []
+
+# Validate every arena read against a per-slot liveness stamp, and stop the
+# scratch tier from reusing index space, so that a handle outliving its reset
+# point panics instead of silently aliasing an unrelated node.
+#
+# The design requires this mode, and requires it in Wave
+# 0: a scratch id leaking into long-lived state produces a *wrong term*, not a
+# crash, and that is the worst failure mode there is.  The mode is slow and
+# monotonically leaky by construction — never take a peak-RSS measurement from
+# a build with it on.
+arena-paranoia = []
+
+# The force-log invariant, checked at every scratch cut at normal speed: a
+# slot forced in place since the cut's mark must be freed or restored by it
+# (`Terms::cut_check`).  For running whole libraries, which `arena-paranoia`
+# is too slow for.
+cut-check = []
+
+# `Terms::release_persistent_since` (a cone module's persistent-tier garbage,
+# given back once its image is installed in its place) turns the released
+# range into a hole instead of truncating it: its indices are never handed
+# out again and every read of one panics, so a handle that outlived the
+# release crashes instead of silently naming a later term.  Run whole
+# prefixes with it (`--features agda-tc/persistent-poison`); slower reads
+# below a hole, so never measure with it.
+persistent-poison = []
+
+# `RAGDA_SUBST_STATS=1`: count, per calling site, the scratch nodes eager
+# substitution builds and how many of them are ever read afterwards (by
+# anything but another substitution).  Sizes what lazy substitution can
+# save.  Measurement builds only.
+subst-stats = []
+
+# There are deliberately **no dialect features here**.  The porting
+# rules allow a feature to gate "a `pub mod` and a call
+# site, never a field inside a `struct` or `enum`", and rejects
+# compile-time-only dialect selection outright ("kills the single binary and
+# the language server, and puts `#[cfg]` inside core enums").  Subsystem
+# switches are therefore runtime fields of `agda_tc::dialect::DialectPolicy`,
+# threaded through `TCState`.
+#
+# Features for the genuinely detachable *modules* — `TypeChecking::Rewriting`,
+# `TypeChecking::SizedTypes`, `Compiler::*`, `Rules::Positivity` — belong here
+# when those modules land, gating the `pub mod` and its call sites.  None exist
+# yet, so none are declared.

@@ -1,0 +1,8 @@
+-- (B) Agreement on overlaps, pattern-lambda form, negative half.  Twin of
+-- AccOverlapLam differing in exactly one token: the second branch now gives
+-- `Set -> Set`, which is not definitionally `Set`, so the two clauses disagree
+-- on the overlap (i = i1) ∧ (j = i1).
+sys2 : (i j : I) -> Partial (i ∨ (i ∧ j)) Set₁
+sys2 i j = λ { (i = i1)          -> Set
+             ; (i = i1) (j = i1) -> (Set -> Set)
+             }

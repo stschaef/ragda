@@ -1,0 +1,14 @@
+-- INCOHERENT: one non-incoherent candidate survives with an incoherent
+-- one beside it, and the non-incoherent one is chosen (`sinkIncoherent`).
+-- Here the incoherent `gen` is not even more general in a way overlap could
+-- use -- it is simply sunk.
+instance
+  gen : {A : Set} -> Cls A
+  gen = cls (\ _ -> false)
+  {-# INCOHERENT gen #-}
+
+  spec : Cls Bool
+  spec = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

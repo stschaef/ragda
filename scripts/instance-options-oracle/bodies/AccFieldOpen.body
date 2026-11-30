@@ -1,0 +1,15 @@
+-- An `instance` field (Rules/Record.hs:630 addTypedInstance): `open R {{...}}`
+-- copies `fi` as `{{r : R}} -> Cls Bool`, and `r0` supplies the record.
+record R : Set where
+  field
+    instance
+      fi : Cls Bool
+
+open R {{...}}
+
+instance
+  r0 : R
+  r0 = record { fi = cls (\ x -> x) }
+
+w : T (meth true)
+w = unit

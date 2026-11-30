@@ -1,0 +1,14 @@
+-- Twin of AccLhsInstRenamed with a hidden `{y}`: a non-instance name is not
+-- kept as an instance, so `it` has no candidate.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : (x : Nat) {y : Nat} -> x == y -> Nat
+f x {y} refl = it

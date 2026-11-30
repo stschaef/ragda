@@ -1,0 +1,41 @@
+# row                     body              flags               want  agda_tags                       ragda_tags
+#
+# `want`       `ok` = exit 0 under BOTH engines; `no` = non-zero under both.
+# `agda_tags`  the `-W[no]NAME` tags real `agda` 2.9.0 prints, comma separated
+#              in first-appearance order, or `-` for "no warning header".
+# `ragda_tags` the same for this port.
+#
+# The two tag columns are separate on purpose, and a row where they **differ**
+# has to say why right here.  There is exactly one such row today:
+#
+#   RejAbsurdRHSWError -- `agda` promotes the type checker's benign warning to
+#     the rejection and prints it under its own header; this port rejects the
+#     file too, but by *refusing* rather than by promoting, because `-W` is
+#     `Effect::Unhonoured(Stage::TypeCheck)` in `crate::options` and only the
+#     scope checker's warnings reach `crate::pipeline::fatal_warnings`.  The
+#     exit code -- the soundness half -- agrees; the transcript does not, and
+#     writing `AbsurdPatternRequiresAbsentRHS` in the `ragda_tags` column to
+#     make the row look green would be inventing a claim this build does not
+#     make.  Make the type checker's sink feed `fatal_warnings` and this column
+#     becomes equal to the other; until then it records the gap.
+#
+#   AccNestedUnsafePragma -- `agda` raises a second, *benign* warning here,
+#     `UselessPragma`, for the `NO_TERMINATION_CHECK` that has been removed.
+#     This build has no raise site for `UselessPragma` at all (it is one of six
+#     names that `test/Succeed`'s exit-0 cases want and no pass in this build
+#     raises; `Succeed/Issue1137` is the golden for this one).  Writing it in
+#     the `ragda_tags` column would be fabricating a warning no checker pass
+#     made, which is precisely what this suite exists to catch, so the column
+#     records what is actually printed and the gap stays visible.
+#
+AccEmptyWhere             EmptyWhere        -                   ok    EmptyWhere                      EmptyWhere
+AccNoWhere                NoWhere           -                   ok    -                               -
+RejEmptyWhereWErrorLong   EmptyWhere        --warning=error     no    EmptyWhere                      EmptyWhere
+RejEmptyWhereWErrorShort  EmptyWhere        -Werror             no    EmptyWhere                      EmptyWhere
+RejEmptyWhereWErrorSep    EmptyWhere        -W:error            no    EmptyWhere                      EmptyWhere
+AccAbsurdRHS              AbsurdRHS         -                   ok    AbsurdPatternRequiresAbsentRHS  AbsurdPatternRequiresAbsentRHS
+AccAbsurdNoRHS            AbsurdNoRHS       -                   ok    -                               -
+RejAbsurdRHSWError        AbsurdRHS         --warning=error     no    AbsurdPatternRequiresAbsentRHS  -
+RejErrorThenAbsurd        ErrorThenAbsurd   -                   no    -                               -
+AccNestedUnsafePragma     NestedUnsafePragma -                   ok    PragmaNoTerminationCheck,UselessPragma  PragmaNoTerminationCheck
+RejNestedUnsafePragmaSafe NestedUnsafePragma --safe              no    PragmaNoTerminationCheck        PragmaNoTerminationCheck

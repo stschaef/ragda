@@ -1,0 +1,2 @@
+q : quoteTerm a ≡ def (quote b) []
+q = refl

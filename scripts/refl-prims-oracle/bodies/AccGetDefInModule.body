@@ -1,0 +1,10 @@
+module GD (A : Set) where
+  idf : A → A
+  idf x = x
+  macro
+    getDef : Name → Term → TC ⊤
+    getDef n hole = bindTC (getDefinition n) λ d → bindTC (quoteTC d) (unify hole)
+  d₁ : Definition
+  d₁ = getDef idf
+  p : d₁ ≡ function (clause (("x" , arg vis (tvar 0 [])) ∷ []) (arg vis (pvar 0) ∷ []) (tvar 0 []) ∷ [])
+  p = refl

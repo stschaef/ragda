@@ -1,0 +1,14 @@
+-- A field of an instance variable and a global instance at the same class:
+-- two candidates, and upstream reports.  A port without `instanceFields`
+-- sees the global one alone and resolves to it.
+record Wrap : Set where
+  constructor wrap
+  field
+    {{inner}} : Cls Bool
+
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+f : {{w : Wrap}} -> Bool
+f = meth true

@@ -1,0 +1,3 @@
+IOTCM "MakeCaseFlatReveal.agda" None Indirect (Cmd_load "MakeCaseFlatReveal.agda" [])
+IOTCM "MakeCaseFlatReveal.agda" None Indirect (Cmd_make_case 0 noRange "n")
+IOTCM "MakeCaseFlatReveal.agda" None Indirect (Cmd_make_case 1 noRange "n")

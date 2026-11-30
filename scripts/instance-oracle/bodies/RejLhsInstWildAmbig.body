@@ -1,0 +1,15 @@
+-- The kept instance `let` competes with a second instance variable: two
+-- candidates, two solutions, ambiguous upstream.  Without the `let` the
+-- variable `z` is the unique candidate and the file is accepted.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : {{x : Nat}} {{z : Nat}} (y : Nat) -> x == suc y -> Nat
+f y refl = it

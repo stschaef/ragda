@@ -1,0 +1,16 @@
+-- `agda` solves the hole: `lemma`'s body needs `P (g n)` to equal `P (f n)`,
+-- and `f n` unfolds to the hole, so the hole becomes `g n`.  `g` has no
+-- clauses yet when that happens, so the occurs check that looks into the
+-- block's definitions does not see `g n = f n`, and `f → g → f` loops
+-- ([TerminationIssue]).  The `MetaV` arm may take upstream's `return empty`
+-- only for a hole that stays open in both; this row is one where it must
+-- not.
+mutual
+  f : Nat → Nat
+  f n = ?
+
+  lemma : (n : Nat) (P : Nat → Set) → P (g n) → P (f n)
+  lemma n P p = p
+
+  g : Nat → Nat
+  g n = f n

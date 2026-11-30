@@ -1,0 +1,11 @@
+-- The correct half of the proof pair.  `good : b == true`, so rewriting the
+-- goal `T b` by it replaces `b` with `true` and the goal becomes
+-- `T true = Unit`.  `RejProof` is the identical file with `bad` in place of
+-- `good`, so the equality proof is the ONLY difference between the two.
+postulate
+  b    : Bool
+  good : b == true
+  bad  : b == false
+
+f : T b
+f rewrite good = unit

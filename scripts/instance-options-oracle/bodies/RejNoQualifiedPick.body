@@ -1,0 +1,13 @@
+--opts: --no-qualified-instances
+-- AccNoQualifiedPick with the discriminator flipped.
+module M where
+  instance
+    cq : Cls Bool
+    cq = cls (\ x -> x)
+
+instance
+  cu : Cls Bool
+  cu = cls (\ x -> false)
+
+w : T (meth true)
+w = unit

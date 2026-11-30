@@ -1,0 +1,2 @@
+t : primQNameEquality (quote a) (quote a) ≡ false
+t = refl

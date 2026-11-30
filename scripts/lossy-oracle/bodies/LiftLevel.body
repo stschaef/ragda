@@ -1,0 +1,42 @@
+-- **Inferred application types are in whnf** (`implicitCheckedArgs`,
+-- `TypeChecking/Implicit.hs:118-144`, returns `t0' <- reduce t0`).
+--
+-- `Lift∙ j X : Pointed (i ⊔ j)` is inferred as `Σ (Set (i ⊔ j)) λ A → A`, so
+-- `R (Lift∙ j X)` solves `R`'s hidden level through `Σ`'s *sort-derived*
+-- level argument: the solution is the flattened level `i ⊔ j` (a `Level`
+-- term), never the `Def` `_⊔_ i j`.  The first-order approximation only fires
+-- on `Def f =?= Def f`, so it never sees these levels.
+--
+-- With the type kept folded (`Pointed (i ⊔ j)`), `R`'s level was solved
+-- first-order to `_⊔_ i j` and `_⊔_ ℓ ℓ'` (via `Lift∙'`, which swaps the
+-- order) respectively, and checking `r` compared `_⊔_ ?i ?j =?= _⊔_ ℓ ℓ'`
+-- first-order: `?i := ℓ, ?j := ℓ'`, the wrong pairing, after which
+-- `Lift∙ ℓ' ?X = Lift∙ ℓ B` fails.  `agda` 2.9.0 accepts with and without the
+-- flag.  Reduced from cubical `Cubical.Homotopy.Group.Base`.
+open import Agda.Primitive
+
+record Σ {a b} (A : Set a) (B : A → Set b) : Set (a ⊔ b) where
+  constructor _,_
+  field
+    fst : A
+    snd : B fst
+
+Pointed : (ℓ : Level) → Set (lsuc ℓ)
+Pointed ℓ = Σ (Set ℓ) (λ A → A)
+
+postulate
+  Lift∙ : ∀ {ℓ} ℓ' → Pointed ℓ → Pointed (ℓ ⊔ ℓ')
+
+Lift∙' : ∀ {ℓ} ℓ' → Pointed ℓ → Pointed (ℓ' ⊔ ℓ)
+Lift∙' ℓ' A = Lift∙ ℓ' A
+
+postulate
+  R : ∀ {l} → Pointed l → Set
+  S : ∀ {i} j (X : Pointed i) → R (Lift∙ j X) → Set
+
+module _ {ℓ ℓ' : Level} (B : Pointed ℓ') where
+  postulate
+    r : R (Lift∙' ℓ B)
+
+  test : Set
+  test = S _ _ r

@@ -1,0 +1,14 @@
+-- Two goals under the same inserted binder `x` (from `∀ x →` of `TΣ`,
+-- bound by `λ _`), and a binder of the same name inside the goal: the
+-- inserted binder is one Name shared by every goal under it upstream, so
+-- the spelling `stConcreteNames` remembers carries over
+-- (test/interaction/Issue1534's `P (x₂ x₁)`).
+postulate
+  A1 : Set₁
+  P  : A1 → Set₁
+  T  : Set₁ → Set₁
+  Σ' : (X : Set₁) → (X → Set₁) → Set₁
+  TΣ : {X : Set₁} {Y : X → Set₁} → (∀ x → T (Y x)) → T (Σ' X Y)
+
+sharedBinder : T (Σ' Set λ _ → Σ' (A1 → A1) λ f → Σ' (∀ x₁ → P (f x₁)) λ _ → Set)
+sharedBinder = TΣ λ _ → TΣ λ _ → TΣ ?

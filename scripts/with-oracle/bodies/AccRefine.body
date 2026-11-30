@@ -1,0 +1,10 @@
+-- The with-clause refines a pattern the *parent* left as a variable.  This is
+-- the whole point of `with`: `strip` pushes the constructor pattern into the
+-- with-function's left-hand side, where it becomes a real split.
+f : Bool → Bool → Bool
+f x y with not y
+f true  y | b = b
+f false y | b = not b
+
+w : T (f true false)
+w = unit

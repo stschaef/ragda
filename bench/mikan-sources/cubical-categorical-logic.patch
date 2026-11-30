@@ -1,0 +1,759 @@
+diff --git a/Cubical/Categories/Direct/Instances/Nat.agda b/Cubical/Categories/Direct/Instances/Nat.agda
+new file mode 100644
+index 00000000..5c6ea3df
+--- /dev/null
++++ b/Cubical/Categories/Direct/Instances/Nat.agda
+@@ -0,0 +1,93 @@
++{-# OPTIONS -WnoUnsupportedIndexedMatch #-}
++{-
++  ℕ as a well-founded order, for use as the degree order of a direct
++  category (Cubical.Categories.Direct.Base).
++
++  The order here is INDUCTIVE. That is deliberate and it is a performance
++  decision, not a stylistic one.
++
++  Cubical.Data.Nat.Order's `_<_` is `Σ[ k ∈ ℕ ] k + suc m ≡ n`, so its
++  proofs carry a *path*. Consequently `<-wellfounded`'s `acc-suc` has to
++  `subst` the accessibility proof at every level:
++
++      acc-suc a = acc λ y y<sn → case <-split y<sn of λ
++        { (inl y<n) → access a y y<n
++        ; (inr y≡n) → subst _ (sym y≡n) a }   -- <- transports Acc
++
++  When `Acc` has its argument as a PARAMETER that transport collapses. When
++  `Acc` has it as an INDEX it does not, and each level of a well-founded
++  recursion duplicates the accessibility tree, making the recursion
++  exponential in its depth.
++
++  This matters because Mikan (1lab's Agda fork) *requires* the indexed form:
++  with `x` a parameter, `wfi x (acc p) e` no longer reduces definitionally,
++  so `Cubical.Induction.WellFounded`'s `wfi-compute` fails to typecheck. Any
++  cubical port to Mikan is therefore forced to index `Acc`, and every
++  well-founded recursion built on the path-carrying order silently becomes
++  exponential.
++
++  Measured on a Löb-shaped recursion at depth 8 (bytes allocated):
++
++      Acc indexed + path order (Data.Nat.Order)   132.8 GB   (Agda: 158.9 GB)
++      Acc indexed + this inductive order            1.3 GB   (Agda:   1.4 GB)
++
++  The proofs below use no `subst`: `wf<` weakens the bound with `≤ℕ-trans`
++  instead, so nothing is transported.
++-}
++module Cubical.Categories.Direct.Instances.Nat where
++
++open import Cubical.Foundations.Prelude
++open import Cubical.Data.Nat using (ℕ ; zero ; suc ; isSetℕ)
++open import Cubical.Induction.WellFounded
++
++open import Cubical.Categories.Direct.Base
++
++private
++  variable
++    m n : ℕ
++
++data _≤ℕ_ : ℕ → ℕ → Type ℓ-zero where
++  z≤n : ∀ {n}              → zero  ≤ℕ n
++  s≤s : ∀ {m n} → m ≤ℕ n   → suc m ≤ℕ suc n
++
++_<ℕ_ : ℕ → ℕ → Type ℓ-zero
++m <ℕ n = suc m ≤ℕ n
++
++isProp≤ℕ : ∀ {m n} → isProp (m ≤ℕ n)
++isProp≤ℕ z≤n     z≤n     = refl
++isProp≤ℕ (s≤s p) (s≤s q) = cong s≤s (isProp≤ℕ p q)
++
++isProp<ℕ : ∀ m n → isProp (m <ℕ n)
++isProp<ℕ _ _ = isProp≤ℕ
++
++≤ℕ-trans : ∀ {a b c} → a ≤ℕ b → b ≤ℕ c → a ≤ℕ c
++≤ℕ-trans z≤n     _       = z≤n
++≤ℕ-trans (s≤s p) (s≤s q) = s≤s (≤ℕ-trans p q)
++
++≤ℕ-refl : ∀ {n} → n ≤ℕ n
++≤ℕ-refl {zero}  = z≤n
++≤ℕ-refl {suc n} = s≤s ≤ℕ-refl
++
++≤ℕ-weaken : ∀ {m n} → m ≤ℕ n → m ≤ℕ suc n
++≤ℕ-weaken z≤n     = z≤n
++≤ℕ-weaken (s≤s p) = s≤s (≤ℕ-weaken p)
++
++<ℕ-trans : ∀ {a b c} → a <ℕ b → b <ℕ c → a <ℕ c
++<ℕ-trans p q = ≤ℕ-trans (≤ℕ-weaken p) q
++
++-- No `subst` anywhere: the bound is weakened structurally.
++wf<ℕ : WellFounded _<ℕ_
++wf<ℕ n = acc (go n)
++  where
++    go : ∀ n y → y <ℕ n → Acc _<ℕ_ y
++    go (suc n) y (s≤s y≤n) = acc (λ z z<y → go n z (≤ℕ-trans z<y y≤n))
++
++ℕWFOrder : WFOrder ℓ-zero ℓ-zero
++ℕWFOrder = record
++  { D       = ℕ
++  ; isSetD  = isSetℕ
++  ; _<_     = _<ℕ_
++  ; isProp< = isProp<ℕ
++  ; trans<  = <ℕ-trans
++  ; wf<     = wf<ℕ
++  }
+diff --git a/Cubical/Categories/Direct/Product.agda b/Cubical/Categories/Direct/Product.agda
+index d9985ae4..09ed66fe 100644
+--- a/Cubical/Categories/Direct/Product.agda
++++ b/Cubical/Categories/Direct/Product.agda
+@@ -58,12 +58,26 @@ module _ (Wo : WFOrder ℓD ℓ<) (Wo' : WFOrder ℓD' ℓ<') where
+       inr (a≡a' Eq.∙ a'≡a'' , W'.trans< b<b' b'<b'')
+ 
+     wf<Lex : WellFounded _<Lex_
+-    wf<Lex (a , b) = go a (W.wf< a) b (W'.wf< b)
++    wf<Lex (a , b) = accLex (W.wf< a) (W'.wf< b)
+       where
+-        go : ∀ a → Acc W._<_ a → ∀ b → Acc W'._<_ b → Acc _<Lex_ (a , b)
+-        go a aA@(acc rsA) b (acc rsB) = acc λ where
+-          (a' , b') (inl a'<a)             → go a' (rsA a' a'<a) b' (W'.wf< b')
+-          (a' , b') (inr (Eq.refl , b'<b)) → go a  aA            b' (rsB b' b'<b)
++        -- Split across a mutual pair rather than writing one function that
++        -- descends lexicographically. The point is the second clause of
++        -- `accLex'`: the first component is unchanged there, so it has to be
++        -- handed back as the *variable* `accA`. Writing this as a single
++        -- function forces that argument to be reconstructed as `acc rsA` (via
++        -- an as-pattern), which Mikan's termination checker does not accept as
++        -- a non-increase. Cf. the same variable-vs-constructor distinction
++        -- behind the indexed `Acc` in Cubical.Induction.WellFounded.
++        accLex  : ∀ {a b} → Acc W._<_ a → Acc W'._<_ b → Acc _<Lex_ (a , b)
++        accLex' : ∀ {a b} → Acc W._<_ a → Acc W'._<_ b
++                → ∀ q → q <Lex (a , b) → Acc _<Lex_ q
++
++        accLex accA accB = acc (accLex' accA accB)
++
++        accLex' (acc rsA) accB (a' , b') (inl a'<a) =
++          accLex (rsA a' a'<a) (W'.wf< b')
++        accLex' accA (acc rsB) (a' , b') (inr (Eq.refl , b'<b)) =
++          accLex accA (rsB b' b'<b)
+ 
+   LexWFOrder : WFOrder (ℓ-max ℓD ℓD') (ℓ-max ℓ< (ℓ-max ℓD ℓ<'))
+   LexWFOrder = record
+diff --git a/Gluing/Category/Forded.agda b/Gluing/Category/Forded.agda
+index 721e25cd..aa50ff3c 100644
+--- a/Gluing/Category/Forded.agda
++++ b/Gluing/Category/Forded.agda
+@@ -41,13 +41,18 @@ module Normalization (Q : Quiver ℓC ℓC') where
+   -- has a normal form, but there's no reason to bother truncating it.
+   -- data NormalForm {o1 o2} (e : FQ [ o1 , o2 ]) : Type (ℓ-max ℓC ℓC') where
+ 
+-  data NormalForm {o1 o2} (e : FQ [ o1 , o2 ]) : Type (ℓ-max ℓC' ℓC) where
+-    cons : ∀ gen e'
++  -- `o2` and `e` are *indices*, not parameters: the recursive field `nfe'`
++  -- in `cons` lives at a different morphism, and Mikan's termination checker
++  -- only tracks structural descent across a changing index (not a changing
++  -- parameter). Cf. the same index-vs-parameter shape in `Cubical.Data.W.Indexed`.
++  data NormalForm {o1} : ∀ {o2} → FQ [ o1 , o2 ] → Type (ℓ-max ℓC' ℓC) where
++    cons : ∀ {o2} {e : FQ [ o1 , o2 ]} gen e'
+          → (o2≡cod : o2 Eq.≡ Q .snd .cod gen)
+          → (e≡e'⋆gen : Eq.HEq (Eq.ap (FQ [ o1 ,_]) o2≡cod) e (e' ⋆ₑ ⇑ Q gen))
+          → (nfe' : NormalForm e')
+          → NormalForm e
+-    nil : (o1≡o2 : o1 Eq.≡ o2)
++    nil : ∀ {o2} {e : FQ [ o1 , o2 ]}
++      → (o1≡o2 : o1 Eq.≡ o2)
+       → Eq.HEq (Eq.ap (FQ [ o1 ,_]) o1≡o2) (FQ.id {o1}) e
+       → NormalForm e
+ 
+diff --git a/Guarded/Gluing/Canonicity.agda b/Guarded/Gluing/Canonicity.agda
+index 5e27a8e4..77cc8d66 100644
+--- a/Guarded/Gluing/Canonicity.agda
++++ b/Guarded/Gluing/Canonicity.agda
+@@ -1,3 +1,11 @@
++{-# OPTIONS --cubical #-}
++-- DISABLED under Mikan (1lab's Agda fork): this module relies on
++-- --guarded and/or --rewriting, which Mikan does not support. The
++-- original contents are preserved in the block comment below.
++module Guarded.Gluing.Canonicity where
++
++{- ORIGINAL CONTENTS (disabled):
++
+ {-
+ 
+   A guarded canonicity theorem
+@@ -220,3 +228,5 @@ GuardedCanonicity M =
+   (EXP.⋆IdL M)
+   (GuardedCanonicitySection .F-homᴰ M EXP.id _)
+ 
++
++-}
+diff --git a/Guarded/Later/Base.agda b/Guarded/Later/Base.agda
+index ddbcba02..90e94909 100644
+--- a/Guarded/Later/Base.agda
++++ b/Guarded/Later/Base.agda
+@@ -1,3 +1,11 @@
++{-# OPTIONS --cubical #-}
++-- DISABLED under Mikan (1lab's Agda fork): this module relies on
++-- --guarded and/or --rewriting, which Mikan does not support. The
++-- original contents are preserved in the block comment below.
++module Guarded.Later.Base where
++
++{- ORIGINAL CONTENTS (disabled):
++
+ {-# OPTIONS --cubical --rewriting --guarded #-}
+ {-# OPTIONS --allow-unsolved-metas #-}
+ 
+@@ -90,3 +98,5 @@ postulate
+ 
+ postulate
+   force-beta : ∀ {A : Set l} (x : A) → force (λ k _ → x) ≣ λ k → x
++
++-}
+diff --git a/Guarded/Later/Properties.agda b/Guarded/Later/Properties.agda
+index 035b5c1c..2d0a2cdd 100644
+--- a/Guarded/Later/Properties.agda
++++ b/Guarded/Later/Properties.agda
+@@ -1,3 +1,11 @@
++{-# OPTIONS --cubical #-}
++-- DISABLED under Mikan (1lab's Agda fork): this module relies on
++-- --guarded and/or --rewriting, which Mikan does not support. The
++-- original contents are preserved in the block comment below.
++module Guarded.Later.Properties where
++
++{- ORIGINAL CONTENTS (disabled):
++
+ {-# OPTIONS --cubical --rewriting --guarded #-}
+ {-# OPTIONS --allow-unsolved-metas #-}
+ 
+@@ -22,3 +30,5 @@ isSet▹ ▹isSetA x y x≡y x≡y' i j t = ▹isSetA t (x t) (y t) (λ i → x
+ -- ▹Π⁻ : {A : Type ℓ}{B : A → Type ℓ'} → ((a : A) → ▹ (B a)) → ▹ ((a : A) → B a)
+ -- ▹Π⁻ = λ f t a → {!f a t!}
+ 
++
++-}
+diff --git a/cubical-categorical-logic.agda-lib b/cubical-categorical-logic.agda-lib
+index 2086fd78..a21acaca 100644
+--- a/cubical-categorical-logic.agda-lib
++++ b/cubical-categorical-logic.agda-lib
+@@ -1,4 +1,4 @@
+ name: cubical-categorical-logic
+ include: .
+ depend: cubical
+-flags: --cubical --postfix-projections --guardedness -WnoUnsupportedIndexedMatch --guarded --rewriting
++flags: --cubical --postfix-projections --guardedness -WnoUnsupportedIndexedMatch
+diff --git a/flake.lock b/flake.lock
+index adba2937..503739d0 100644
+--- a/flake.lock
++++ b/flake.lock
+@@ -1,50 +1,24 @@
+ {
+   "nodes": {
+-    "agda": {
+-      "inputs": {
+-        "flake-parts": "flake-parts",
+-        "ghc-wasm": "ghc-wasm",
+-        "nixpkgs": "nixpkgs_2"
+-      },
+-      "locked": {
+-        "lastModified": 1775233973,
+-        "narHash": "sha256-jr4eDgQtXHcap/ZzPjYeEMu3RcStBRTvixLOes4yh+c=",
+-        "owner": "agda",
+-        "repo": "agda",
+-        "rev": "295c60c79cd49e880b9f07add98462f1b82d26f2",
+-        "type": "github"
+-      },
+-      "original": {
+-        "owner": "agda",
+-        "repo": "agda",
+-        "type": "github"
+-      }
+-    },
+     "cubical": {
+       "inputs": {
+-        "agda": [
+-          "agda"
+-        ],
+         "flake-compat": "flake-compat",
+-        "flake-utils": [
+-          "flake-utils"
+-        ],
+-        "nixpkgs": [
+-          "nixpkgs"
+-        ]
++        "flake-utils": "flake-utils",
++        "mikan": "mikan",
++        "nixpkgs": "nixpkgs_3"
+       },
+       "locked": {
+-        "lastModified": 1782378843,
+-        "narHash": "sha256-gfgDESQ/sKeok/LxN3ABHeEI/vAQfgO7UGiuK0/QO70=",
+-        "owner": "agda",
++        "lastModified": 1780347722,
++        "narHash": "sha256-SJxChw7N9/AiHMjnNQNngN9gZnvDI/khxEBeJWqQb8Q=",
++        "owner": "stschaef",
+         "repo": "cubical",
+-        "rev": "92166033326aa59800a580b428125f3c654b5e45",
++        "rev": "ec74377cd176941e7b47cfb8a58398e9bfa5439f",
+         "type": "github"
+       },
+       "original": {
+-        "owner": "agda",
++        "owner": "stschaef",
++        "ref": "mikan-pinned",
+         "repo": "cubical",
+-        "rev": "92166033326aa59800a580b428125f3c654b5e45",
+         "type": "github"
+       }
+     },
+@@ -82,6 +56,24 @@
+         "type": "github"
+       }
+     },
++    "flake-parts_2": {
++      "inputs": {
++        "nixpkgs-lib": "nixpkgs-lib_2"
++      },
++      "locked": {
++        "lastModified": 1701473968,
++        "narHash": "sha256-YcVE5emp1qQ8ieHUnxt1wCZCC3ZfAS+SRRWZ2TMda7E=",
++        "owner": "hercules-ci",
++        "repo": "flake-parts",
++        "rev": "34fed993f1674c8d06d58b37ce1e0fe5eebcb9f5",
++        "type": "github"
++      },
++      "original": {
++        "owner": "hercules-ci",
++        "repo": "flake-parts",
++        "type": "github"
++      }
++    },
+     "flake-utils": {
+       "inputs": {
+         "systems": "systems"
+@@ -118,9 +110,45 @@
+         "type": "github"
+       }
+     },
++    "flake-utils_3": {
++      "inputs": {
++        "systems": "systems_3"
++      },
++      "locked": {
++        "lastModified": 1731533236,
++        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
++        "owner": "numtide",
++        "repo": "flake-utils",
++        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
++        "type": "github"
++      },
++      "original": {
++        "owner": "numtide",
++        "repo": "flake-utils",
++        "type": "github"
++      }
++    },
++    "flake-utils_4": {
++      "inputs": {
++        "systems": "systems_4"
++      },
++      "locked": {
++        "lastModified": 1731533236,
++        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
++        "owner": "numtide",
++        "repo": "flake-utils",
++        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
++        "type": "github"
++      },
++      "original": {
++        "owner": "numtide",
++        "repo": "flake-utils",
++        "type": "github"
++      }
++    },
+     "ghc-wasm": {
+       "inputs": {
+-        "flake-utils": "flake-utils",
++        "flake-utils": "flake-utils_2",
+         "nixpkgs": "nixpkgs"
+       },
+       "locked": {
+@@ -137,6 +165,67 @@
+         "url": "https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git"
+       }
+     },
++    "ghc-wasm_2": {
++      "inputs": {
++        "flake-utils": "flake-utils_4",
++        "nixpkgs": "nixpkgs_4"
++      },
++      "locked": {
++        "lastModified": 1764532453,
++        "narHash": "sha256-83PtOfCHZhby/isbpHiEG61BkoPK42zCi0lr3JTRStw=",
++        "ref": "refs/heads/master",
++        "rev": "01679cb5e8c6ed1c80218ce09f2d10766c1a5b1d",
++        "revCount": 450,
++        "type": "git",
++        "url": "https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git"
++      },
++      "original": {
++        "type": "git",
++        "url": "https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git"
++      }
++    },
++    "mikan": {
++      "inputs": {
++        "flake-parts": "flake-parts",
++        "ghc-wasm": "ghc-wasm",
++        "nixpkgs": "nixpkgs_2"
++      },
++      "locked": {
++        "lastModified": 1779898822,
++        "narHash": "sha256-q7OQkk+divJIoBWFiuE+3fkKrWzapIG7B2C2HRjNfHg=",
++        "ref": "main",
++        "rev": "5fd3212d213bcd23c6c00c13bf487f253d63b48d",
++        "revCount": 24233,
++        "type": "git",
++        "url": "https://codeberg.org/1lab/mikan"
++      },
++      "original": {
++        "ref": "main",
++        "type": "git",
++        "url": "https://codeberg.org/1lab/mikan"
++      }
++    },
++    "mikan_2": {
++      "inputs": {
++        "flake-parts": "flake-parts_2",
++        "ghc-wasm": "ghc-wasm_2",
++        "nixpkgs": "nixpkgs_5"
++      },
++      "locked": {
++        "lastModified": 1779898822,
++        "narHash": "sha256-q7OQkk+divJIoBWFiuE+3fkKrWzapIG7B2C2HRjNfHg=",
++        "ref": "main",
++        "rev": "5fd3212d213bcd23c6c00c13bf487f253d63b48d",
++        "revCount": 24233,
++        "type": "git",
++        "url": "https://codeberg.org/1lab/mikan"
++      },
++      "original": {
++        "ref": "main",
++        "type": "git",
++        "url": "https://codeberg.org/1lab/mikan"
++      }
++    },
+     "nixpkgs": {
+       "locked": {
+         "lastModified": 1759326671,
+@@ -171,6 +260,24 @@
+         "type": "github"
+       }
+     },
++    "nixpkgs-lib_2": {
++      "locked": {
++        "dir": "lib",
++        "lastModified": 1701253981,
++        "narHash": "sha256-ztaDIyZ7HrTAfEEUt9AtTDNoCYxUdSd6NrRHaYOIxtk=",
++        "owner": "NixOS",
++        "repo": "nixpkgs",
++        "rev": "e92039b55bcd58469325ded85d4f58dd5a4eaf58",
++        "type": "github"
++      },
++      "original": {
++        "dir": "lib",
++        "owner": "NixOS",
++        "ref": "nixos-unstable",
++        "repo": "nixpkgs",
++        "type": "github"
++      }
++    },
+     "nixpkgs_2": {
+       "locked": {
+         "lastModified": 1767799921,
+@@ -189,26 +296,74 @@
+     },
+     "nixpkgs_3": {
+       "locked": {
+-        "lastModified": 1762156382,
+-        "narHash": "sha256-Yg7Ag7ov5+36jEFC1DaZh/12SEXo6OO3/8rqADRxiqs=",
++        "lastModified": 1779796641,
++        "narHash": "sha256-ZsIrKmhp4vbBXoXXmR/tBXA/UCsAQiJL9vsgZEduhVY=",
++        "owner": "NixOS",
++        "repo": "nixpkgs",
++        "rev": "25f538306313eae3927264466c70d7001dcea1df",
++        "type": "github"
++      },
++      "original": {
++        "owner": "NixOS",
++        "ref": "nixos-25.11",
++        "repo": "nixpkgs",
++        "type": "github"
++      }
++    },
++    "nixpkgs_4": {
++      "locked": {
++        "lastModified": 1759326671,
++        "narHash": "sha256-h9jyjb62WDgKs0MBUDFhSlV3F4n+64ygJeo3ijhEF80=",
+         "owner": "NixOS",
+         "repo": "nixpkgs",
+-        "rev": "7241bcbb4f099a66aafca120d37c65e8dda32717",
++        "rev": "840e8405978644a20844b54e70a09b518f5c7709",
+         "type": "github"
+       },
+       "original": {
+         "owner": "NixOS",
+-        "ref": "nixpkgs-unstable",
++        "ref": "nixos-25.05",
++        "repo": "nixpkgs",
++        "type": "github"
++      }
++    },
++    "nixpkgs_5": {
++      "locked": {
++        "lastModified": 1767799921,
++        "narHash": "sha256-r4GVX+FToWVE2My8VVZH4V0pTIpnu2ZE8/Z4uxGEMBE=",
++        "owner": "NixOS",
++        "repo": "nixpkgs",
++        "rev": "d351d0653aeb7877273920cd3e823994e7579b0b",
++        "type": "github"
++      },
++      "original": {
++        "owner": "NixOS",
++        "ref": "nixos-25.11",
++        "repo": "nixpkgs",
++        "type": "github"
++      }
++    },
++    "nixpkgs_6": {
++      "locked": {
++        "lastModified": 1779796641,
++        "narHash": "sha256-ZsIrKmhp4vbBXoXXmR/tBXA/UCsAQiJL9vsgZEduhVY=",
++        "owner": "NixOS",
++        "repo": "nixpkgs",
++        "rev": "25f538306313eae3927264466c70d7001dcea1df",
++        "type": "github"
++      },
++      "original": {
++        "owner": "NixOS",
++        "ref": "nixos-25.11",
+         "repo": "nixpkgs",
+         "type": "github"
+       }
+     },
+     "root": {
+       "inputs": {
+-        "agda": "agda",
+         "cubical": "cubical",
+-        "flake-utils": "flake-utils_2",
+-        "nixpkgs": "nixpkgs_3"
++        "flake-utils": "flake-utils_3",
++        "mikan": "mikan_2",
++        "nixpkgs": "nixpkgs_6"
+       }
+     },
+     "systems": {
+@@ -240,6 +395,36 @@
+         "repo": "default",
+         "type": "github"
+       }
++    },
++    "systems_3": {
++      "locked": {
++        "lastModified": 1681028828,
++        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
++        "owner": "nix-systems",
++        "repo": "default",
++        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
++        "type": "github"
++      },
++      "original": {
++        "owner": "nix-systems",
++        "repo": "default",
++        "type": "github"
++      }
++    },
++    "systems_4": {
++      "locked": {
++        "lastModified": 1681028828,
++        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
++        "owner": "nix-systems",
++        "repo": "default",
++        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
++        "type": "github"
++      },
++      "original": {
++        "owner": "nix-systems",
++        "repo": "default",
++        "type": "github"
++      }
+     }
+   },
+   "root": "root",
+diff --git a/flake.nix b/flake.nix
+index 569152bd..095699ac 100644
+--- a/flake.nix
++++ b/flake.nix
+@@ -1,96 +1,100 @@
+ {
+-  description = "Cubical Agda library for categorical logic and type theory";
++  description = "Cubical Agda library for categorical logic and type theory (built with Mikan)";
+ 
+   inputs = {
+-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
++    # Match Mikan's nixpkgs so we share the stdenv that Mikan was built against.
++    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
+     flake-utils.url = "github:numtide/flake-utils";
+-    agda.url = "github:agda/agda";
+-    cubical = {
+-      url = "github:agda/cubical/92166033326aa59800a580b428125f3c654b5e45";
+-      inputs = {
+-        nixpkgs.follows = "nixpkgs";
+-        flake-utils.follows = "flake-utils";
+-        agda.follows = "agda";
+-      };
+-    };
++
++    # Mikan is 1lab's fork of Agda. It is a (mostly) drop-in replacement for
++    # cubical Agda: same `.agda-lib`/`AGDA_DIR`/`libraries` machinery, same
++    # `--build-library`/`--library-file` flags. The only user-visible
++    # difference is that the executable is called `mikan`, not `agda`.
++    # See https://codeberg.org/1lab/mikan
++    mikan.url = "git+https://codeberg.org/1lab/mikan?ref=main";
++
++    # The "deployed" cubical: a Mikan-built copy, type-checked once and pinned
++    # in flake.lock. The `default` dev shell / `cubical` package use this, and
++    # because it is pinned it does NOT rebuild while you work on this library.
++    # Re-snapshot it with `nix flake update cubical`.
++    #
++    # NB: deliberately NOT `follows`-ing nixpkgs/mikan here. Letting cubical use
++    # its own pinned inputs means ccl consumes cubical's *already-built* store
++    # output as-is, instead of re-deriving (and re-type-checking!) cubical under
++    # ccl's nixpkgs. ccl's own `mikan` input tracks the same `main`, so the two
++    # Mikans (and hence `.mki` interface formats) agree.
++    cubical.url = "github:stschaef/cubical/mikan-pinned";
+   };
+ 
+   outputs = {
+     self,
+     nixpkgs,
+     flake-utils,
++    mikan,
+     cubical,
+     ...
+   }:
+-    let
+-      overlay = final: prev: {
+-        cubical-categorical-logic = final.agdaPackages.mkDerivation {
+-          pname = "cubical-categorical-logic";
+-          version = "0.1";
+-
+-          src = final.lib.cleanSourceWith {
+-            filter = name: _type:
+-              !(final.lib.hasSuffix ".nix" name)
+-              && !(final.lib.hasSuffix "flake.lock" name)
+-              && !(final.lib.hasSuffix ".envrc" name);
+-            src = final.lib.cleanSource ./.;
+-          };
++    flake-utils.lib.eachDefaultSystem (
++      system:
++      let
++        pkgs = import nixpkgs { inherit system; };
++        lib = pkgs.lib;
+ 
+-          LC_ALL = "C.UTF-8";
++        mikanBare = mikan.packages.${system}.default;
+ 
+-          # Use the cubical-overlay's agdaWithCubical wrapper. agda
+-          # reads cubical's cached .agdai files straight out of the
+-          # /nix/store read-only; as long as our flag set doesn't
+-          # force a recheck of any cubical file, this works without
+-          # copying cubical into the sandbox.
+-          nativeBuildInputs = [ final.agdaWithCubical ];
++        # ---- Deployed / store cubical (default) -------------------------------
++        # Mikan already wrapped with the pinned, Mikan-built cubical on its
++        # `--library-file`, provided by the cubical flake. Hermetic; builds the
++        # store cubical once.
++        mikanWithStoreCubical = cubical.packages.${system}.mikanWithCubical;
+ 
+-          buildPhase = ''
+-            runHook preBuild
+-            make check
+-            runHook postBuild
+-          '';
++        # ---- Local / on-disk cubical (override) -------------------------------
++        # Default directory of the sibling cubical checkout; override per-shell
++        # with the CUBICAL_LIBDIR environment variable (e.g. in .envrc). This
++        # wrapper points Mikan at that directory's `cubical.agda-lib` and its
++        # locally-built `_build/<ver>/mikan/*.mki` — no Nix build of cubical at
++        # all, so edits there never trigger a rebuild here (and vice versa).
++        cubicalLocalDefault = "/Users/stevenschaefer/cubical";
+ 
+-          meta = {
+-            description = "Cubical Agda library for categorical logic and type theory";
+-          };
+-        };
++        mikanWithLocalCubical = pkgs.writeShellScriptBin "mikan" ''
++          set -eu
++          libdir="''${CUBICAL_LIBDIR:-${cubicalLocalDefault}}"
++          if [ ! -f "$libdir/cubical.agda-lib" ]; then
++            echo "mikan(local): no cubical.agda-lib under '$libdir'." >&2
++            echo "  Set CUBICAL_LIBDIR to your cubical checkout." >&2
++            exit 1
++          fi
++          libfile="$(mktemp)"
++          printf '%s\n' "$libdir/cubical.agda-lib" > "$libfile"
++          exec ${lib.getExe mikanBare} --library-file="$libfile" "$@"
++        '';
+ 
+-        agdaWithCubicalCategoricalLogic =
+-          final.agdaPackages.agda.withPackages [
+-            final.cubical
+-            final.cubical-categorical-logic
++        mkShell = mikanPkg: pkgs.mkShell {
++          AGDA_BIN = "mikan";
++          nativeBuildInputs = [
++            mikanPkg
++            pkgs.haskellPackages.fix-whitespace
+           ];
+-      };
+-
+-      overlays = [
+-        cubical.inputs.agda.overlays.default
+-        cubical.overlays.default
+-        overlay
+-      ];
+-    in
+-    { overlays.default = overlay; } //
+-    flake-utils.lib.eachDefaultSystem (
+-      system:
+-      let
+-        pkgs = import nixpkgs { inherit system overlays; };
++        };
+       in
+       {
+         packages = {
+-          inherit (pkgs) cubical-categorical-logic agdaWithCubicalCategoricalLogic;
+-          default = pkgs.cubical-categorical-logic;
++          mikan = mikanBare;
++          cubical = cubical.packages.${system}.cubical;
++          default = mikanBare;
+         };
+ 
+-        # Development shell: pinned Agda + cubical library and
+-        # fix-whitespace. Activate via `nix develop` or direnv.
+-        #
+-        # To use a local cubical checkout:
+-        #   nix develop --override-input cubical path:../Cubical
+-        devShells.default = pkgs.mkShell {
+-          nativeBuildInputs = [
+-            pkgs.agdaWithCubical
+-            pkgs.haskellPackages.fix-whitespace
+-          ];
++        devShells = {
++          # `nix develop` (and `.envrc` -> `use flake`): the deployed, pinned,
++          # Mikan-built cubical from the Nix store. Builds cubical once; stable
++          # while you work here.
++          default = mkShell mikanWithStoreCubical;
++
++          # `nix develop .#local` (or `.envrc` -> `use flake .#local`): point
++          # Mikan at the on-disk cubical checkout (CUBICAL_LIBDIR, default
++          # ${cubicalLocalDefault}). No Nix build of cubical — use this when
++          # co-developing cubical and this library together.
++          local = mkShell mikanWithLocalCubical;
+         };
+       }
+     );

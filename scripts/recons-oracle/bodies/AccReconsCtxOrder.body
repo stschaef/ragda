@@ -1,0 +1,12 @@
+names : List (Σ String (λ _ → Arg Type)) → List String
+names [] = []
+names ((s , _) ∷ xs) = s ∷ names xs
+
+macro
+  cn : Term → TC ⊤
+  cn hole = bindTC (extendContext "a" (arg vis tNat) (extendContext "b" (arg vis tNat)
+                      (withReconstructed true getContext))) λ c →
+            bindTC (quoteTC (names c)) λ q → unify hole q
+
+t : cn ≡ "a" ∷ "b" ∷ []
+t = refl

@@ -1,0 +1,3 @@
+unquoteDecl data D = declareData D 0 (quoteTerm Set)
+idD : D → D
+idD x = x

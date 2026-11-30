@@ -1,0 +1,22 @@
+-- The reconstructed type of the second entry, under the first.
+ctxTy : List (Σ String (λ _ → Arg Type)) → Term
+ctxTy (_ ∷ (_ , arg _ ty) ∷ _) = ty
+ctxTy _ = tunk
+
+macro
+  ct : Term → TC ⊤
+  ct hole = bindTC (extendContext "n" (arg vis tNat)
+                      (extendContext "b" (arg vis (def (quote _≡_)
+                         (arg hid (def (quote lzero) []) ∷ arg hid (def (quote Box) (arg vis tNat ∷ [])) ∷
+                          arg vis (tcon (quote box) (arg vis (tvar 0 []) ∷ [])) ∷
+                          arg vis (tcon (quote box) (arg vis (tvar 0 []) ∷ [])) ∷ [])))
+                      (withReconstructed true getContext))) λ c →
+            bindTC (quoteTC (ctxTy c)) λ q → unify hole q
+
+BN : Term
+BN = def (quote Box) (arg vis tNat ∷ [])
+
+t : ct ≡ def (quote _≡_) (arg hid (def (quote lzero) []) ∷ arg hid BN ∷
+                          arg vis (tcon (quote box) (arg hid tNat ∷ arg vis (tvar 0 []) ∷ [])) ∷
+                          arg vis (tcon (quote box) (arg hid tNat ∷ arg vis (tvar 0 []) ∷ [])) ∷ [])
+t = refl

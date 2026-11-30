@@ -1,0 +1,8 @@
+-- `~/agda/test/Fail/Issue4631AsPatternShadowsConstructor`.  An `@`-variable
+-- may not shadow a constructor (#4631): upstream warns
+-- `AsPatternShadowsConstructorOrPatternSynonym`, *ignores the binding*, and
+-- the `true` on the right is then the constructor, so the clause is
+-- `[UnequalTypes] Bool is not a subtype of Set`.  Binding it makes the file
+-- check, which is what this build did.
+test : Set → Set
+test true@_ = true

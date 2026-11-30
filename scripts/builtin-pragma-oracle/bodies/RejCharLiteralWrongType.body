@@ -1,0 +1,9 @@
+-- The swapped sibling of `AccCharLiteral`: the literal must *not* check
+-- against the other base type in the prelude.  If it did, binding CHAR would
+-- be telling the checker something false about every literal in the file.
+postulate Char : Set
+
+{-# BUILTIN CHAR Char #-}
+
+c : Nat
+c = 'a'

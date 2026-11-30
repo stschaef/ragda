@@ -1,0 +1,26 @@
+module BuiltinsSafe where
+
+open import Agda.Builtin.Bool
+open import Agda.Builtin.Char
+open import Agda.Builtin.Char.Properties
+open import Agda.Builtin.Equality
+open import Agda.Builtin.Float
+open import Agda.Builtin.Float.Properties
+open import Agda.Builtin.FromNat
+open import Agda.Builtin.FromNeg
+open import Agda.Builtin.FromString
+open import Agda.Builtin.Int
+open import Agda.Builtin.IO
+open import Agda.Builtin.List
+open import Agda.Builtin.Maybe
+open import Agda.Builtin.Nat
+open import Agda.Builtin.Reflection
+open import Agda.Builtin.Reflection.External
+open import Agda.Builtin.Reflection.Properties
+open import Agda.Builtin.Sigma
+open import Agda.Builtin.Strict
+open import Agda.Builtin.String
+open import Agda.Builtin.String.Properties
+open import Agda.Builtin.Unit
+open import Agda.Builtin.Word
+open import Agda.Builtin.Word.Properties

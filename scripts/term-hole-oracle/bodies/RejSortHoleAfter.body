@@ -1,0 +1,14 @@
+-- One token from `AccSortHoleRec`: the call in the codomain of the Pi whose
+-- domain is the `(x : _)` hole does not descend.  Following the domain's sort
+-- link, or giving up on it, must not cost the call queued beside it on the
+-- same worklist.  This row and `RejSortHoleBefore` put the call on either
+-- side of the sort, so that both stack orders are covered.
+F : Nat → Set
+F _ = Nat
+
+k : Set₁ → Nat → Nat
+k _ n = n
+
+grow : Nat → Nat
+grow zero    = zero
+grow (suc n) = k ((x : _) → F (grow (suc n))) n

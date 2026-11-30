@@ -1,0 +1,6 @@
+-- The same, written with the ellipsis, which the scope checker expands into
+-- the parent's patterns.
+f : Bool → Bool
+f x with not x
+... | true  = true
+... | false = false

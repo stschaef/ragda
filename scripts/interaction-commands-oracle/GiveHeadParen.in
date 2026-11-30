@@ -1,0 +1,2 @@
+IOTCM "GiveHeadParen.agda" None Indirect (Cmd_load "GiveHeadParen.agda" [])
+IOTCM "GiveHeadParen.agda" None Indirect (Cmd_give WithoutForce 0 noRange "F ∘ F")

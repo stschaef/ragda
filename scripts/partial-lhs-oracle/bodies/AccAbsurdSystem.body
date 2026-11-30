@@ -1,0 +1,4 @@
+-- The absurd empty system.  φ = i0 is covered by no faces at all, so `λ { () }`
+-- is the whole system and must be ACCEPTED.
+sys3 : Partial i0 Set₁
+sys3 = λ { () }

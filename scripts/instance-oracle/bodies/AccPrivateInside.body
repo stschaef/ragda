@@ -1,0 +1,11 @@
+-- Twin of RejPrivate: inside its own module a `private instance` *is* a
+-- candidate (`isNameInScope` sees the module's private names), and the
+-- discriminator pins that it is the one chosen.
+module Inner where
+  private
+    instance
+      cb : Cls Bool
+      cb = cls (\ x -> x)
+
+  w : T (meth true)
+  w = unit

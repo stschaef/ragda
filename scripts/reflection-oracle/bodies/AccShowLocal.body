@@ -1,0 +1,2 @@
+t : primShowQName (quote a) ≡ "@MOD@.a"
+t = refl

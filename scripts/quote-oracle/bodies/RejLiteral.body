@@ -1,0 +1,3 @@
+-- `CannotQuote.Expression`: `quotedName` has no arm for a literal.
+t : Name
+t = quote 5

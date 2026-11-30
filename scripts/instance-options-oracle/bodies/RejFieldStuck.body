@@ -1,0 +1,15 @@
+-- test/Fail/Issue8215's shape: no `R` instance, so the field candidate
+-- stalls, and with `cb` beside it the search cannot commit.
+record R : Set where
+  field
+    instance
+      fi : Cls Bool
+
+open R {{...}}
+
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> false)
+
+w : S (meth true)
+w = unit

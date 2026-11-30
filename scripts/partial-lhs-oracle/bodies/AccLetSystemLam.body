@@ -1,0 +1,16 @@
+-- (L) A pattern-lambda system under a `let` that mentions the constrained
+-- variable.  Upstream checks the system's clauses under `unsafeInTopContext`
+-- (`Rules/LHS.hs:860`), which keeps the let binding, and the face `i = i1`
+-- substitutes into its value through `paramSub`: the branch is `S i1`.
+postulate
+  S : I -> Set
+  s1 : S i1
+
+f : (i : I) -> Partial (i ∨ ~ i) Set
+f i = let j = i in
+      λ { (i = i0) -> S j
+        ; (i = i1) -> S j
+        }
+
+w : f i1 1=1
+w = s1

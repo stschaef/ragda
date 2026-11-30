@@ -1,0 +1,15 @@
+--opts: --backtracking-instance-search
+-- AccBacktrack with the discriminator flipped: `c2` (true) must win, so
+-- `S (meth true)` is `Empty`.
+postulate
+  Inner : Set -> Set
+
+instance
+  c1 : {{_ : Inner Bool}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> x)
+
+w : S (meth true)
+w = unit

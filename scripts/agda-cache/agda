@@ -1,0 +1,337 @@
+#!/usr/bin/env perl
+# A content-addressed cache in front of the reference `agda` binary.
+#
+# The reference agda is a fixed binary, so its verdict on a fixed input never
+# changes.  The oracles and the gate re-ran it on the same files every time;
+# this shim answers repeats from ~/.cache/ragda-oracle-agda/ instead.  It is
+# put on PATH ahead of the real agda (see scripts/lib/agda-cache.sh), so the
+# oracles need no edits: `agda ...` and `systemd-run ... agda ...` both find it.
+#
+# Key = sha256 over
+#   * the real agda binary (resolved path, size, mtime -> its sha256, memoised);
+#   * every argument, with directory paths normalised (below);
+#   * whether stdout and stderr are the same file (then they are captured as
+#     one stream, so the interleaving replays exactly);
+#   * the contents of every Agda source (*.agda, *.lagda*, *.agda-lib) under
+#     each include directory and under the input file's directory;
+#   * every *.agda-lib in an ancestor of the input file's directory, the
+#     ~/.config/agda (or $AGDA_DIR) libraries/defaults files, and $AGDA_DIR.
+# Value = exit code, stdout, stderr.
+#
+# Path normalisation, so that a hit is shared across worktrees and across the
+# mktemp directories many oracles copy their cases into: each include/input
+# directory with at most $AGDA_CACHE_SMALL (default 500) sources is a "small
+# root", replaced by @R<n>@ in the arguments, in the key and in the stored
+# output, and substituted back on a hit.  Its sources are hashed by CONTENT.
+# A larger directory (e.g. ~/agda/test, ~5000 files) is kept literally and is
+# hashed by (relative path, size, mtime) of each source instead: 45 ms.
+#
+# Not cached, run straight through: --interaction*, output backends (--html,
+# --latex, --compile, ...), anything without exactly one existing input file,
+# and any run whose exit code is not one agda itself returns (0 1 42 71 113
+# 120) -- a timeout, an OOM kill or a signal is never stored.
+#
+# A miss runs the real agda.  If this process is not already inside
+# ragda.slice, the miss runs under
+#   systemd-run --user --scope -q --slice=ragda.slice -p MemoryMax=10G
+# so an uncapped `agda` call in a script stays capped.
+#
+# Environment: AGDA_CACHE=0 bypasses the cache entirely; AGDA_CACHE_DIR moves
+# it; AGDA_CACHE_REAL names the real binary (default: the next `agda` on PATH
+# that is not this file); AGDA_CACHE_LOG appends one "HIT|MISS|PASS <key>"
+# line per call to that file.
+use strict;
+use warnings;
+use Cwd qw(realpath getcwd);
+use Digest::SHA;
+use File::Find ();
+use File::Path qw(make_path);
+use File::Temp qw(tempdir);
+use POSIX ();
+
+my $self = realpath($0);
+my $real = $ENV{AGDA_CACHE_REAL};
+unless ($real) {
+    for my $d (split /:/, $ENV{PATH} // '') {
+        my $c = "$d/agda";
+        next unless -f $c && -x _;
+        my $rc = realpath($c);
+        next if defined $rc && $rc eq $self;
+        $real = $c;
+        last;
+    }
+}
+die "agda-cache: no real agda on PATH\n" unless $real;
+
+sub in_slice {
+    open my $fh, '<', '/proc/self/cgroup' or return 0;
+    local $/;
+    my $c = <$fh>;
+    return $c =~ m{/ragda\.slice/};
+}
+
+# Exec (or run) the real agda, capped when not already in ragda.slice.
+sub real_cmd {
+    return in_slice() ? ($real, @_)
+        : ('systemd-run', '--user', '--scope', '-q', '--slice=ragda.slice',
+           '-p', 'MemoryMax=10G',
+           ($ENV{RAGDA_CPU_WEIGHT} ? ('-p', "CPUWeight=$ENV{RAGDA_CPU_WEIGHT}") : ()),
+           '--', $real, @_);
+}
+sub logline {
+    my ($what) = @_;
+    return unless $ENV{AGDA_CACHE_LOG};
+    if (open my $fh, '>>', $ENV{AGDA_CACHE_LOG}) { print $fh "$what\n"; }
+}
+sub pass {
+    logline("PASS $_[0]");
+    exec(real_cmd(@ARGV)) or die "agda-cache: exec $real: $!\n";
+}
+
+pass('disabled') if ($ENV{AGDA_CACHE} // '1') eq '0';
+
+# ---- argument classification ------------------------------------------------
+my %takes_arg = map { $_ => 1 } qw(-i -l -v --include-path --library --verbose);
+my $no_cache = qr/^(?:--interaction|--interactive|-I$|--html|--latex|--compile|-c$|--ghc|--js|
+                    --vim|--dependency-graph|--build-library|--setup|--emacs|--help|-\?$|
+                    --version|-V$|--print-|--profile|--library-file|--local-interfaces|
+                    --compile-dir|--trace|--only-scope-checking)/x;
+my $cwd = getcwd();
+sub absolute { my $p = shift; $p =~ m{^/} ? $p : "$cwd/$p" }
+
+my (@incs, @inputs, @kinds);   # kinds: per-arg 'flag' | 'inc' | 'input' | 'val'
+for (my $k = 0; $k < @ARGV; $k++) {
+    my $a = $ARGV[$k];
+    pass('uncacheable-flag') if $a =~ $no_cache;
+    if ($takes_arg{$a}) {
+        $kinds[$k] = 'flag';
+        $k++;
+        last if $k >= @ARGV;
+        if ($a eq '-i' || $a eq '--include-path') { $kinds[$k] = 'inc'; push @incs, $ARGV[$k]; }
+        else { $kinds[$k] = 'val'; }
+    } elsif ($a =~ /^(?:-i|--include-path=)(.+)$/) {
+        $kinds[$k] = 'flag'; push @incs, $1;
+    } elsif ($a =~ /^-/) {
+        $kinds[$k] = 'flag';
+    } else {
+        $kinds[$k] = 'input'; push @inputs, $a;
+    }
+}
+pass('no-single-input') unless @inputs == 1 && -f $inputs[0];
+pass('not-agda-source') unless $inputs[0] =~ /\.(?:agda|lagda(?:\.\w+)?)$/;
+
+# ---- roots --------------------------------------------------------------------
+my $input_abs = absolute($inputs[0]);
+(my $input_dir = $input_abs) =~ s{/[^/]*$}{};
+$input_dir = '/' if $input_dir eq '';
+my @dirs = (map({ absolute($_) } @incs), $input_dir);
+# Every ancestor directory holding an .agda-lib (agda's project root, whose
+# `include:` paths it reads), and $AGDA_DIR (its libraries/defaults files):
+# also roots, so that a library in a mktemp directory is hashed and
+# normalised like the case beside it.
+{
+    my $d = $input_dir;
+    while ($d ne '/' && $d ne '') {
+        $d =~ s{/[^/]*$}{}; $d = '/' if $d eq '';
+        last if $d eq '/';
+        if (opendir my $dh, $d) {
+            push @dirs, $d if grep { /\.agda-lib$/ } readdir $dh;
+        }
+    }
+    push @dirs, absolute($ENV{AGDA_DIR}) if defined $ENV{AGDA_DIR} && -d $ENV{AGDA_DIR};
+    # Every library the libraries file installs: its directory (with its
+    # `include:` trees below it) is a root too, so a `depend:` on it is
+    # hashed by content.  An include path outside the library's own
+    # directory is not followed; no oracle or corpus case has one.
+    my $ad = $ENV{AGDA_DIR} // "$ENV{HOME}/.config/agda";
+    for my $lf (map { "$ad/$_" } qw(libraries libraries-2.9.0)) {
+        open my $fh, '<', $lf or next;
+        while (my $l = <$fh>) {
+            $l =~ s/--.*//; $l =~ s/^\s+|\s+$//g;
+            next if $l eq '';
+            my $p = $l =~ m{^/} ? $l : "$ad/$l";
+            (my $pd = $p) =~ s{/[^/]*$}{};
+            push @dirs, $pd if $pd ne '' && -d $pd;
+        }
+    }
+}
+@dirs = map { my $d = $_; $d =~ s{/+$}{} unless $d eq '/'; $d =~ s{/\./}{/}g; $d } @dirs;
+my %seen;
+@dirs = grep { -d $_ && !$seen{$_}++ } @dirs;
+# A root is a directory not under another listed directory; shortest first.
+my @roots;
+for my $d (sort { length($a) <=> length($b) || $a cmp $b } @dirs) {
+    next if grep { $d eq $_ || index($d, "$_/") == 0 } @roots;
+    push @roots, $d;
+}
+my $small_max = $ENV{AGDA_CACHE_SMALL} // 500;
+sub sources {
+    my $root = shift;
+    my @f;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        if (-d $_ && m{/(?:_build|\.git)$}) { $File::Find::prune = 1; return; }
+        push @f, $_ if -f $_ && /\.(?:agda|lagda(?:\.\w+)?|agda-lib)$/;
+    } }, $root);
+    return sort @f;
+}
+my $key = Digest::SHA->new(256);
+$key->add("ragda-oracle-agda v1\0");
+
+# The binary: memoise its sha256 by (path, size, mtime).
+my $cache = $ENV{AGDA_CACHE_DIR} // (($ENV{XDG_CACHE_HOME} // "$ENV{HOME}/.cache") . "/ragda-oracle-agda");
+make_path("$cache/bin", "$cache/v1");
+{
+    my $rb = realpath($real);
+    my @st = stat($rb);
+    my $memo = Digest::SHA::sha256_hex("$rb\0$st[7]\0$st[9]");
+    my $h;
+    if (open my $fh, '<', "$cache/bin/$memo") { $h = <$fh>; }
+    unless ($h && $h =~ /^[0-9a-f]{64}$/) {
+        $h = Digest::SHA->new(256)->addfile($rb)->hexdigest;
+        my $t = "$cache/bin/$memo.$$";
+        if (open my $fh, '>', $t) { print $fh $h; close $fh; rename $t, "$cache/bin/$memo"; }
+    }
+    $key->add("bin $h\0");
+}
+
+my @subst;   # [literal path, placeholder] -- longest literal first when applied
+my $n = 0;
+my %src_of;
+for my $r (@roots) {
+    my @src = sources($r);
+    $src_of{$r} = \@src;
+    if (@src <= $small_max) {
+        my $ph = '@R' . $n++ . '@';
+        push @subst, [$r, $ph];
+        my $rr = realpath($r);
+        push @subst, [$rr, $ph] if defined $rr && $rr ne $r;
+    }
+}
+@subst = sort { length($b->[0]) <=> length($a->[0]) } @subst;
+# Hashed with the root paths normalised: an .agda-lib or a libraries file
+# that names its own (mktemp) directory hashes the same in every copy.  The
+# placeholder mapping itself is part of the key, so this loses nothing.
+sub add_file_normalised {
+    my $f = shift;
+    open my $fh, '<:raw', $f or do { $key->add("unreadable\0"); return };
+    local $/; my $c = <$fh> // '';
+    $key->add(normalise($c));
+}
+my $m = 0;
+for my $r (@roots) {
+    my @src = @{ $src_of{$r} };
+    if (@src <= $small_max) {
+        my $ph = '@R' . $m++ . '@';
+        $key->add("root $ph small\0");
+        for my $f (@src) {
+            my $rel = substr($f, length($r));
+            $key->add("src $rel\0");
+            add_file_normalised($f);
+            $key->add("\0");
+        }
+    } else {
+        $key->add("root $r large\0");
+        for my $f (@src) {
+            my @st = stat($f);
+            $key->add(substr($f, length($r)) . " $st[7] $st[9]\0");
+        }
+    }
+}
+sub normalise {
+    my $s = shift;
+    for my $p (@subst) { my ($l, $ph) = @$p; $s =~ s/\Q$l\E(?=\/|\b|$)/$ph/g; }
+    return $s;
+}
+sub denormalise {
+    my $s = shift;
+    my %back;
+    for my $p (@subst) { $back{$p->[1]} //= $p->[0]; }
+    $s =~ s/(\@R\d+\@)/exists $back{$1} ? $back{$1} : $1/ge;
+    return $s;
+}
+
+# Arguments: include and input paths made absolute, then normalised.
+for (my $k = 0; $k < @ARGV; $k++) {
+    my $a = $ARGV[$k];
+    my $kind = $kinds[$k] // 'flag';
+    if ($kind eq 'inc' || $kind eq 'input') { $a = normalise(absolute($a)); }
+    elsif ($a =~ /^(-i|--include-path=)(.+)$/) { $a = $1 . normalise(absolute($2)); }
+    $key->add("arg $a\0");
+}
+# Library configuration agda may consult.
+{
+    my $agda_dir = $ENV{AGDA_DIR} // "$ENV{HOME}/.config/agda";
+    $key->add("agda_dir " . normalise(defined $ENV{AGDA_DIR} ? absolute($ENV{AGDA_DIR}) : '') . "\0");
+    for my $f (map { "$agda_dir/$_" } qw(libraries defaults libraries-2.9.0 defaults-2.9.0 executables)) {
+        next unless -f $f;
+        $key->add("cfg " . normalise(absolute($f)) . "\0"); add_file_normalised($f);
+    }
+    my $d = $input_dir;
+    while (1) {
+        if (opendir my $dh, $d) {
+            for my $l (sort grep { /\.agda-lib$/ } readdir $dh) {
+                $key->add("lib " . normalise("$d/$l") . "\0"); add_file_normalised("$d/$l");
+            }
+        }
+        last if $d eq '/' || $d eq '';
+        $d =~ s{/[^/]*$}{}; $d = '/' if $d eq '';
+    }
+}
+# One stream or two.
+my @o = stat(*STDOUT); my @e = stat(*STDERR);
+my $combined = (@o && @e && $o[0] == $e[0] && $o[1] == $e[1]) ? 1 : 0;
+$key->add("combined $combined\0");
+
+my $hex = $key->hexdigest;
+my $entry = "$cache/v1/" . substr($hex, 0, 2) . "/$hex";
+
+sub slurp { my $f = shift; open my $fh, '<:raw', $f or return undef; local $/; my $c = <$fh>; $c // '' }
+sub replay { # $raw: the bytes came from agda just now, not from the cache
+    my ($code, $out, $err, $raw) = @_;
+    binmode STDOUT; binmode STDERR;
+    print STDOUT ($raw ? $out : denormalise($out));
+    print STDERR ($raw ? $err : denormalise($err)) if defined $err;
+    close STDOUT; close STDERR;
+    POSIX::_exit($code);
+}
+
+if (-f "$entry/exit") {
+    my $code = slurp("$entry/exit");
+    my $out = slurp("$entry/out");
+    my $err = $combined ? '' : slurp("$entry/err");
+    if (defined $code && $code =~ /^\d+$/ && defined $out && defined $err) {
+        logline("HIT $hex");
+        replay($code + 0, $out, $err);
+    }
+}
+
+# ---- miss: run the real agda, capturing ---------------------------------------
+logline("MISS $hex " . join(" ", @ARGV));
+my $tmp = tempdir("agda-cache.XXXXXX", TMPDIR => 1, CLEANUP => 1);
+my $pid = fork() // die "agda-cache: fork: $!\n";
+if ($pid == 0) {
+    open STDOUT, '>', "$tmp/out" or die;
+    if ($combined) { open STDERR, '>&', \*STDOUT or die; }
+    else { open STDERR, '>', "$tmp/err" or die; }
+    exec(real_cmd(@ARGV)) or POSIX::_exit(127);
+}
+waitpid($pid, 0);
+my $st = $?;
+my $code = ($st & 127) ? 128 + ($st & 127) : ($st >> 8);
+logline("MISS-EXIT $code $hex");
+my $out = slurp("$tmp/out") // '';
+my $err = $combined ? '' : (slurp("$tmp/err") // '');
+if (grep { $code == $_ } 0, 1, 42, 71, 113, 120) {
+    my $parent = "$cache/v1/" . substr($hex, 0, 2);
+    make_path($parent);
+    my $stage = tempdir("$hex.XXXXXX", DIR => $parent);
+    my $ok = 1;
+    for ([exit => "$code"], [out => normalise($out)], ($combined ? () : [err => normalise($err)])) {
+        open my $fh, '>:raw', "$stage/$_->[0]" or do { $ok = 0; last };
+        print $fh $_->[1]; close $fh or $ok = 0;
+    }
+    if (open my $fh, '>', "$stage/argv") { print $fh join("\n", @ARGV), "\n"; }
+    # Atomic publish; a concurrent writer of the same key loses harmlessly.
+    if (!$ok || !rename($stage, $entry)) { File::Path::remove_tree($stage); }
+}
+replay($code, $out, $combined ? undef : $err, 1);

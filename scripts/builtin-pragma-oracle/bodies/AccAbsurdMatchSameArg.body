@@ -1,0 +1,13 @@
+-- The Acc sibling of `RejAbsurdMatchArgsAreCompared`, differing only in that
+-- both sides really are the same argument.  Without it the Rej row could be
+-- passed by refusing absurd matches outright.
+data Empty : Set where
+
+data _==_ {A : Set} (x : A) : A → Set where
+  refl : x == x
+
+abort : (A : Set) {_ : Empty} → A
+abort A {}
+
+test : (x : Empty) → abort Bool {x} == abort Bool {x}
+test x = refl

@@ -1,0 +1,11 @@
+-- The swapped sibling of `AccReorder`: `k true false` returns `a = true`, so
+-- `S (k true false)` is `Empty`.  If the reordering picked up the wrong
+-- variable — `b` instead of `a` — this would typecheck and `AccReorder` would
+-- not.
+k : (a b : Bool) → Bool
+k a b with not b
+k a b | true  = a
+k a b | false = not a
+
+w : S (k true false)
+w = unit

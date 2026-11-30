@@ -1,0 +1,6 @@
+macro
+  im : Name → Term → TC ⊤
+  im n hole = bindTC (isMacro n) λ b → bindTC (quoteTC b) λ q → unify hole q
+
+t : im suc ≡ false
+t = refl

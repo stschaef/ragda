@@ -1,0 +1,19 @@
+-- A load that leaves a constraint stuck on a hole.  `agda` 2.9.0 lists the
+-- goal and, under `———— Error ———`, `[UnsolvedConstraints]` naming the stuck
+-- comparison and its blocker (`getAllUnsolvedWarnings`).  The port keeps
+-- the constraint (`DisplaySites::defer_unsolved_constraints`) and prints
+-- it through `goals::render_unsolved_constraints`, or refuses; it must never
+-- print a different list.
+data Two : Set where
+  tt ff : Two
+
+g : Two → A
+g tt = a
+g ff = a
+
+postulate
+  P : A → Set
+  p : P a
+
+goalStuck : P (g ?)
+goalStuck = p

@@ -1,0 +1,4 @@
+-- The sibling that must keep working: an `@`-variable that shadows nothing is
+-- an ordinary binding, and the `A` on the right is it.
+test : Set → Set
+test A@_ = A

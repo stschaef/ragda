@@ -1,0 +1,11 @@
+-- The swapped sibling of AccPick: if search picked `cu` for `Cls Bool` (or
+-- ignored the method) this would go through.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+  cu : Cls Unit
+  cu = cls (\ x -> false)
+
+w : S (meth true)
+w = unit

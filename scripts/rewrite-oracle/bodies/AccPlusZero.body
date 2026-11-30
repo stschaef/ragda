@@ -1,0 +1,8 @@
+-- The idiom `rewrite` exists for, and the one that is everywhere in real Agda:
+-- an inductive proof whose step case rewrites by the induction hypothesis.
+--
+-- The goal in the step case is `suc (n + zero) == suc n`; rewriting by
+-- `plus-zero n : n + zero == n` turns it into `suc n == suc n`.
+plus-zero : (n : Nat) -> n + zero == n
+plus-zero zero    = refl
+plus-zero (suc n) rewrite plus-zero n = refl

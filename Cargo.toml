@@ -1,0 +1,60 @@
+[workspace]
+resolver = "2"
+members = [
+    # One crate per top-level Haskell namespace, so that Rust module paths
+    # mirror the original module tree: Agda.Syntax.Parser.Lexer becomes
+    # agda_syntax::parser::lexer, and so on.
+    "crates/agda-utils",     # Agda.Utils.*
+    "crates/agda-syntax",    # Agda.Syntax.*
+    "crates/agda-tc",        # Agda.TypeChecking.*, Agda.Termination.*
+    "crates/agda-driver",    # Agda.Interaction.*, Agda.Compiler.*
+    "crates/agda-cli",       # Main
+    "crates/conformance",    # test harness (no Haskell counterpart)
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+agda-utils = { path = "crates/agda-utils" }
+agda-syntax = { path = "crates/agda-syntax" }
+agda-tc = { path = "crates/agda-tc" }
+agda-driver = { path = "crates/agda-driver" }
+smallvec = { version = "1", features = ["union", "const_generics"] }
+rustc-hash = "2"
+indexmap = "2"
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Persistent (structure-sharing) collections, for the scope representation:
+# `Agda.Syntax.Scope.Base`'s maps are cloned wholesale on every module
+# application and merged on every `open`, and `im`'s B-tree `OrdMap` makes both
+# O(1)-ish rather than a deep copy.  See `agda_syntax::scope::base`.
+im = "15"
+# Grow the stack on demand, as rustc does (`rustc_data_structures::stack`):
+# the unsafe lives in this one widely used crate; ours stay forbid(unsafe).
+stacker = "0.1.25"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+
+[profile.bench]
+inherits = "release"
+
+# Measurement profiles for the build-configuration knobs; `release` stays
+# the shipped one.
+[profile.fat]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[profile.cgu1]
+inherits = "release"
+codegen-units = 1

@@ -1,0 +1,2 @@
+IOTCM "PostponedGiveAcc.agda" None Indirect (Cmd_load "PostponedGiveAcc.agda" [])
+IOTCM "PostponedGiveAcc.agda" None Indirect (Cmd_give WithoutForce 0 noRange "⊤")

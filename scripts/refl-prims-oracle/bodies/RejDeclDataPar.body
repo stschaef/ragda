@@ -1,0 +1,4 @@
+unquoteDecl data D =
+  declareData D 1 (pi (arg vis (quoteTerm Set)) (abs "A" (quoteTerm Set)))
+idD : D → D
+idD x = x

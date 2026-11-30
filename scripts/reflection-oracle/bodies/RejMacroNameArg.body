@@ -1,0 +1,6 @@
+macro
+  nm : Name → Term → TC ⊤
+  nm x hole = unify hole (tlit (name x))
+
+t : nm suc ≡ quote zero
+t = refl

@@ -1,0 +1,4 @@
+g : Nat → Nat → Nat
+g k = unquote (λ h → unify h (pat-lam (clause nTel (arg vis (pvar 0) ∷ []) (tvar 1 []) ∷ []) []))
+t : g 3 9 ≡ 9
+t = refl

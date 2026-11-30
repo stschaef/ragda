@@ -1,0 +1,26 @@
+-- ACCEPT, and the interesting question is *which* candidate.
+--
+-- An `instance` *field* of a record makes its projection a global instance
+-- (`Rules/Record.hs:635` calls `addTypedInstance` on `projname`), so with an
+-- `instance s : Sup` in scope there are two candidates for `Cls Bool`: `cb`
+-- and `Sup.fld`.
+--
+-- `agda` 2.9.0 does **not** call this ambiguous -- it resolves it -- so the
+-- interesting question is *which* candidate it picks, and the discriminator
+-- answers it: `meth true` is `true` iff the winner is `cb`.  `instance`-keyword
+-- fields are registered since 2026-10-29 (`rules/record.rs`); their rows are
+-- in scripts/instance-options-oracle.sh.
+record Sup : Set where
+  constructor mkSup
+  field
+    {{fld}} : Cls Bool
+
+instance
+  s : Sup
+  s = mkSup {{cls (\ x -> false)}}
+
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

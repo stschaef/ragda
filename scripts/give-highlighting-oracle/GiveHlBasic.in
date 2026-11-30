@@ -1,0 +1,7 @@
+IOTCM "GiveHlBasic.agda" None Indirect (Cmd_load "GiveHlBasic.agda" [])
+IOTCM "GiveHlBasic.agda" NonInteractive Direct (Cmd_give WithoutForce 0 noRange "m")
+IOTCM "GiveHlBasic.agda" NonInteractive Direct (Cmd_give WithoutForce 1 noRange "(suc (suc zero))")
+IOTCM "GiveHlBasic.agda" NonInteractive Direct (Cmd_give WithoutForce 2 noRange "zero ∷ []")
+IOTCM "GiveHlBasic.agda" NonInteractive Direct (Cmd_give WithoutForce 3 noRange "λ x → {- c -} x")
+IOTCM "GiveHlBasic.agda" NonInteractive Direct (Cmd_give WithoutForce 4 noRange "suc ?")
+IOTCM "GiveHlBasic.agda" NonInteractive Direct (Cmd_refine_or_intro False 5 noRange "")

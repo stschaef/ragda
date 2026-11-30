@@ -1,0 +1,5 @@
+-- A `let` without `instance` is not a candidate (test/Fail/LetInstance).
+w : T (let c : Cls Bool
+           c = cls (\ x -> x)
+       in meth true)
+w = unit

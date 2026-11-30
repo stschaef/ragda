@@ -1,0 +1,8 @@
+-- `Agda.Builtin.List`, verbatim apart from the pragmas.  This is the case the
+-- oracle exists for: `_∷_`'s *named* binders make `mk_pi` hand `hasPTSRule` a
+-- proper `Abs`, and the codomain sort is `Set ?ℓ` with `?ℓ` an unsolved level
+-- meta.
+infixr 5 _∷_
+data List {a} (A : Set a) : Set a where
+  []  : List A
+  _∷_ : (x : A) (xs : List A) → List A

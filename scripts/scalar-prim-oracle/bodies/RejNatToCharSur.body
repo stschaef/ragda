@@ -1,0 +1,2 @@
+_ : primNatToChar 55296 == '\xD800'
+_ = refl

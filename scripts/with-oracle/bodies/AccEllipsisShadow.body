@@ -1,0 +1,11 @@
+-- `Succeed/Issue1820`, `Succeed/Issue4704`: a with-pattern variable may
+-- shadow a parent variable bound by the ellipsis.  `ConcreteToAbstract.hs`
+-- flushes `scopeVarsToBind` after the expanded `...`, so the with-pattern `b`
+-- is a fresh variable (bound to `c`), not a second occurrence of the parent's
+-- `b` that `checkPatternLinearity` would have to equate with it.
+pick : Bool → Bool → Bool
+pick b c with c
+... | b = b
+
+ok : T (pick false true)
+ok = unit

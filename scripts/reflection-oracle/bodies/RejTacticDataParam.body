@@ -1,0 +1,5 @@
+tac : Term → TC ⊤
+tac hole = unify hole (tlit (nat 42))
+
+data D {@(tactic tac) n : Nat} : Nat → Set where
+  c : {m : Nat} → n ≡ m → D m

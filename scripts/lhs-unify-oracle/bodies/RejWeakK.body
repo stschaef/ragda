@@ -1,0 +1,27 @@
+{- `test/Fail/WithoutK5.agda`'s `weak-K`, and the wrong accept this case was
+   added for.
+
+   The third and fourth patterns split `alpha beta : p == q` where
+   `p q : a == b`.  After the first two patterns that is `refl == refl` at the
+   *indexed* type `a == a`, so the index equation is
+
+       refl =?= refl   :   a == a
+
+   Upstream reaches it by `dataStrategy` -> `Injectivity`, whose first act is a
+   higher-dimensional unification generalising the index `[a]` to the
+   constructor's target indices.  That hdu is `a =?= a`, a reflexive equation,
+   which `--without-K` refuses -- so the whole step is refused:
+
+       Cannot apply injectivity to the equation refl = refl of type a == a
+       because I cannot generalize over the indices [a].
+
+   This port has no hdu.  It used to decompose anyway, into the *zero*
+   arguments `refl` takes, which discharged the equation and accepted the
+   split.  Decomposing without the hdu is exactly `Unify.hs:604`'s
+   `unless withoutK` fallback, i.e. the K rule, so a nullary constructor at an
+   indexed family made `weak-K` check clean.
+
+   Nothing else in the port catches this: every clause here is well typed, and
+   the only symptom is that a `--without-K` file proved something it may not. -}
+weak-K : {A : Set} {a b : A} (p q : a == b) (alpha beta : p == q) -> alpha == beta
+weak-K refl .refl refl refl = refl

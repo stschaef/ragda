@@ -1,0 +1,14 @@
+-- AccFieldOpen with the discriminator flipped.
+record R : Set where
+  field
+    instance
+      fi : Cls Bool
+
+open R {{...}}
+
+instance
+  r0 : R
+  r0 = record { fi = cls (\ x -> x) }
+
+w : S (meth true)
+w = unit

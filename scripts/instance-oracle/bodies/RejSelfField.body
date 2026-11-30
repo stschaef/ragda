@@ -1,0 +1,11 @@
+-- Twin of AccSelfField.
+record R : Set where
+  constructor mkR
+  field
+    {{r1}} : Cls Bool
+
+  b : Bool
+  b = meth true
+
+w : T (R.b (mkR {{cls (\ x -> false)}}))
+w = unit

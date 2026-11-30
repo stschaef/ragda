@@ -1,0 +1,5 @@
+macro
+  spec : Term → TC ⊤
+  spec hole = bindTC (runSpeculative (returnTC (tlit (nat 5) , false))) λ v → unify hole v
+p : spec ≡ 6
+p = refl

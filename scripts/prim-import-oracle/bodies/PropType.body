@@ -1,0 +1,5 @@
+-- `isType_`'s `A.Def'` arm: `Prop` in type position, no arguments.
+-- `univChecks UProp` is the first thing upstream does there.
+open import Agda.Primitive
+
+postulate A : Prop

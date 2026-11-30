@@ -1,0 +1,6 @@
+macro
+  rs : Term → TC ⊤
+  rs hole = bindTC (runSpeculative (bindTC (unify hole (tlit (nat 1))) λ _ → returnTC (tt , false))) λ _ → unify hole (tlit (nat 2))
+
+t : rs ≡ 2
+t = refl

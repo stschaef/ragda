@@ -1,0 +1,5 @@
+-- `primSubOut (inS x)` is `x`.  This is `primSubOut'`'s second equation --
+-- the one that does *not* need `φ = i1`, so `φ` here is the variable `x` and
+-- the first equation cannot fire.
+postulate p : P (primSubOut {φ = x} (inS a0))
+postulate ok : useP a0 p

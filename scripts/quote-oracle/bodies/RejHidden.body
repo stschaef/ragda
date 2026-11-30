@@ -1,0 +1,3 @@
+-- `CannotQuote.Hidden`.
+t : Name
+t = quote {a}

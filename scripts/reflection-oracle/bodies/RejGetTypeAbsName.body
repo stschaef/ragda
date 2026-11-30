@@ -1,0 +1,6 @@
+macro
+  gt : Name → Term → TC ⊤
+  gt n hole = bindTC (getType n) λ ty → bindTC (quoteTC ty) λ q → unify hole q
+
+t : gt suc ≡ pi (arg vis (def (quote Nat) [])) (abs "_" (def (quote Nat) []))
+t = refl

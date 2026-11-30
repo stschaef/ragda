@@ -1,0 +1,18 @@
+-- The twin of AccBlockedPure: `F _m true =< F _m false`, where both
+-- clauses of `F` are `T b`, so the two types are `Unit` and `Empty` once
+-- `_m` is known.  The pure comparison blocks on `_m` (inside it,
+-- `compareAtom`'s `blockOnError` turns `true = false` into a block on `_m`)
+-- and must leave the constraint behind rather than believe it.  Treating
+-- the pure run's block as equality accepts this.
+F : N -> Bool -> Set
+F zero    b = T b
+F (suc n) b = T b
+
+variable
+  v : Vec Bool _
+
+postulate
+  Q : {m : N} -> Vec Bool (suc m) -> (F m true -> F m false) -> Set
+
+postulate
+  foo : Q v (\ y -> y) -> Set

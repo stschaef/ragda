@@ -1,0 +1,2 @@
+f : Nat → Nat
+f = unquote (λ h → unify h (pat-lam (clause nTel (arg vis (pcon (quote zero) []) ∷ []) (tlit (nat 0)) ∷ []) []))

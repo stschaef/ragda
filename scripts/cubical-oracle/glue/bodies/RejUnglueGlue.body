@@ -1,0 +1,9 @@
+-- The swapped sibling of `AccUnglueGlue`: `unglue` must return the base the
+-- `glue` was built over, not some other element of the same type.  An `unglue`
+-- that read the wrong slot off the `glue` spine accepts this.
+u : A
+u = prim^unglue {A = A} {ψ} {λ _ → B} {λ _ → ee}
+      (prim^glue {A = A} {ψ} {λ _ → B} {λ _ → ee} (λ _ → b) (equivFun ee b))
+
+postulate pu : PA u
+postulate ok : useA a pu

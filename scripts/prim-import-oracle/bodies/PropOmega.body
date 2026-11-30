@@ -1,0 +1,5 @@
+-- The `ULarge` half: `Propω` is `Univ UProp` with `UnivSize::ULarge`, and
+-- `is_name_of_univ` reaches it by stripping the ω.
+open import Agda.Primitive
+
+postulate A : Propω

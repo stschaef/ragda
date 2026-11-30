@@ -1,0 +1,9 @@
+-- The sharp sibling of `AccUnglueOne`.  The result has the right *type*
+-- whichever equivalence is applied, so only a value test sees that the
+-- equivalence actually used was the one the `Glue` carries: an `unglue` that
+-- read `e` off the wrong spine slot accepts this.
+u : A
+u = prim^unglue {A = A} {i1} {λ _ → B} {λ _ → ee} b
+
+postulate pu : PA u
+postulate ok : useA (equivFun ee₂ b) pu

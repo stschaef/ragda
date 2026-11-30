@@ -1,0 +1,2 @@
+unquoteDecl elim = bindTC (declareDef (arg vis elim) natToNat) λ _ →
+  defineFun elim (absurd-clause nTel (arg vis (absurd 0) ∷ []) ∷ [])

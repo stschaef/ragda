@@ -1,0 +1,5 @@
+-- `~/agda/test/Fail/LevelUnivFunSorts`, verbatim.  `funSort Set₁ LevelUniv`
+-- has no rule, so this is the `hasPTSRule` rejection in its purest form.
+open import Agda.Primitive
+
+_ = Set → Level

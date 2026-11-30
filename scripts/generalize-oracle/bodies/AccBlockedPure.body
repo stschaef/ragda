@@ -1,0 +1,25 @@
+-- **Both sides blocked: a pure `checkDefinitionalEquality`.**
+--
+-- `Q v (\ y -> y)` compares `F _m true =< F _m (not false)`, where `_m` is
+-- the length meta inherited from `v`'s `_`.  Both sides are stuck on `_m`,
+-- and upstream's `compareAtom` settles them with `pureCompareAs`
+-- (Conversion.hs:614): `compareElims` sees `_m = _m` and `true = not false`
+-- without solving anything.  ragda used to postpone instead.  `_m` then
+-- stayed constrained, `canGeneralize` (Generalize.hs:362) kept it out of the
+-- generalisation, and ragda refused the file (an OVER-REJECT).
+not : Bool -> Bool
+not true  = false
+not false = true
+
+F : N -> Bool -> Set
+F zero    b = Unit
+F (suc n) b = Unit
+
+variable
+  v : Vec Bool _
+
+postulate
+  Q : {m : N} -> Vec Bool (suc m) -> (F m true -> F m (not false)) -> Set
+
+postulate
+  foo : Q v (\ y -> y) -> Set

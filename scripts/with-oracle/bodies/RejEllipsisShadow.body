@@ -1,0 +1,9 @@
+-- The swapped sibling of `AccEllipsisShadow`: the right-hand side `b` is the
+-- *with-pattern's* `b` (= `c` = `true`), never the parent's (`false`).  A scope
+-- checker that let the ellipsis variable win the lookup would accept this.
+pick : Bool → Bool → Bool
+pick b c with c
+... | b = b
+
+ok : S (pick false true)
+ok = unit

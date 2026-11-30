@@ -1,0 +1,6 @@
+macro
+  ql : Term → TC ⊤
+  ql hole = bindTC (quoteTC (λ (n : Nat) → n)) λ q → bindTC (quoteTC q) λ qq → unify hole qq
+
+t : ql ≡ lam visible (abs "n" (tvar 0 []))
+t = refl

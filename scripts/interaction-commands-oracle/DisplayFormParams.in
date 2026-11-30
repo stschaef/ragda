@@ -1,0 +1,7 @@
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_load "DisplayFormParams.agda" [])
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_goal_type_context Simplified 1 noRange "")
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_goal_type_context Simplified 3 noRange "")
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_goal_type_context Normalised 5 noRange "")
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_goal_type_context Simplified 6 noRange "")
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_infer Simplified 2 noRange "op x")
+IOTCM "DisplayFormParams.agda" None Indirect (Cmd_infer Simplified 4 noRange "el")

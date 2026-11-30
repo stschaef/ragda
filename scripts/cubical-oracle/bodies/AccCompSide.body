@@ -1,0 +1,5 @@
+-- `comp A i1 u a0` short-circuits to `u i1 1=1` rather than going through
+-- `mkComp`'s hcomp-of-transports.  Upstream calls this out: "we short-circuit
+-- evaluation for the rule comp A i1 (λ _ .1=1 → u) u ==> u".
+postulate p : P (primComp (λ _ → Q i0) {φ = i1} (λ i _ → f i) (f i0))
+postulate ok : useP (f i1) p

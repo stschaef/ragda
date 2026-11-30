@@ -1,0 +1,6 @@
+macro
+  tyOf : Term → Term → TC ⊤
+  tyOf t hole = bindTC (inferType t) λ ty → unify hole ty
+
+t : tyOf zero
+t = 5

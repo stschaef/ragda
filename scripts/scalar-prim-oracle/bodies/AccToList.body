@@ -1,0 +1,2 @@
+_ : primStringToList "ab" == 'a' :: 'b' :: []
+_ = refl

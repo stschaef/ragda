@@ -1,0 +1,13 @@
+len : {A : Set} → List A → Nat
+len [] = 0
+len (_ ∷ xs) = suc (len xs)
+
+macro
+  cl : Term → TC ⊤
+  cl hole = bindTC getContext λ c → unify hole (tlit (nat (len c)))
+
+f : Nat → Bool → Nat
+f n b = cl
+
+t : f 0 true ≡ 1
+t = refl

@@ -1,0 +1,7 @@
+--opts: --no-qualified-instances
+-- AccFieldViaRecordModule under --no-qualified-instances: `RK.kf` is only
+-- qualified, so it is filtered out too.
+open import InstOptDepField using (Kf; useKf; RK; rk)
+
+x : Set
+x = useKf

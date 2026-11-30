@@ -1,0 +1,9 @@
+-- An instance with no type signature (test/Succeed/Issue2372Inst): its type
+-- is a meta when `checkAxiom` registers it, so upstream files it as pending
+-- (`addUnknownInstance` + `ResolveInstanceHead`, InstanceArguments.hs:1206)
+-- and `checkAlias` re-adds it at the inferred type (Rules/Def.hs:219).
+instance
+  ib = cls {Bool} (\ x -> x)
+
+w : T (meth true)
+w = unit

@@ -1,0 +1,3 @@
+-- `A.Con c -> unambiguous c`.
+t : T (isMk (quote mk))
+t = unit

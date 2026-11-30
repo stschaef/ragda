@@ -1,0 +1,8 @@
+-- The floor of the *sort* rows.  `(x : _) → Nat` checked against `Set₁`
+-- leaves `x`'s type an open metavariable (the hole), and stores its sort as a
+-- `MetaS` link that the solver does fill in.  There is no recursion.  Before
+-- `extract_sort` followed solved links everywhere, call extraction met that
+-- link, recorded `Incompleteness::UnsolvedMeta("ExtractCalls Sort: MetaS")`,
+-- and refused the module (exit 86); `agda` 2.9.0 exits 0.
+ty : Set₁
+ty = (x : _) → Nat

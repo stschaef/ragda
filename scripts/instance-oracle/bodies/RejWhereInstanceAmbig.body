@@ -1,0 +1,13 @@
+-- A where-bound instance competes with a global one: two candidates, so
+-- the goal in `f` is ambiguous.  A port that loses the where-instance (or
+-- the global one) resolves it.
+instance
+  glob : Cls Bool
+  glob = cls (\ x -> x)
+
+f : Bool -> Bool
+f b = meth true
+  where
+    instance
+      local : Cls Bool
+      local = cls (\ _ -> b)

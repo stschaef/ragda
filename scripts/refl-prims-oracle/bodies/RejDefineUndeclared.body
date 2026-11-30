@@ -1,0 +1,3 @@
+unquoteDecl f =
+  bindTC (freshName "h") λ h →
+  defineFun h (clause [] [] (tlit (nat 3)) ∷ [])

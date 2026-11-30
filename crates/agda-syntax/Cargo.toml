@@ -1,0 +1,14 @@
+[package]
+name = "agda-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agda-utils.workspace = true
+rustc-hash.workspace = true
+indexmap.workspace = true
+im.workspace = true
+smallvec.workspace = true
+num-bigint = "0.5.1"
+num-traits = "0.2.19"

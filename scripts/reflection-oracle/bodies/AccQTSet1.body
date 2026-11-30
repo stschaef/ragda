@@ -1,0 +1,2 @@
+t : quoteTerm Set₁ ≡ agda-sort (slit 1)
+t = refl

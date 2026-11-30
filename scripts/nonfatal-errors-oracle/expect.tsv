@@ -1,0 +1,56 @@
+# declarePostulate under --safe (Unquote.hs:1018): the SafeFlagPostulate
+# error warning is recorded, checking goes on, the module is rejected.
+RejDeclarePostulateSafe	no	SafeFlagPostulate
+AccDeclarePostulateSafeCaught	ok	
+RejDeclarePostulateSafeKept	no	SafeFlagPostulate
+RejDeclarePostulateSafeThenError	no	SafeFlagPostulate
+# fitSort (Rules/Data.hs:1823) and checkStrictlyPositive (Positivity.hs:187):
+# recorded, checking goes on, and the first warning in range order names the
+# rejection.
+AccDataFits	ok	
+RejDataFits	no	ConstructorDoesNotFitInData
+RejDataFitsThenTypeError	no	ConstructorDoesNotFitInData
+RejDataFitsTwice	no	ConstructorDoesNotFitInData
+RejNotPositive	no	NotStrictlyPositive
+RejNotPositiveThenTypeError	no	NotStrictlyPositive
+RejNotPositiveAfterFits	no	ConstructorDoesNotFitInData
+RejFitsAfterNotPositive	no	NotStrictlyPositive
+RejNotPositiveAndFitsSameData	no	NotStrictlyPositive
+RejNotPositiveExploited	no	NotStrictlyPositive
+RejDataFitsThenErrorSameDecl	no	ConstructorDoesNotFitInData
+# checkTermination_ (Rules/Decl.hs:468): TerminationIssue is recorded, the
+# functions keep funTerminates = Just False (so nothing later unfolds them),
+# and checking goes on.
+RejNonTerminating	no	TerminationIssue
+RejNonTerminatingThenTypeError	no	TerminationIssue
+RejNonTerminatingNotUnfolded	no	TerminationIssue
+RejNonTerminatingStructNotUnfolded	no	TerminationIssue
+RejNonTerminatingExploited	no	TerminationIssue
+RejNonTerminatingMutual	no	TerminationIssue
+RejNonTerminatingWhere	no	TerminationIssue
+RejNonTerminatingAfterNotPositive	no	NotStrictlyPositive
+RejNotPositiveAfterNonTerminating	no	TerminationIssue
+AccTerminatingPragma	ok	
+AccNonTerminatingUsedTerminating	ok	
+# With a deferred plain warning (UnsupportedIndexedMatch) in the same run.
+RejNonTerminatingDeferredWarning	no	TerminationIssue
+# coverageCheck (Coverage.hs:207-212): CoverageIssue is recorded, the
+# definition keeps its partial case tree, and checking goes on.
+RejPartial	no	CoverageIssue
+RejPartialThenTypeError	no	CoverageIssue
+RejPartialExploited	no	TerminationIssue
+RejPartialMissingCaseStuck	no	CoverageIssue
+RejPartialCoveredCaseReduces	no	CoverageIssue
+RejPartialWhere	no	CoverageIssue
+RejPartialLambda	no	CoverageIssue
+RejPartialNonTerminating	no	TerminationIssue
+RejPartialBeforeNonTerminating	no	CoverageIssue
+RejPartialAndAbsurdInferred	no	CoverageIssue
+AccAbsurdInferred	ok	
+# The missing case used at the type level by a later definition: the stuck
+# application is not equated with anything.  The warning already rejects
+# these, so the hard error only shows under a driver that ignores recorded
+# warnings (the must-fail build): there they must still be rejected, as
+# WRONG-TAG and never WRONG-ACCEPT.
+RejPartialTypeLevel	no	CoverageIssue
+RejPartialTypeLevelEquated	no	CoverageIssue

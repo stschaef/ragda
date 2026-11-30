@@ -1,0 +1,29 @@
+AccReconsCon	ok	
+RejReconsConPar	no	UnequalTerms
+RejReconsConCount	no	UnequalTerms
+AccReconsProj	ok	
+RejReconsProj	no	UnequalTerms
+AccReconsRecCon	ok	
+RejReconsRecCon	no	UnequalTerms
+AccReconsModPar	ok	
+RejReconsModPar	no	UnequalTerms
+AccReconsUnder	ok	
+RejReconsUnder	no	UnequalTerms
+AccReconsQuoteTC	ok	
+RejReconsQuoteTC	no	UnequalTerms
+AccReconsNormalise	ok	
+RejReconsNormalise	no	UnequalTerms
+AccReconsGetType	ok	
+RejReconsGetType	no	UnequalTerms
+AccReconsCtxOrder	ok	
+RejReconsCtxOrder	no	UnequalTerms
+AccReconsProjLike	ok	
+RejReconsProjLike	no	UnequalTerms
+AccReconsIdxFun	ok	
+RejReconsIdxFun	no	UnequalTerms
+AccReconsCtxType	ok	
+RejReconsCtxType	no	UnequalTerms
+AccReconsInfer	ok	
+RejReconsInfer	no	UnequalTerms
+AccReconsUnderVar	ok	
+RejReconsUnderVar	no	UnequalTerms

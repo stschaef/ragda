@@ -1,0 +1,24 @@
+# body                  want   ragda-tag (blank = do not compare the tag)
+AccDef                  ok
+AccDefRight             ok
+AccCon                  ok
+AccProj                 ok
+AccParen                ok
+AccPatternSyn           ok
+RejDefWrong             no     UnequalTypes
+RejConWrong             no     UnequalTypes
+RejProjWrong            no     UnequalTypes
+RejPatternSynWrong      no
+RejType                 no     UnequalTypes
+RejAmbiguous            no     CannotQuote.Ambiguous
+RejHidden               no     CannotQuote.Hidden
+RejNothing              no     CannotQuote.Nothing
+RejLiteral              no     CannotQuote.Expression
+RejLambda               no     CannotQuote.Expression
+RejVar                  no     CannotQuote.Expression
+RejPatternWildcard      no     CannotQuote.Pattern
+RejPatternLiteral       no     CannotQuote.Pattern
+RejPatternHidden        no     CannotQuote.Hidden
+RejNakedQuoteTerm       no
+RejNakedUnquote         no
+RejUnquoteDef           no

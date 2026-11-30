@@ -1,0 +1,16 @@
+--opts: --backtracking-instance-search
+-- instance-oracle's RejNoBacktrack with the flag on: `c1` needs an
+-- `Inner Bool` there is none of, the nested search now runs while `c1` is
+-- checked, so `c1` is ruled out and `c2` (the identity) wins.
+postulate
+  Inner : Set -> Set
+
+instance
+  c1 : {{_ : Inner Bool}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

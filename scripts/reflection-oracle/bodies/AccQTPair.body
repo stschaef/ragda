@@ -1,0 +1,2 @@
+t : quoteTerm (_,_ {B = λ _ → Nat} zero (suc zero)) ≡ tcon (quote _,_) (arg hid tunk ∷ arg hid tunk ∷ arg hid tunk ∷ arg hid tunk ∷ arg vis (tcon (quote zero) []) ∷ arg vis (tcon (quote suc) (arg vis (tcon (quote zero) []) ∷ [])) ∷ [])
+t = refl

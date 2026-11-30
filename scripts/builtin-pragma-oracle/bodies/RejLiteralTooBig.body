@@ -1,0 +1,6 @@
+-- `~/agda/test/Fail/LiteralTooBig`.  `expandLitPattern` refuses a natural
+-- literal pattern above 20 (and below 0); this port splits on the literal
+-- rather than expanding it, so the guard had nowhere to fire.
+test : Nat → Set
+test 42 = Nat
+test _  = Nat

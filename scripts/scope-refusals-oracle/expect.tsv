@@ -1,0 +1,29 @@
+# scopeCheckLetDef (ConcreteToAbstract.hs:1700-1821).
+AccLetSigPair	ok
+RejLetSigPair	no	UnequalTerms
+RejLetTwoClauses	no	NotAValidLetBinding
+RejLetImport	no	NotAValidLetBinding
+RejLetImportTelescope	no	NotAValidLetBinding
+RejLetData	no	NotAValidLetBinding
+RejLetInterleaved	no	NotAValidLetBinding
+AccLetPostulate	ok
+AccLetPostulateUsed	ok
+RejLetPostulateUsed	no
+RejLetPostulateSafe	no	SafeFlagPostulate
+RejLetLoneSig	no	MissingDefinitions
+RejLetLoneSigInstance	no	MissingDefinitions
+AccRecordWherePostulate	ok
+# Pattern-only syntax in an expression (ConcreteToAbstract.hs:1049-1062).
+RejAsExpression	no	NotAnExpression
+RejAbsurdExpression	no	NotAnExpression
+RejEqualExpression	no	SyntaxError
+RejEllipsisExpression	no	SyntaxError
+RejDoubleDotExpression	no	SyntaxError
+RejTacticExpression	no	SyntaxError
+# C.LHSProj with patterns left of the projection (ConcreteToAbstract.hs:3773).
+AccCopattern	ok
+RejCopatternIndexLeft	no	IllformedProjectionPatternConcrete
+RejCopatternIndexLeftUnknown	no	IllformedProjectionPatternConcrete
+# toAbstract RightHandSide (ConcreteToAbstract.hs:3605).
+AccWithNoRhs	ok	
+RejWithAndRhs	no	BothWithAndRHS

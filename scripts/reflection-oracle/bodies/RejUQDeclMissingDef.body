@@ -1,0 +1,1 @@
+unquoteDecl undefinedFun = declareDef (arg vis undefinedFun) natToNat

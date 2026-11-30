@@ -1,0 +1,16 @@
+-- Twin of `AccHoleWith`: the recursive call in the with-function does not
+-- descend.  The open holes beside it must not hide the call.
+data Bool : Set where
+  true false : Bool
+
+postulate
+  t : Nat → Bool
+
+f : Nat → Empty
+f zero = ?
+f (suc n) with t n
+... | true  = f (suc n)
+... | false = ?
+
+absurd : Empty
+absurd = f (suc zero)

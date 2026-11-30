@@ -1,0 +1,1 @@
+-i %DIR%/main/src -i %DIR%/strict/src %DIR%/main/src/RejConeLibSafe.agda

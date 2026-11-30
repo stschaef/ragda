@@ -1,0 +1,6 @@
+macro
+  bad : Term → TC ⊤
+  bad hole = bindTC (unify (tlit (nat 1)) (tlit (nat 2))) λ _ → unify hole (tlit (nat 0))
+
+t : Nat
+t = bad

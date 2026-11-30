@@ -1,0 +1,3 @@
+-- `A.Proj _o p -> unambiguous p`.
+t : T (isFst (quote R.fst))
+t = unit

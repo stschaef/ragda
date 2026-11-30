@@ -1,0 +1,10 @@
+-- `transp` at a *constant* family is not a coercion between different fibres:
+-- `primTransp (\ _ -> Q i0) i1 q0` has type `Q i0`, not `Q i1`.
+--
+-- A `primTransp` that got stuck rejects this too, so it does not separate a
+-- correct Kan operation from a refusing one -- `AccTranspConst` is the case
+-- that does.  What it catches is a `primTransp` approximated as "return the
+-- argument unconditionally", which is right only when phi = i1 and is the
+-- tempting wrong shortcut.
+postulate q0 : Q i0
+postulate ok : use i1 (primTransp (\ _ -> Q i0) i1 q0)

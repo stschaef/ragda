@@ -1,0 +1,6 @@
+--opts: --no-qualified-instances
+-- RejNoQualifiedImport, opened: `k` is in scope unqualified.
+open import InstOptDepQ
+
+x : Set
+x = useK

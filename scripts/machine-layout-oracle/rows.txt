@@ -1,0 +1,24 @@
+AccLitSuc	isSuc 5 ≡ true
+RejLitSuc	isSuc 5 ≡ false
+AccLitZero	isSuc 0 ≡ false
+RejLitZero	isSuc 0 ≡ true
+AccLitBig	pred 3000000000 ≡ 2999999999
+RejLitBig	pred 3000000000 ≡ 3000000000
+AccLitBig2	pred2 2147483649 ≡ 2147483647
+RejLitBig2	pred2 2147483649 ≡ 2147483648
+AccLitFallback	g 1 true ≡ false
+RejLitFallback	g 1 true ≡ true
+AccLitDeep	pred2 7 ≡ 5
+RejLitDeep	pred2 7 ≡ 6
+RejStuckKeepsCon	k true x ≡ k false x
+AccStuckSame	k true x ≡ k true x
+AccCatchall	c 5 0 ≡ 0
+RejCatchall	c 5 0 ≡ 1
+AccCatchall2	c 1 5 ≡ 0
+RejCatchall2	c 1 5 ≡ 1
+AccCatchall3	c 3 4 ≡ 1
+RejCatchall3	c 3 4 ≡ 0
+AccApplyFrame	app2 (sel false) ≡ 2
+RejApplyFrame	app2 (sel false) ≡ 1
+AccShareProj	fst (swap (dup 4)) ≡ 3
+RejShareProj	fst (swap (dup 4)) ≡ 4

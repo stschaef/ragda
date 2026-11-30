@@ -1,0 +1,8 @@
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_load "MakeCaseFlatParams.agda" [])
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 0 noRange "m")
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 1 noRange "y")
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 2 noRange "k")
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 3 noRange "b")
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 4 noRange "n")
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 5 noRange "n")
+IOTCM "MakeCaseFlatParams.agda" None Indirect (Cmd_make_case 6 noRange "y")

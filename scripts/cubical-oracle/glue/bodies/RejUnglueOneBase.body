@@ -1,0 +1,7 @@
+-- The other sibling of `AccUnglueOne`: at `φ = i1` the answer is `e b`, and an
+-- `unglue` that produced an unrelated inhabitant of `A` accepts this.
+u : A
+u = prim^unglue {A = A} {i1} {λ _ → B} {λ _ → ee} b
+
+postulate pu : PA u
+postulate ok : useA a pu

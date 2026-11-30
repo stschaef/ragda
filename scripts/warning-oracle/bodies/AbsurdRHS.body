@@ -1,0 +1,12 @@
+-- An absurd pattern with a right-hand side anyway.  This is the *type
+-- checker's* sink, not the scope checker's: `Rules/Def.hs` raises
+-- `AbsurdPatternRequiresAbsentRHS` and discards the right-hand side
+-- **unchecked**.  Benign, so `agda` exits 0
+-- (`test/Succeed/AbsurdPatternRequiresAbsentRHS.agda` is exactly this shape).
+--
+-- The right-hand side is deliberately ill-typed -- `true : Bool` where `Unit`
+-- is declared -- so the row says *which* thing happened.  A port that checked
+-- the right-hand side would reject; a port that discarded it and took no note
+-- would print nothing; only discarding it *and* warning passes.
+h : Empty -> Unit
+h () = true

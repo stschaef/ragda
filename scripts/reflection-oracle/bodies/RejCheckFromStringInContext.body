@@ -1,0 +1,14 @@
+macro
+  inCtx : Term → TC ⊤
+  inCtx hole =
+    bindTC (inContext
+              (("m" , arg vis (def (quote Nat) [])) ∷
+               ("o" , arg vis (def (quote Nat) [])) ∷ [])
+              (checkFromStringTC "(1 + n) + m + o" (def (quote Nat) []))) λ body →
+    unify hole (lam visible (abs "m" (lam visible (abs "o" body))))
+
+test3 : Nat → Nat → Nat → Nat
+test3 n = inCtx
+
+_ : test3 ≡ λ n u m → (suc n) + u + m
+_ = refl

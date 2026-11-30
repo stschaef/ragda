@@ -1,0 +1,14 @@
+-- AccFieldOpen without the `instance` keyword on the field: `fi` is not an
+-- instance, so there is no candidate for `Cls Bool`.
+record R : Set where
+  field
+    fi : Cls Bool
+
+open R {{...}}
+
+instance
+  r0 : R
+  r0 = record { fi = cls (\ x -> x) }
+
+w : T (meth true)
+w = unit

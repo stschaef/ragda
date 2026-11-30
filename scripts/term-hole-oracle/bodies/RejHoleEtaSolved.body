@@ -1,0 +1,18 @@
+-- The hole has a record type and is constrained only through a projection,
+-- `Pair.fst (f n)`, so solving it needs the record meta to be eta-expanded
+-- first.  `agda` solves the `fst` half to `g n`, and `f → g → f` loops
+-- ([TerminationIssue]).  A port that met the hole in the constraint but
+-- did not solve it, and so dropped it from the call graph, would accept this.
+record Pair : Set where
+  field
+    fst snd : Nat
+
+mutual
+  f : Nat → Pair
+  f n = ?
+
+  lemma : (n : Nat) (P : Nat → Set) → P (g n) → P (Pair.fst (f n))
+  lemma n P p = p
+
+  g : Nat → Nat
+  g n = Pair.fst (f n)

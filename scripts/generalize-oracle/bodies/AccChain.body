@@ -1,0 +1,26 @@
+-- A three-deep dependency chain, checked positionally.
+--
+-- `zs`'s type mentions `ys`, whose type mentions `B` and `i`.  Only `zs` is
+-- named in `q`'s signature, so every other binder comes from
+-- `createGenValue`'s argument metas and the whole telescope is the dependency
+-- sort's doing:
+--
+--     q : {B : Set} {i : N} {ys : Vec B i} {zs : G ys} -> Q zs
+--
+-- Supplying all four positionally is what pins the order.
+postulate
+  G  : {C : Set} {j : N} -> Vec C j -> Set
+  Q  : {C : Set} {j : N} {w : Vec C j} -> G w -> Set
+  g0 : G {Bool} {zero} nil
+
+variable
+  B  : Set
+  i  : N
+  ys : Vec B i
+  zs : G ys
+
+postulate
+  q : Q zs
+
+ok : Q {Bool} {zero} {nil} g0
+ok = q {Bool} {zero} {nil} {g0}

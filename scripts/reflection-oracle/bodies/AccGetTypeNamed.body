@@ -1,0 +1,6 @@
+macro
+  gt : Name → Term → TC ⊤
+  gt n hole = bindTC (getType n) λ ty → bindTC (quoteTC ty) λ q → unify hole q
+
+t : gt R.fst ≡ pi (arg vis (def (quote R) [])) (abs "r" (agda-sort (slit 0)))
+t = refl

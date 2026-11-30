@@ -1,0 +1,2 @@
+IOTCM "MakeCaseParamRigid.agda" None Indirect (Cmd_load "MakeCaseParamRigid.agda" [])
+IOTCM "MakeCaseParamRigid.agda" None Indirect (Cmd_make_case 0 noRange "q")

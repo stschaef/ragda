@@ -1,0 +1,8 @@
+-- A data type and a total function over it: coverage and termination both run,
+-- and the load must still be clean.
+data Two : Set where
+  one two : Two
+
+flip : Two -> Two
+flip one = two
+flip two = one

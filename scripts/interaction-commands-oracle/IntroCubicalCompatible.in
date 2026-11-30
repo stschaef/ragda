@@ -1,0 +1,2 @@
+IOTCM "IntroCubicalCompatible.agda" None Indirect (Cmd_load "IntroCubicalCompatible.agda" [])
+IOTCM "IntroCubicalCompatible.agda" None Indirect (Cmd_refine_or_intro False 0 noRange "")

@@ -1,0 +1,3 @@
+-- REJECT: `cons` cannot build a `Vec A zero`.
+hd : {A : Set} -> Vec A zero -> A
+hd (cons x xs) = x

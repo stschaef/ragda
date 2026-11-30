@@ -1,0 +1,10 @@
+-- `AccOnce`'s sibling: a second implicit argument.  `f` has one, so this is
+-- accepted only by a build that generalised `A` once per *occurrence*.
+variable
+  A : Set
+
+postulate
+  f : A -> A
+
+bad : Unit
+bad = f {Unit} {Unit} unit

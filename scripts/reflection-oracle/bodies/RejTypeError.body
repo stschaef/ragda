@@ -1,0 +1,6 @@
+macro
+  m : Term → TC ⊤
+  m hole = typeError (strErr "deliberate" ∷ [])
+
+t : Nat
+t = m

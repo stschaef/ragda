@@ -1,0 +1,8 @@
+bx : Box Nat
+bx = box 4
+
+pr : Nat
+pr = unbox bx
+
+t : body pr ≡ def (quote unbox) (arg vis (def (quote bx) []) ∷ [])
+t = refl

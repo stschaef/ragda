@@ -1,0 +1,3 @@
+unquoteDecl p = declarePostulate (arg vis p) tNat
+q : Bool
+q = p

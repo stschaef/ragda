@@ -1,0 +1,13 @@
+-- Issue #2320's shape: inside the record module the `{{r1}}` field of the
+-- record's `self` is the only candidate.  The discriminator checks it is
+-- the field (and not some other term) that was chosen.
+record R : Set where
+  constructor mkR
+  field
+    {{r1}} : Cls Bool
+
+  b : Bool
+  b = meth true
+
+w : T (R.b (mkR {{cls (\ x -> x)}}))
+w = unit

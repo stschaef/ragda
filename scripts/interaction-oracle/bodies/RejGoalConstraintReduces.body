@@ -1,0 +1,15 @@
+-- A stuck comparison whose side still reduces: `agda` parks it reduced and
+-- prints `?0 (x = n) = n : Two`; this port parks `f n = n` (its conversion
+-- catches the block at a different site).  The printer must refuse rather
+-- than print the unreduced side (test/interaction/Issue2286).
+data Two : Set where
+  tt ff : Two
+
+data Eq (x : Two) : Two → Set where
+  refl : Eq x x
+
+f : Two → Two
+f x = ?
+
+p1 : (n : Two) → Eq (f n) n
+p1 n = refl

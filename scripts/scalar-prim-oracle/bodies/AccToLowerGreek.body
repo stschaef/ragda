@@ -1,0 +1,2 @@
+_ : primToLower '\x39B' == '\x3BB'
+_ = refl

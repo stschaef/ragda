@@ -1,0 +1,7 @@
+--opts: --no-qualified-instances
+-- Opened under another name: unqualified `kk` is a spelling of `k`.
+import InstOptDepQ as Q
+open Q using (useK) renaming (k to kk)
+
+x : Set
+x = useK

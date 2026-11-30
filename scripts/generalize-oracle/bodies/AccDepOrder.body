@@ -1,0 +1,14 @@
+-- `RejDepOrder` with `b` mentioned first, as upstream's error suggests:
+-- the earlier solution of `x`'s implicit `b` agrees with its pruned form.
+F : Bool -> Set
+F true  = Unit
+F false = Unit
+
+data D {b : Bool} (x : F b) : Set where
+
+variable
+  b : Bool
+  x : F b
+
+postulate
+  f : (P : F b -> Set) -> D x -> P x

@@ -1,0 +1,7 @@
+-- Only the re-exporter is imported, and its `using` list leaves out the
+-- field's copy `kf` and the record module: the projections are in the
+-- signature but no spelling reaches them (isNameInScope), so no candidate.
+open import InstOptDepFieldB
+
+x : Set
+x = useKf

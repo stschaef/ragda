@@ -1,0 +1,11 @@
+-- Twin of AccIncoherent: claiming the incoherent instance won.
+instance
+  gen : {A : Set} -> Cls A
+  gen = cls (\ _ -> false)
+  {-# INCOHERENT gen #-}
+
+  spec : Cls Bool
+  spec = cls (\ x -> x)
+
+w : S (meth true)
+w = unit

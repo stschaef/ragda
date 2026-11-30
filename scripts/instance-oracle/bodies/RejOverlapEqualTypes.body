@@ -1,0 +1,20 @@
+-- The spurious-`leq_type` risk: `doesCandidateOverlap new old` drops `old`
+-- only if `new` specialises `old` *and not* the reverse.  Here the two
+-- heads are judgmentally equal (`Fn Bool` unfolds to `Bool -> Bool`), so
+-- each specialises the other, neither may go, and the goal is ambiguous.
+-- A conversion check that fails to unfold in one direction would answer
+-- "strictly more specific" and drop a candidate.
+Fn : Set -> Set
+Fn A = A -> A
+
+instance
+  i1 : Cls (Bool -> Bool)
+  i1 = cls (\ f -> f true)
+  {-# OVERLAPPING i1 #-}
+
+  i2 : Cls (Fn Bool)
+  i2 = cls (\ f -> false)
+  {-# OVERLAPPING i2 #-}
+
+w : T (meth (\ (x : Bool) -> x))
+w = unit

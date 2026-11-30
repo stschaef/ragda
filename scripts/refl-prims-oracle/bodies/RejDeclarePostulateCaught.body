@@ -1,0 +1,6 @@
+unquoteDecl p =
+  catchTC (declarePostulate (arg hid p) tNat)
+          (bindTC (declareDef (arg vis p) tNat) λ _ →
+           defineFun p (clause [] [] (tlit (nat 4)) ∷ []))
+r : p ≡ 5
+r = refl

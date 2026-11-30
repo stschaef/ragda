@@ -1,0 +1,5 @@
+-- One token away from `AccDefRight`.  `isA (quote b)` is `false`, so `T` of it
+-- is `Empty`; an implementation that loses *which* name was quoted accepts
+-- this, and no plain type error would have said so.
+t : T (isA (quote b))
+t = unit

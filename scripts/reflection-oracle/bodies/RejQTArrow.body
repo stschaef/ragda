@@ -1,0 +1,2 @@
+t : quoteTerm (Nat → Nat) ≡ pi (arg vis (def (quote Nat) [])) (abs "x" (def (quote Nat) []))
+t = refl

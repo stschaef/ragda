@@ -1,0 +1,4 @@
+-- The `{! !}` spelling.  Same claim, different lexer rule
+-- (`<0,code> "{!" { hole }` rather than `<0,code> "?"`).
+hole : A
+hole = {! !}

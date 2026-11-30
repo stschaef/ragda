@@ -1,0 +1,2 @@
+t : quoteTerm (suc zero) ≡ tcon (quote suc) (arg vis (tcon (quote zero) []) ∷ [])
+t = refl

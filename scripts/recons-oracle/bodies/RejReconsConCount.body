@@ -1,0 +1,6 @@
+v1 : V Nat 1
+v1 = cons 3 nil
+
+t : body v1 ≡ tcon (quote cons) (arg hid tNat ∷ arg hid (tlit (nat 0)) ∷ arg vis (tlit (nat 3)) ∷
+                                 arg vis (tcon (quote nil) []) ∷ [])
+t = refl

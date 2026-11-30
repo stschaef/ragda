@@ -1,0 +1,5 @@
+unquoteDecl five = bindTC (declareDef (arg vis five) tNat) λ _ →
+  defineFun five (clause noTel [] (tlit (nat 5)) ∷ [])
+
+t : five ≡ 5
+t = refl

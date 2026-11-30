@@ -1,0 +1,115 @@
+[package]
+name = "agda-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# `Agda.Main` plus the option handling that sits directly under it.  The binary
+# is called `ragda` so that it can be installed next to a real `agda` and the
+# conformance harness can invoke both.
+[[bin]]
+name = "ragda"
+path = "src/main.rs"
+
+[dependencies]
+agda-utils.workspace = true
+# Optional so a build can exclude the front end entirely; both are on by
+# default.  They were genuinely optional while `agda-syntax` did not compile,
+# which is no longer the case.
+agda-syntax = { workspace = true, optional = true }
+agda-driver = { workspace = true, optional = true }
+agda-tc = { workspace = true, optional = true }
+# The global allocator (see `src/main.rs`).  The unsafe lives in this widely
+# used crate and its bundled C library; ours stays forbid(unsafe), as with
+# `stacker`.  `v2` (mimalloc 2.x: freed memory goes back to the OS after
+# 10 ms, where 3.x waits 1 s) and `no_thp` (no transparent huge pages) keep
+# the peak RSS within ~7% of glibc's; mimalloc 3.x's defaults cost +33%.
+mimalloc = { version = "0.1.48", default-features = false, features = ["v2", "no_thp"], optional = true }
+
+[features]
+# The front end is on by default.  `parser` implies `lexer`; `literate` is
+# independent of both.  Verified over all 4827 files in `~/agda/test`:
+# `--dump-tokens` succeeds on 4688 and `--dump-cst` on 4679, with no
+# unrecognised-option failures and no crashes.  The literate stage is
+# byte-exact against Agda 2.9.0 on all 708 `.lagda.md` files of `~/1lab`.
+default = ["lexer", "literate", "parser", "scope", "warnings", "pragma-options", "typecheck", "interaction", "libraries", "mimalloc"]
+
+# mimalloc as the global allocator instead of glibc's malloc.
+mimalloc = ["dep:mimalloc"]
+
+# `agda_syntax::parser::literate`.  Without it the literate stage handles only
+# non-literate `.agda` files (where it is the identity) and reports
+# `unimplemented` for `.lagda*`.
+literate = ["dep:agda-syntax"]
+
+# `agda_syntax::parser::lexer` plus `grammar::tokens_parser`, which is what
+# upstream's `parseFile tokensParser` is.  Without it the lex stage reports
+# `unimplemented`.
+lexer = ["dep:agda-syntax"]
+
+# `agda_syntax::parser::grammar::module_parser`.  Implies `lexer`, because a
+# grammar with no token source is no use.  See the comment on
+# `PARSER_MISSING` in `src/pipeline.rs` for what blocked this on `master`.
+parser = ["dep:agda-syntax", "lexer"]
+
+# `agda_syntax::translation::concrete_to_abstract::scope_check_module`, driven
+# through `agda_syntax::scope::monad::ScopeM`.  Implies `parser`, because it
+# consumes concrete syntax.  Without it the scope stage reports
+# `unimplemented` and `--dump-ast` produces nothing.
+scope = ["dep:agda-syntax", "parser"]
+
+# `agda_driver::interaction::options::warnings::error_warnings`: Agda's
+# always-fatal warning set.  A warning the front end collected whose
+# `WarningName` is in that set is an error, not a note, and must stop the run.
+# Implies `scope`, because the scope checker and the nicifier are where this
+# build's warnings come from.  Without it `src/warnings.rs` promotes nothing
+# and `--dump-ast` only counts them.  A soundness audit measured that gap at
+# 62 of 157 presently-unsound cases and 440 of the 1364 verdicts a type
+# checker would gate.
+warnings = ["dep:agda-driver", "scope"]
+
+# `{-# OPTIONS ... #-}` at the top of a file, read through
+# `agda_driver::interaction::options::parse_pragma_options` and then applied to
+# this crate's own option table exactly as a command-line flag is.  Implies
+# `parser`, because the pragmas come off the parsed `Module`.  Without it an
+# in-file `--safe` is silently inert.
+pragma-options = ["dep:agda-driver", "parser"]
+
+# `agda_tc`: the elaborator, driven over the scope checker's abstract
+# declarations by `src/typecheck.rs`.  Implies `scope`, because that is where
+# the abstract syntax comes from.
+#
+# The stage is `agda_tc::rules::decl::check_decls` — `Imports.createInterface`'s
+# second half — and nothing else.  `Rules/{Def,Builtin,Display}.hs` are not
+# ported, so a declaration that needs one raises `NotImplemented` and the stage
+# reports `Unsupported`.  Its success arm is `Verdict::Checked`, which carries
+# an `audit::Certificate` recording that every post-pass `errorWarnings` covers
+# ran and objected to nothing; without that certificate the stage still reports
+# `Unsupported` rather than an accept.  See `src/typecheck.rs`.
+typecheck = ["dep:agda-tc", "scope"]
+
+# `agda_driver::interaction::agda_top`: the editor protocols, `--interaction`
+# (Emacs) and `--interaction-json`.  `Cmd_load` runs `src/pipeline.rs`, so this
+# is only as good as the front end behind it: a load reports `Checked` exactly
+# when `ragda File.agda` exits 0, rejects with Agda's own diagnostic when it
+# exits 42, and says "cannot decide" otherwise.  See `src/interaction.rs`.
+# Without this feature both flags report `unimplemented`, as `-I/--interactive`
+# and `--emacs-mode` still do.
+interaction = ["dep:agda-driver"]
+
+# `agda_driver::interaction::library`: `.agda-lib` project files, resolved into
+# include paths by `src/libraries.rs` the way `setLibraryPaths` does.  Implies
+# `scope`, because the include path is only consulted by the import resolver.
+# Without it a project's `.agda-lib` is ignored, which is what this port did
+# before the module existed: `test/interaction/BeforeSpaces` then reports
+# `[FileNotFound]` where `agda` reports `Checked`.
+libraries = ["dep:agda-driver", "scope"]
+
+# Turn on once `agda_driver::interaction::options` lands.  Without it the
+# option types come from the stand-in in `src/options.rs`.
+#
+# Distinct from `warnings`/`pragma-options`/`typecheck`: those *link*
+# `agda-driver` and use individual functions from it, while this one swaps the
+# whole `CommandLineOptions`/`PragmaOptions` record over, which the option
+# parser in `src/options.rs` is not written against yet.
+driver-options = ["dep:agda-driver"]

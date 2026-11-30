@@ -1,0 +1,39 @@
+# Succeed cases ragda accepts and the reference agda 2.9.0 binary does not,
+# already examined.  scripts/perf-report.sh reads this file: a case listed here
+# is reported on its category's line, and anything NOT listed is reported as
+# PERF-AGDA-REJECTS-RAGDA-ACCEPTS-NEW, which needs a look (the binary is the
+# reference; a new entry may be a wrong accept).
+#
+# Format: case<TAB>category<TAB>evidence.  Categories:
+#   version-skew   a DELIBERATE deviation from the 2.9.0 binary: the test
+#                  changed upstream after it, and ragda follows newer
+#                  upstream (user decision 2026-10-30).  Each row cites the
+#                  upstream issue and commit, the mechanism ragda ported,
+#                  and the 2.9.0 error.  perf-report prints these as
+#                  PERF-FOLLOWS-NEWER-UPSTREAM (n), score.sh as a count.
+#   artefact       agda rejects for a reason of how the sweep runs it, not of
+#                  the program.
+#   agda-crash     the binary hits __IMPOSSIBLE__ (exit 120): no verdict.
+AnonymousRecConstrRecordModule.agda	version-skew	issue #8625, upstream 55fbe4f795 (2026-08-24): ConcreteToAbstract.hs bindRecordConstructorPseudoName binds R.constructor in the record module; ported as ScopeM::bind_record_constructor_pseudo_name. 2.9.0: [NotInScope] R. User decision 2026-10-30: follow newer upstream.
+Issue3218.agda	version-skew	issue #8596, upstream 9d219b9e88: Termination/Monad.hs terProjectedNameToNode (projected names are distinct call-graph nodes); ported in termination/term_check.rs build_node_map. 2.9.0: [TerminationIssue] get/Get. User decision 2026-10-30: follow newer upstream.
+Issue8626.agda	agda-crash	__IMPOSSIBLE__ at CompiledClause/Compile.hs:180
+Issue8636.agda	agda-crash	__IMPOSSIBLE__ at Records.hs:746
+Issue8596.agda	version-skew	issue #8596, upstream 9d219b9e88: Termination/Monad.hs terProjectedNameToNode; ported in termination/term_check.rs build_node_map. 2.9.0: [TerminationIssue]. User decision 2026-10-30: follow newer upstream.
+Issue8710.agda	version-skew	issue #8710, upstream e5194ed65c (2026-08-30): Interaction/Imports.hs:399 merges imported builtins with Map.unionWith unionBuiltin, so BUILTIN REWRITE relations of several imports accumulate; ported as monad/builtin.rs unionBuiltin. 2.9.0: [UnequalTerms]. User decision 2026-10-30: follow newer upstream.
+Issue8599.agda	version-skew	issue #8599, upstream 84497d0f63 (2026-08-21): Syntax/Concrete/Operators.hs:744 classifyPattern lets a field head a copattern only when parsing an LHS (isJust topName); ported in concrete/operators/mod.rs classify_pattern. 2.9.0: [NoParseForLHS]. User decision 2026-10-30: follow newer upstream.
+Issue8686ModuleApp.agda	version-skew	upstream 15fdea9188 (2026-08-26, Fix #8686 (2): projection-like: apply reduceDefCopy on domain of principal argument), after the 2.9.0 binary; a Fail case: the binary ACCEPTS it (true ≡ false), ragda rejects (UnequalTerms) as newer upstream does
+Issue8686.agda	version-skew	upstream e00aaaa711 (2026-08-26, Fix #8686 (1): no irrelevant parameters in the principal argument), after the 2.9.0 binary; a Fail case the binary accepts, ragda rejects as newer upstream does
+# Category both-reject: Succeed cases the 2.9.0 binary REJECTS and ragda rejects
+# too (exit 42), checked 2026-11-12 at 091b12ae.  They are parity, not wrong
+# rejects: scripts/refusal-census/rank.pl lists them apart from WRONG-REJECTS.
+# perf-report.sh ignores them (it reads rows ragda accepts).
+Issue1760a.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda (Positivity.hs:186-196 checkInduction runs under NO_POSITIVITY_CHECK too)
+Issue1760b.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda
+Issue1760c.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda
+Issue1760d.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda
+Issue1760e.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda
+Issue1760f.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda
+Issue1760g.agda	both-reject	2.9.0: RecursiveRecordNeedsInductivity, as ragda
+Issue1680.agda	both-reject	2.9.0: TerminationIssue, as ragda (copattern-projection termination masks are newer than the binary)
+DotPatternIrrelevantIndex.agda	both-reject	test added 2026-08-28 with #8699, after the binary; 2.9.0: UnequalTerms, ragda: VariableIsIrrelevant
+Quotient.agda	both-reject	2.9.0: OptionError (--erased-quotients is newer than the binary); ragda: AttributeKindNotEnabled; erasure, out of scope

@@ -1,0 +1,174 @@
+AccCatchUserError	ok	
+AccCheckType	ok	
+AccContextLength	ok	
+AccExtendContext	ok	
+AccFreshNameShow	ok	
+AccGetDefCon	ok	
+AccGetDefData	ok	
+AccGetDefPostulate	ok	
+AccGetDefRecord	ok	
+AccGetTypeNamed	ok	
+AccGetType	ok	
+AccInContextVar	ok	
+AccInferType	ok	
+AccIsMacroFalse	ok	
+AccIsMacro	ok	
+AccMacroLit	ok	
+AccMacroNameArg	ok	
+AccMacroQuoteTermArg	ok	
+AccMacroVarArg	ok	
+AccNormalise	ok	
+AccQNameEqCopy	ok	
+AccQNameEqDiff	ok	
+AccQNameEqSame	ok	
+AccQTArrow	ok	
+AccQTChar	ok	
+AccQTCopy	ok	
+AccQTDepPi	ok	
+AccQTEtaCon	ok	
+AccQTEta	ok	
+AccQTHiddenLam	ok	
+AccQTImplicitPi	ok	
+AccQTInst	ok	
+AccQTIrr	ok	
+AccQTJust	ok	
+AccQTLevelVar	ok	
+AccQTLsuc	ok	
+AccQTMaxArg	ok	
+AccQTMaxLevel	ok	
+AccQTModApp	ok	
+AccQTName	ok	
+AccQTNoEta	ok	
+AccQTPair	ok	
+AccQTProj	ok	
+AccQTRecEta	ok	
+AccQTRecNoEta	ok	
+AccQTRefl	ok	
+AccQTSet1	ok	
+AccQTSetOmega	ok	
+AccQTString	ok	
+AccQTSuc	ok	
+AccQTZero	ok	
+AccQuoteTCLambda	ok	
+AccReduceSuc	ok	
+AccRunSpeculative	ok	
+AccShowCon	ok	
+AccShowCopy	ok	
+AccShowField	ok	
+AccShowLocal	ok	
+AccShowOp	ok	
+AccUnquoteDirect	ok	
+AccUnquoteLam	ok	
+AccUnquoteTC	ok	
+AccUQDeclAbsurd	ok	
+AccUQDeclConst	ok	
+AccUQDecl	ok	
+AccUQDef	ok	
+RefQNameLessFalse	no	UnequalTerms
+RefQNameLess	ok	
+RejCatchUserError	no	
+RejContextLength	no	
+RejExtendContextEscape	no	
+RejGetDefData	no	
+RejGetTypeAbsName	no	
+RejInferType	no	
+RejMacroLit	no	
+RejMacroNameArg	no	
+RejMacroQuoteTermArg	no	
+RejMacroUnifyDistinct	no	
+RejMacroVarArg	no	
+RejNormalise	no	
+RejQNameEqCopy	no	
+RejQNameEqDiff	no	
+RejQNameEqSame	no	
+RejQTArrow	no	
+RejQTCopy	no	
+RejQTDepPi	no	
+RejQTEta	no	
+RejQTHiddenLam	no	
+RejQTImplicitPi	no	
+RejQTInst	no	
+RejQTIrr	no	
+RejQTJust	no	
+RejQTLevelVar	no	
+RejQTLsuc	no	
+RejQTMaxArg	no	
+RejQTMaxLevel	no	
+RejQTModApp	no	
+RejQTName	no	
+RejQTNoEta	no	
+RejQTPair	no	
+RejQTProj	no	
+RejQTRecEta	no	
+RejQTRecNoEta	no	
+RejQTRefl	no	
+RejQTSet1	no	
+RejQTSetOmega	no	
+RejQTString	no	
+RejQTSuc	no	
+RejQTZero	no	
+RejRunSpeculative	no	
+RejShowCon	no	
+RejShowCopy	no	
+RejShowField	no	
+RejShowLocal	no	
+RejShowOp	no	
+RejTacticDataParam	no	
+RejTypeError	no	UserError
+RejUnquoteDirect	no	
+RejUnquoteTCIllTyped	no	
+RejUQDeclAbsurdNotEmpty	no	
+RejUQDeclIllTyped	no	
+RejUQDeclLoop	no	TerminationIssue
+RejUQDeclLoopSuc	no	TerminationIssue
+RejUQDeclMissingDef	no	
+RejUQDecl	no	
+RejUQDeclNonCovering	no	CoverageIssue
+RejUQDefLoop	no	TerminationIssue
+RejUQDef	no	
+RejUQDefNonCovering	no	CoverageIssue
+AccGenInheritedName	ok	
+RejGenInheritedName	no	UnequalTerms
+AccUnquotePatLam	ok	
+RejUnquotePatLam	no	UnequalTerms
+RejUnquotePatLamNonCovering	no	CoverageIssue
+AccUnquotePatLamCtx	ok	
+RejUnquotePatLamCtx	no	UnequalTerms
+AccUnquotePatLamOrder	ok	
+RejUnquotePatLamOrder	no	UnequalTerms
+RejUnquotePatLamApplied	no	
+RejUnquotePatLamUnbound	no	
+# must-fail (measured): ExtLam arm translating clauses in an empty context with
+# patterns reversed -> RejUnquotePatLamOrder WRONG-ACCEPT, AccUnquotePatLamCtx
+# and AccUnquotePatLamOrder OVER-REJECT.
+RejUnquoteLamArg	no	UnequalTerms
+AccUnquoteHiddenArg	ok	
+RejUnquoteHiddenArg	no	UnequalTerms
+RejUnquoteArgIllTyped	no	UnequalTypes
+RejUnquoteArgsResultType	no	UnequalTypes
+RejUnquoteTwoArgsUnsolved	no	
+RejUnquoteTwoArgsUnsolvedRefl	no	
+RejUnquoteDepArgsUnsolved	no	
+RejUnquoteDepArgsUnsolvedRefl	no	
+# must-fail (measured): metaTel case returning hole vs without the final
+# coerce -> RejUnquoteArgsResultType WRONG-ACCEPT.
+AccGetTypeEtaContracted	ok	
+RejGetTypeEtaContracted	no	
+# must-fail (measured): instantiateDefinitionType skipped in mutual_checks
+# -> AccGetTypeEtaContracted OVER-REJECT, RejGetTypeEtaContracted WRONG-ACCEPT.
+AccCheckFromString	ok	
+RejCheckFromString	no	UnequalTerms
+AccCheckFromStringLam	ok	
+RejCheckFromStringLam	no	UnequalTerms
+RejCheckFromStringType	no	UnequalTypes
+RejCheckFromStringScope	no	
+AccCheckFromStringExtend	ok	
+RejCheckFromStringExtend	no	UnequalTerms
+AccCheckFromStringShadow	ok	
+RejCheckFromStringShadow	no	UnequalTerms
+AccCheckFromStringInContext	ok	
+RejCheckFromStringInContext	no	UnequalTerms
+# checkFromStringTC (Unquote.hs:810-823): the *CheckFromString* rows.  Must-fail (measured
+# 2026-11-22): extendContext appends its name to the scope locals instead of
+# putting it in front -> AccCheckFromStringShadow OVER-REJECT,
+# RejCheckFromStringShadow WRONG-ACCEPT.

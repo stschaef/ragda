@@ -1,0 +1,5 @@
+-- The same shape one universe up, so that a fix keyed on `Set₁` specifically
+-- cannot pass.
+open import Agda.Primitive
+
+_ = Set₁ → Level

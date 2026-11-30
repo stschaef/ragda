@@ -1,0 +1,4 @@
+-- `AccString` with the wrong type; see `RejCharWrongType`.
+postulate String : Set → Set
+
+{-# BUILTIN STRING String #-}

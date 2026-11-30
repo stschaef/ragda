@@ -1,0 +1,14 @@
+-- AccGetTypeEtaContracted's type as written (the eta-long lambda): agda
+-- stores it eta-short, so this is not what getType returns.
+macro
+  gt : Name → Term → TC ⊤
+  gt n hole = bindTC (getType n) λ ty → bindTC (quoteTC ty) λ q → unify hole q
+
+data Even : Nat → Set where
+  ev0 : Even 0
+
+x1 : Σ Nat (λ n → Even n)
+x1 = 0 , ev0
+
+t : gt x1 ≡ def (quote Σ) (arg hid (def (quote lzero) []) ∷ arg hid (def (quote lzero) []) ∷ arg vis tNat ∷ arg vis (lam visible (abs "n" (def (quote Even) (arg vis (tvar 0 []) ∷ [])))) ∷ [])
+t = refl

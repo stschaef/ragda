@@ -1,0 +1,11 @@
+-- A *context* candidate: the instance comes from the local telescope, not
+-- from the signature.  `initialInstanceCandidates`' getContextCands half.
+f : {{c : Cls Bool}} -> T (meth true) -> Unit
+f w = unit
+
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+g : Unit
+g = f unit

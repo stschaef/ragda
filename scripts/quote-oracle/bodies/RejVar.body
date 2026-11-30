@@ -1,0 +1,6 @@
+-- `CannotQuote.Expression`: a local variable is `A.Var`, not `A.Def`, so it
+-- has no `QName` to quote even though it is an identifier.  This is the row
+-- that catches a `quoted_name` written against the *concrete* name instead of
+-- the resolved one.
+t : Bool -> Name
+t = \ x -> quote x

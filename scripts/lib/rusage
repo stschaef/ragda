@@ -1,0 +1,54 @@
+#!/usr/bin/env perl
+# rusage -o <file> -- <command> [args...]
+#
+# GNU time's job with microsecond CPU times: runs the command, waits for it
+# with wait4(2), and writes one line
+#
+#   user_s<TAB>sys_s<TAB>maxrss_kb<TAB>wall_s
+#
+# to <file>.  GNU time prints user/sys to 0.01 s, which is most of a typical
+# corpus case (median ~0.05 s), so ratios built on it are quantised; the
+# kernel's rusage is precise to the microsecond.  The rusage covers the child
+# and every descendant it waited for (timeout -> prlimit -> ragda), as GNU
+# time's does.
+#
+# Exit status: the command's; 128+N if it was killed by signal N (what a
+# shell would report).  If the command cannot be started: 127, no record.
+use strict;
+use warnings;
+use Time::HiRes qw(time);
+use POSIX ();
+
+my $out;
+while (@ARGV) {
+    my $a = shift @ARGV;
+    if ($a eq '-o') { $out = shift @ARGV; next }
+    if ($a eq '--') { last }
+    unshift @ARGV, $a; last;
+}
+die "usage: rusage -o <file> -- <command> [args...]\n" unless defined $out && @ARGV;
+
+# wait4 is syscall 61 on x86_64 Linux and 260 on aarch64.
+my %wait4 = (x86_64 => 61, aarch64 => 260);
+my $arch = (POSIX::uname())[4];
+my $nr = $wait4{$arch} // die "rusage: no wait4 number for $arch\n";
+
+my $t0 = time();
+my $pid = fork() // die "rusage: fork: $!\n";
+if ($pid == 0) { { no warnings "exec"; exec { $ARGV[0] } @ARGV; } POSIX::_exit(127) }
+# The child's signals are its own: a TERM sent to this process group by
+# `timeout` reaches the child directly.
+local $SIG{INT} = 'IGNORE';
+my $status = pack('i', 0);
+my $ru = "\0" x 256;
+my $r;
+do { $r = syscall($nr, $pid, $status, 0, $ru) } while ($r == -1 && $!{EINTR});
+die "rusage: wait4: $!\n" if $r == -1;
+my $wall = time() - $t0;
+my $st = unpack('i', $status);
+my ($us, $uu, $ss, $su, $maxrss) = unpack('q5', $ru);
+if (open my $fh, '>', $out) {
+    printf $fh "%.6f\t%.6f\t%d\t%.3f\n", $us + $uu / 1e6, $ss + $su / 1e6, $maxrss, $wall;
+    close $fh;
+}
+exit(($st & 127) ? 128 + ($st & 127) : (($st >> 8) & 255));

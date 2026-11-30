@@ -1,0 +1,6 @@
+macro
+  three : Term → TC ⊤
+  three hole = unify hole (tlit (nat 3))
+
+t : three ≡ 3
+t = refl

@@ -1,0 +1,13 @@
+-- `instanceFields`: the `{{…}}` field of an instance *variable* is a
+-- candidate (`InstanceArguments.hs:209`, eta-expanding the variable).  The
+-- discriminator shows it is the field that answers.
+record Wrap : Set where
+  constructor wrap
+  field
+    {{inner}} : Cls Bool
+
+f : {{w : Wrap}} -> Bool
+f = meth true
+
+w : T (f {{wrap {{cls (\ x -> x)}}}})
+w = unit

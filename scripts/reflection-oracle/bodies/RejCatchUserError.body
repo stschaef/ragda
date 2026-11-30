@@ -1,0 +1,6 @@
+macro
+  m : Term → TC ⊤
+  m hole = catchTC (typeError (strErr "no" ∷ [])) (unify hole (tlit (nat 1)))
+
+t : m ≡ 2
+t = refl

@@ -1,0 +1,23 @@
+-- The accepting twin of `RejSortLinkCall`: the same solved-sort-link edge
+-- `P n → G n`, but now it descends through `G (suc n) → P n → G n`, so the
+-- block terminates.  Read the two together: `RejSortLinkCall` alone is passed
+-- by a port that refuses every call it finds in a sort.
+open import Agda.Primitive
+
+data Unit : Set where
+  unit : Unit
+
+G : Nat → Level
+c : (n : Nat) → Set (G n) → Level
+P : (n : Nat) → Set (G n)
+
+postulate
+  F : (n : Nat) → Set (G n)
+
+c zero    _ = lzero
+c (suc n) _ = lzero
+
+G zero    = lzero
+G (suc n) = G n ⊔ c n (P n)
+
+P n = Unit → F n

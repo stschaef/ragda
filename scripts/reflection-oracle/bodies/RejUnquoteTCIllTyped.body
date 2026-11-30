@@ -1,0 +1,6 @@
+macro
+  uq : Term → TC ⊤
+  uq hole = bindTC (unquoteTC (tlit (string "x"))) λ (n : Nat) → bindTC (quoteTC n) λ q → unify hole q
+
+t : Nat
+t = uq

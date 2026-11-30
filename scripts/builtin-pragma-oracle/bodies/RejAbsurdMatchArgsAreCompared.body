@@ -1,0 +1,16 @@
+-- `~/agda/test/Fail/Issue2580`, whose golden is `[UnequalTerms]`.  Two bugs
+-- met here: `bothAbsurd` without its `isAbsurdLambdaName` guard treated every
+-- user-written absurd match as an absurd lambda and returned "equal" without
+-- looking at the spines; and positivity saw no match in an absurd clause, so
+-- the argument was `Unused`, hence `Nonvariant`, hence skipped.  Either one
+-- alone is enough to accept this file.
+data Empty : Set where
+
+data _==_ {A : Set} (x : A) : A → Set where
+  refl : x == x
+
+abort : (A : Set) {_ : Empty} → A
+abort A {}
+
+test : (x y : Empty) → abort Bool {x} == abort Bool {y}
+test x y = refl

@@ -1,0 +1,31 @@
+-- `LiftLevel`'s must-reject twin: the same shape, with `S`'s explicit level
+-- argument the wrong one (`ℓ'` where `Lift∙' ℓ B` needs `ℓ`).  Whatever form
+-- the inferred levels take, `Lift∙ ℓ' ?X = Lift∙ ℓ B` has no solution, so
+-- both checkers must reject with and without the flag.
+open import Agda.Primitive
+
+record Σ {a b} (A : Set a) (B : A → Set b) : Set (a ⊔ b) where
+  constructor _,_
+  field
+    fst : A
+    snd : B fst
+
+Pointed : (ℓ : Level) → Set (lsuc ℓ)
+Pointed ℓ = Σ (Set ℓ) (λ A → A)
+
+postulate
+  Lift∙ : ∀ {ℓ} ℓ' → Pointed ℓ → Pointed (ℓ ⊔ ℓ')
+
+Lift∙' : ∀ {ℓ} ℓ' → Pointed ℓ → Pointed (ℓ' ⊔ ℓ)
+Lift∙' ℓ' A = Lift∙ ℓ' A
+
+postulate
+  R : ∀ {l} → Pointed l → Set
+  S : ∀ {i} j (X : Pointed i) → R (Lift∙ j X) → Set
+
+module _ {ℓ ℓ' : Level} (B : Pointed ℓ') where
+  postulate
+    r : R (Lift∙' ℓ B)
+
+  test : Set
+  test = S ℓ' _ r

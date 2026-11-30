@@ -1,0 +1,1 @@
+unquoteDecl data D = defineData D []

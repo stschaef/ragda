@@ -1,0 +1,16 @@
+-- The `RecCheck` half of the sort rows: `ping` and `pong` call each other
+-- without descent, and `ping`'s only call shares a Pi type with a `(x : _)`
+-- hole.  A block `RecCheck` finds acyclic is never analysed at all, so a lost
+-- `ping → pong` edge here is an accept.
+F : Nat → Set
+F _ = Nat
+
+k : Set₁ → Nat
+k _ = zero
+
+mutual
+  ping : Nat → Nat
+  ping n = k ((x : _) → F (pong n))
+
+  pong : Nat → Nat
+  pong n = ping n

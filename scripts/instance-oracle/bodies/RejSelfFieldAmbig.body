@@ -1,0 +1,13 @@
+-- Inside a record module the record's own `self` is eta-expanded too
+-- (`RecordSelf` origin, issue #2320), so the `{{r1}}` field competes with
+-- the global `cb`: ambiguous upstream.  Exit 0 here before `instanceFields`.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+record R : Set where
+  field
+    {{r1}} : Cls Bool
+
+  b : Bool
+  b = meth true

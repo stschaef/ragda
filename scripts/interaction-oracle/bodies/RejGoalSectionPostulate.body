@@ -1,0 +1,12 @@
+-- A section in a postulate's type: agda keeps the inserted lambda (a
+-- postulate's type is never instantiateFull'd) and prints the section,
+-- `?0 : R (a +_)` (measured, agda 2.9.0).  The port, contracting at
+-- printing, would print the partial application `R (_+_ a)`; silence is
+-- the only right answer it has (test/interaction/Issue3072).
+postulate
+  _+_ : A → A → A
+  R : (A → A) → Set
+  T : R (a +_) → Set
+
+sectionPost : Set
+sectionPost = T ?

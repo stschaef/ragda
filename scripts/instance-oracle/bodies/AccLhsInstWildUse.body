@@ -1,0 +1,16 @@
+-- test/Succeed/Issue7392's `fails`: with nothing else to solve the
+-- instance meta, the kept instance `let` is the only candidate.  (The
+-- `AccLhsInstWild` row pins the solution, but there the equation alone
+-- solves the meta, so it passes without the `let`; this row does not.)
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : {{x : Nat}} (y : Nat) -> x == suc y -> Nat
+f y refl = it

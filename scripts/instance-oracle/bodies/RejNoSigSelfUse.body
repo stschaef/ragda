@@ -1,0 +1,11 @@
+-- A signature-less instance whose own body needs an instance of its class.
+-- While its head is unknown every search postpones (getInstanceDefs,
+-- InstanceArguments.hs:1225); once it is known the inner goal has two
+-- candidates (`cb` and `ib` itself), and upstream reports them stuck.  A
+-- search that did not postpone would see `cb` alone and accept.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> true)
+
+instance
+  ib = cls {Bool} (\ x -> meth {Bool} x)

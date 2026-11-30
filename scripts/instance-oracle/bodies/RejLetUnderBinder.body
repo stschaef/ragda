@@ -1,0 +1,8 @@
+-- Twin of AccLetUnderBinder.
+f : (A : Set) -> (A -> Bool) -> A -> Bool
+f A g = let instance c : Cls A
+                     c = cls g
+        in \ (x : A) -> meth x
+
+w : T (f Bool (\ x -> false) true)
+w = unit

@@ -1,0 +1,26 @@
+-- `test/Succeed/SharedSuperclasses`' rule: two `overlap {{…}}` fields at
+-- the same class are both `FieldOverlap`, and "all candidates are record
+-- field overlap" picks the leftmost -- the field of the *outermost*
+-- variable (`instanceFields` walks `reverse cxtAndTypes`).  The `≡`-by-refl
+-- row pins which one.
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+record O : Set where
+  constructor mkO
+  field
+    overlap {{eqO}} : Cls Bool
+
+record N : Set where
+  constructor mkN
+  field
+    overlap {{eqN}} : Cls Bool
+
+it : {A : Set} {{x : A}} -> A
+it {{x}} = x
+
+shared : {{o : O}} {{n : N}} -> Cls Bool
+shared = it
+
+pick : {{o : O}} {{n : N}} -> shared ≡ O.eqO o
+pick = refl

@@ -1,0 +1,18 @@
+-- One `overlap` field and one plain `{{…}}` field at the same class: not
+-- *all* candidates are `FieldOverlap`, so the leftmost rule does not apply
+-- and the goal is ambiguous upstream.
+record O : Set where
+  constructor mkO
+  field
+    overlap {{eqO}} : Cls Bool
+
+record N : Set where
+  constructor mkN
+  field
+    {{eqN}} : Cls Bool
+
+it : {A : Set} {{x : A}} -> A
+it {{x}} = x
+
+shared : {{o : O}} {{n : N}} -> Cls Bool
+shared = it

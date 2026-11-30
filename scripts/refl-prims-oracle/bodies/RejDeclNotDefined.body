@@ -1,0 +1,1 @@
+unquoteDecl f = declareDef (arg vis f) tNat

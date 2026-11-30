@@ -1,0 +1,14 @@
+--opts: --backtracking-instance-search
+-- Every candidate's nested search fails: no instance.
+postulate
+  Inner : Set -> Set
+
+instance
+  c1 : {{_ : Inner Bool}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : {{_ : Inner Unit}} -> Cls Bool
+  c2 = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

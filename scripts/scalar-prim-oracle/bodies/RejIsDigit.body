@@ -1,0 +1,2 @@
+_ : primIsDigit '7' == false
+_ = refl

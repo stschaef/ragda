@@ -1,0 +1,14 @@
+-- `AccOrder`'s sibling: the same three implicits in the wrong order.  Accepted
+-- only by a telescope sorted `{n} {A} {xs}`, i.e. by one that ignores the
+-- dependency of `xs`'s type on `A`.
+variable
+  A  : Set
+  n  : N
+  xs : Vec A n
+
+postulate
+  P : Vec A n -> Set
+  p : P xs
+
+bad : P {N} {zero} nil
+bad = p {zero} {N} {nil}

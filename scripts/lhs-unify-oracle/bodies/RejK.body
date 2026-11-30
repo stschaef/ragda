@@ -1,0 +1,9 @@
+{- The K rule.  The index equation is `x =?= x` with `x` flexible, which
+   `Solution` must NOT take (upstream's basicUnifyStrategy returns mzero when
+   both sides are the same variable) and which `Deletion` refuses under
+   --without-K.  Real agda needs the flag; this port has WITHOUT_K hardwired,
+   so run.sh passes `--without-K` to agda for this case. -}
+K : {A : Set} (P : {x : A} -> x == x -> Set)
+  -> ((x : A) -> P {x} refl)
+  -> {x : A} (p : x == x) -> P p
+K P h refl = h _

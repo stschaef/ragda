@@ -1,0 +1,16 @@
+-- `AccBound`'s sibling, and the half that has teeth: `h` is given an *implicit*
+-- argument.  It has none — `h : (b : Bool) -> T b -> Bool` — so this is
+-- accepted exactly when the shadowed `b` was wrongly generalised as well, i.e.
+-- when `h : {b : Bool} (b : Bool) -> T b -> Bool`.
+--
+-- The bug this catches is on the scope side: `add_generalizable` is reached
+-- only for a name that resolved to a `GeneralizeName`, and under the binder
+-- `b` resolves to a local variable.
+variable
+  b : Bool
+
+postulate
+  h : (b : Bool) -> T b -> Bool
+
+bad : Bool
+bad = h {true} true unit

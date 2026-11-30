@@ -1,0 +1,11 @@
+-- A hole after a definition that this port refuses for an unrelated reason.
+-- The refusal must not become a clean load with an empty goal list: the file
+-- has a hole in it whatever the checker managed to look at.
+data Two : Set where
+  one two : Two
+
+partial : Two -> A
+partial one = a
+
+later : A
+later = ?

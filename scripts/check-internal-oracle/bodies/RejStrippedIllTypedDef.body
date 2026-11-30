@@ -1,0 +1,16 @@
+-- `RejStrippedIllTyped` with the with-expression hidden behind a definition.
+-- `withFunctionType` normalises Δ₂ → B before abstracting, which reaches the
+-- `P z` in `f0`'s type only if `normalise` goes under Π; this port's did not,
+-- so `P z` never matched the normalised with-expression and nothing was
+-- abstracted.
+z : Nat
+z = zero
+
+postulate P : Nat → Set
+
+data R : Set where
+  mk : P z → R
+
+foo : R → Set
+foo (mk f0) with z
+foo r | x = Nat

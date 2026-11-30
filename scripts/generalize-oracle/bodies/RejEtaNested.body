@@ -1,0 +1,14 @@
+-- A hereditary singleton (a record whose only field is a singleton record)
+-- is still expanded by etaExpandMetaSafe: [CannotGeneralizeEtaExpandable].
+record Top : Set where
+
+record Wrap : Set where
+  field
+    w : Top
+
+variable
+  x : Wrap
+  P : Wrap -> Set
+
+postulate
+  cant-generalize : P x

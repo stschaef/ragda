@@ -1,0 +1,36 @@
+record HasShape (F : Set → Set) : Set₁ where
+  field
+    TheShape : Set
+open HasShape
+Shape : (F : Set → Set) → ⦃ HasShape F ⦄ → Set
+Shape F ⦃ i ⦄ = i .TheShape
+instance
+  iShapeList : HasShape List
+  iShapeList .TheShape = Nat
+  iShapeMaybe : HasShape Maybe
+  iShapeMaybe .TheShape = Bool
+`Set : Term
+`Set = agda-sort (slit 0)
+solveIf : Bool → TC ⊤
+solveIf true  = solveInstanceConstraints
+solveIf false = returnTC tt
+macro
+  computeShape : Bool → Term → Term → TC ⊤
+  computeShape solve ty hole = catchTC
+    (bindTC (checkType (def (quote Shape) (arg vis ty ∷ [])) `Set) λ tyShape →
+     bindTC (noConstraints (solveIf solve)) λ _ →
+     bindTC (normalise tyShape) λ n →
+     bindTC (quoteTC n) λ q →
+     unify hole q)
+    (bindTC (quoteTC (tlit (string "computeShape failed"))) λ e → unify hole e)
+data Solution : Set where
+  nat unsolvedInstance failed other : Solution
+solution : Term → Solution
+solution (def (quote Nat) [])                                         = nat
+solution (def (quote HasShape.TheShape) (_ ∷ arg _ (meta _ _) ∷ [])) = unsolvedInstance
+solution (lit (string _))                                             = failed
+solution _                                                            = other
+it : {A : Set} → ⦃ x : A ⦄ → A
+it ⦃ x ⦄ = x
+p : solution (computeShape false List) ≡ nat
+p = refl

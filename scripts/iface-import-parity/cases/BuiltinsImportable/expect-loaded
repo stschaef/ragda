@@ -1,0 +1,13 @@
+Agda.Primitive
+Agda.Builtin.Bool
+Agda.Builtin.Nat
+Agda.Builtin.Equality
+Agda.Builtin.Unit
+Agda.Builtin.Sigma
+Agda.Builtin.List
+Agda.Builtin.Maybe
+Agda.Builtin.Char
+Agda.Builtin.String
+Agda.Builtin.Int
+Agda.Builtin.Word
+Agda.Builtin.Float

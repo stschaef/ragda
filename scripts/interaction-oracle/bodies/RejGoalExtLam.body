@@ -1,0 +1,10 @@
+-- A goal type that mentions an extended lambda.  `agda` 2.9.0 prints its
+-- clauses (`reifyExtLam`): `?0 : P (λ { a → b })`-style text.  The port
+-- does not reify them, and must refuse rather than print the lifted
+-- definition's internal name `.extendedlambdaN` (Issue3069 in
+-- test/interaction printed `?0 : .extendedlambda0 .Category.Hom`).
+postulate
+  P : (A → B) → Set
+
+goalExtLam : P (λ { x → b })
+goalExtLam = ?

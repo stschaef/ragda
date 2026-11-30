@@ -1,0 +1,5 @@
+-- RejFieldOutOfScope with the whole module opened.
+open import InstOptDepField
+
+x : Set
+x = useKf

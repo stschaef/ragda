@@ -1,0 +1,81 @@
+# The default case list of scripts/perf/ab.sh: 60 test/Succeed cases (file
+# names in ~/agda/test/Succeed), fixed so that A/B runs on different days
+# measure the same thing.  Do not edit casually: a changed list changes what
+# every later cpu-ratio means.
+#
+# Chosen 2026-10-29 from gate t74's perf table (t74.perf.tsv, the 1283 cases
+# both ragda and agda accept), stratified on ragda CPU:
+#   - the 20 slowest by ragda CPU (0.14-0.43 s: mostly reflection, which loads
+#     Agda.Builtin.Reflection, plus CubicalPrims, RewriteMatchComplexity,
+#     Issue2159, Issue4949, Issue5955);
+#   - per feature, the 4 slowest not yet picked, then one median case:
+#       --cubical    Issue3399 EtaHComp Issue3415 Issue5734 | Issue906WithoutK
+#       --rewriting  RewriteRuleUnboundVars Issue7236 Issue1652-3
+#                    RewritingConfluence | Issue4410
+#       reflection   Less-normalisation-in-reflection-machinery Issue1227
+#                    Issue2151-ClauseTelescope Issue2130 | Issue7231
+#       records      (>= 6 record/field lines) Issue4312 RefineParamsBugs
+#                    Issue854 Issue906EtAl | HereditarilySingletonRecord
+#   - 20 more evenly spaced through the remaining cases' CPU ranks (down to
+#     the ~5 ms start-up-dominated tail), so the geomean also sees the bulk.
+# One case per line; '#' lines and blank lines are ignored.
+Issue2159.agda
+CubicalPrims.agda
+RewriteMatchComplexity.agda
+UnquoteDecl.agda
+ReflectionCopatterns.agda
+MetaLiteral.agda
+Issue1221.agda
+MacroEval.agda
+HiddenMacroArgs.agda
+Issue1280.agda
+UnquoteLevel.agda
+Issue4949.agda
+Issue1218.agda
+Issue1538.agda
+Issue2147.agda
+Issue5955.agda
+QuoteTC.agda
+Issue7329.agda
+Issue7182.agda
+QuoteTerm.agda
+Issue3399.agda
+EtaHComp.agda
+Issue3415.agda
+Issue5734.agda
+RewriteRuleUnboundVars.agda
+Issue7236.agda
+Issue1652-3.agda
+RewritingConfluence.agda
+Less-normalisation-in-reflection-machinery.agda
+Issue1227.agda
+Issue2151-ClauseTelescope.agda
+Issue2130.agda
+Issue4312.agda
+RefineParamsBugs.agda
+Issue854.agda
+Issue906EtAl.agda
+Issue906WithoutK.agda
+Issue4410.agda
+Issue7231.agda
+HereditarilySingletonRecord.agda
+Issue4016.agda
+Issue919.agda
+uncons.agda
+OccurrenceAnalysis2.agda
+ConInlineTypeAlias.agda
+Issue3108.agda
+ProjectionLikeAndConstructorHeaded.agda
+UnusedNamedImplicits.agda
+Issue3323a.agda
+Issue232.agda
+Issue152.agda
+ParenthesizedAlias.agda
+ListsWithIrrelevantProofs.agda
+Issue3361.agda
+AnonymousModuleWithParameter.agda
+Issue2422.agda
+Issue7304.agda
+Issue1016.agda
+Issue2666.agda
+NullaryExtendedLambda.agda

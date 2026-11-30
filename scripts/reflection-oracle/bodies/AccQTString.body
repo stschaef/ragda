@@ -1,0 +1,2 @@
+t : quoteTerm "hi" ≡ tlit (string "hi")
+t = refl

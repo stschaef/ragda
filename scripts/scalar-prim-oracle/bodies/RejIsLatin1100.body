@@ -1,0 +1,2 @@
+_ : primIsLatin1 '\x100' == true
+_ = refl

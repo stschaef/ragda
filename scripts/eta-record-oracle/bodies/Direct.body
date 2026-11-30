@@ -1,0 +1,8 @@
+-- The scrutinee is a literal `mk`, so this reduces through the *constructor*
+-- branch and must keep reducing under BOTH eta settings.  It is the row that
+-- fails if introducing the eta branch breaks the ordinary path -- which is
+-- exactly what happened the first time this was implemented, because the
+-- reducer's `eta_expand` built `Def one [Apply v]`, a form this port never
+-- reduces.  Without this row that regression is invisible.
+direct : f (mk true false) == true
+direct = refl

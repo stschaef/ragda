@@ -1,0 +1,17 @@
+postulate
+  F : (p : Box Nat) → p ≡ box 3 → Set
+
+macro
+  gt : Term → TC ⊤
+  gt hole = bindTC (withReconstructed true (getType (quote F))) λ t →
+            bindTC (quoteTC t) λ q → unify hole q
+
+BN : Term
+BN = def (quote Box) (arg vis tNat ∷ [])
+
+t : gt ≡ pi (arg vis BN) (abs "p"
+           (pi (arg vis (def (quote _≡_) (arg hid (def (quote lzero) []) ∷ arg hid BN ∷
+                                          arg vis (tvar 0 []) ∷
+                                          arg vis (tcon (quote box) (arg vis (tlit (nat 3)) ∷ [])) ∷ [])))
+               (abs "_" (agda-sort (lit 0)))))
+t = refl

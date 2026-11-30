@@ -1,0 +1,13 @@
+-- A signature-less instance beside an ordinary one: two candidates, so the
+-- goal is ambiguous upstream.  Losing the signature-less one (not filing it,
+-- or filing it nowhere once its type is known) leaves `cb` unique and the
+-- file accepted.
+instance
+  ib = cls {Bool} (\ x -> x)
+
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> true)
+
+w : T (meth false)
+w = unit

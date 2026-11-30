@@ -1,0 +1,11 @@
+-- A goal type holding an eta-redex at the top of a signature, where agda
+-- 2.9.0 does *not* contract it (measured: `?0 : L (λ y → V y)`), unlike
+-- `RejGoalEtaContract`'s, which sits under a dependent binder and is
+-- contracted.  Printing `L V` would be wrong; the port cannot tell the two
+-- apart and must stay silent (goal printing refuses a visible contraction).
+postulate
+  V : A → Set
+  L : (A → Set) → Set
+
+visibleEta : L (λ y → V y)
+visibleEta = ?

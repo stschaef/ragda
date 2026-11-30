@@ -1,0 +1,3 @@
+module RejEllipsisExpression where
+f : Set
+f = ...

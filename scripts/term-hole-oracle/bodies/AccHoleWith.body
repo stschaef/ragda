@@ -1,0 +1,13 @@
+-- Issue4570's shape: a hole as the body of a with-clause, left open by both
+-- checkers.  The recursion beside it descends.
+data Bool : Set where
+  true false : Bool
+
+postulate
+  t : Nat → Bool
+
+f : Nat → Nat
+f zero = zero
+f (suc n) with t n
+... | true  = f n
+... | false = ?

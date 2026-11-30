@@ -1,0 +1,8 @@
+-- The sibling of `AccEtaAbstract`: `λ x → f (not x)` is not an eta-expansion
+-- of `f`, so it must not be abstracted and `p : T w` does not fit the goal.
+-- An eta-contraction that dropped the `isVar0` check would accept this.
+postulate h : (Bool → Bool) → Bool
+
+k : (f : Bool → Bool) → T (h f) → T (h (λ x → f (not x)))
+k f p with h f
+... | w = p

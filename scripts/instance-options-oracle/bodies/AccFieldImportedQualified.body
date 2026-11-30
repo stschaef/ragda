@@ -1,0 +1,6 @@
+-- `open import X using (…)` still imports `X` itself, so `InstOptDepField.kf`
+-- is in scope qualified and is a candidate: agda 2.9.0 accepts.
+open import InstOptDepField using (Kf; useKf; rk)
+
+x : Set
+x = useKf

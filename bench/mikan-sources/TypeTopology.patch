@@ -1,0 +1,206 @@
+diff --git a/MIKAN-DROPPED.txt b/MIKAN-DROPPED.txt
+new file mode 100644
+index 0000000..4bd34a6
+--- /dev/null
++++ b/MIKAN-DROPPED.txt
+@@ -0,0 +1,3 @@
++SyntheticHomotopyTheory.Circle.WithRewriting	uses REWRITE rules (removed in Mikan)
++Unsafe.Haskell	BUILTIN IO (not in Mikan)
++Unsafe.Type-in-Type-False	--type-in-type (out of Mikan scope)
+diff --git a/source/InfinitePigeon/Cantor.lagda b/source/InfinitePigeon/Cantor.lagda
+index 38ffb02..255911f 100644
+--- a/source/InfinitePigeon/Cantor.lagda
++++ b/source/InfinitePigeon/Cantor.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.Cantor where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Logic
+ open import InfinitePigeon.Naturals
+ open import InfinitePigeon.Two
+diff --git a/source/InfinitePigeon/Choice.lagda b/source/InfinitePigeon/Choice.lagda
+index c25bfcd..ff81030 100644
+--- a/source/InfinitePigeon/Choice.lagda
++++ b/source/InfinitePigeon/Choice.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.Choice where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Equality
+ open import InfinitePigeon.Logic
+ open import InfinitePigeon.Naturals
+diff --git a/source/InfinitePigeon/DataStructures.lagda b/source/InfinitePigeon/DataStructures.lagda
+index f81d6d0..c140ac9 100644
+--- a/source/InfinitePigeon/DataStructures.lagda
++++ b/source/InfinitePigeon/DataStructures.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.DataStructures where
+ 
++open import Agda.Primitive using (Set)
++
+ \end{code}
+ 
+ Some definitions of standard things
+diff --git a/source/InfinitePigeon/Equality.lagda b/source/InfinitePigeon/Equality.lagda
+index 38910a0..113169a 100644
+--- a/source/InfinitePigeon/Equality.lagda
++++ b/source/InfinitePigeon/Equality.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.Equality where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Logic
+ 
+ data _≡_ {X : Type} : X → X → Ω where
+diff --git a/source/InfinitePigeon/Finite.lagda b/source/InfinitePigeon/Finite.lagda
+index e2efbb9..4dc154d 100644
+--- a/source/InfinitePigeon/Finite.lagda
++++ b/source/InfinitePigeon/Finite.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.Finite where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Equality
+ open import InfinitePigeon.Finite-JK-Shifts
+ open import InfinitePigeon.JK-Monads
+diff --git a/source/InfinitePigeon/J-FinitePigeon.lagda b/source/InfinitePigeon/J-FinitePigeon.lagda
+index 21c5fa6..56bca9a 100644
+--- a/source/InfinitePigeon/J-FinitePigeon.lagda
++++ b/source/InfinitePigeon/J-FinitePigeon.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --without-K #-}
++{-# OPTIONS --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.J-FinitePigeon where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Addition
+ open import InfinitePigeon.Cantor
+ open import InfinitePigeon.Equality
+diff --git a/source/InfinitePigeon/JK-LogicalFacts.lagda b/source/InfinitePigeon/JK-LogicalFacts.lagda
+index 9b0c0e6..8196620 100644
+--- a/source/InfinitePigeon/JK-LogicalFacts.lagda
++++ b/source/InfinitePigeon/JK-LogicalFacts.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.JK-LogicalFacts where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Equality
+ open import InfinitePigeon.JK-Monads
+ open import InfinitePigeon.Logic
+diff --git a/source/InfinitePigeon/Logic.lagda b/source/InfinitePigeon/Logic.lagda
+index 6b7c73a..6fb741b 100644
+--- a/source/InfinitePigeon/Logic.lagda
++++ b/source/InfinitePigeon/Logic.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.Logic where
+ 
++open import Agda.Primitive using (Set)
++
+ \end{code}
+ 
+ Type of propositions denoted by Ω like in a topos.
+diff --git a/source/InfinitePigeon/LogicalFacts.lagda b/source/InfinitePigeon/LogicalFacts.lagda
+index a778660..cd5cf38 100644
+--- a/source/InfinitePigeon/LogicalFacts.lagda
++++ b/source/InfinitePigeon/LogicalFacts.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.LogicalFacts where
+ 
++open import Agda.Primitive using (Set)
++
+ infixl 30 _∘_
+ 
+ open import InfinitePigeon.Logic
+diff --git a/source/InfinitePigeon/Two.lagda b/source/InfinitePigeon/Two.lagda
+index c7d1353..faf21de 100644
+--- a/source/InfinitePigeon/Two.lagda
++++ b/source/InfinitePigeon/Two.lagda
+@@ -2,10 +2,12 @@ Martin Escardo and Paulo Oliva 2011
+ 
+ \begin{code}
+ 
+-{-# OPTIONS --safe --without-K #-}
++{-# OPTIONS --safe --without-K --no-import-sorts #-}
+ 
+ module InfinitePigeon.Two where
+ 
++open import Agda.Primitive using (Set)
++
+ open import InfinitePigeon.Logic
+ 
+ data ₂ : Type where
+diff --git a/typetopology.agda-lib b/typetopology.agda-lib
+index e37590d..76746ab 100644
+--- a/typetopology.agda-lib
++++ b/typetopology.agda-lib
+@@ -9,7 +9,6 @@ flags: --without-K
+        --no-cumulativity
+        --no-erasure
+        --no-experimental-irrelevance
+-       --no-guardedness
+        --no-infer-absurd-clauses
+        --no-irrelevant-projections
+        --no-print-pattern-synonyms
+@@ -17,4 +16,3 @@ flags: --without-K
+        --no-rewriting
+        --no-save-metas
+        --no-sized-types
+-       --no-two-level

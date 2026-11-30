@@ -1,0 +1,6 @@
+-- `let instance` is a candidate (`getContextCands`' `lets`), and the T trick
+-- shows it is the one chosen.
+w : T (let instance c : Cls Bool
+                    c = cls (\ x -> x)
+       in meth true)
+w = unit

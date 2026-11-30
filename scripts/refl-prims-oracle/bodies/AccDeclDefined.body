@@ -1,0 +1,5 @@
+unquoteDecl f =
+  bindTC (declareDef (arg vis f) tNat) λ _ →
+  defineFun f (clause [] [] (tlit (nat 3)) ∷ [])
+p : f ≡ 3
+p = refl

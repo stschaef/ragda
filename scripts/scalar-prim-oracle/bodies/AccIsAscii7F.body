@@ -1,0 +1,2 @@
+_ : primIsAscii '\x7F' == true
+_ = refl

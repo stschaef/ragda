@@ -1,0 +1,2 @@
+t : quoteTerm (λ (r : R) → R.fst r) ≡ lam visible (abs "r" (def (quote R.fst) (arg vis (tvar 0 []) ∷ [])))
+t = refl

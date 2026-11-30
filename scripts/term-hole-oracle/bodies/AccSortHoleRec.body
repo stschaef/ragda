@@ -1,0 +1,13 @@
+-- A `(x : _)` hole whose sort is a solved `MetaS` link, on the same
+-- extraction worklist as a structurally descending call (the call is in the
+-- Pi's codomain).  Read with `RejSortHoleAfter`, which differs only in `n`
+-- for `suc n` on the call.
+F : Nat → Set
+F _ = Nat
+
+k : Set₁ → Nat → Nat
+k _ n = n
+
+half : Nat → Nat
+half zero    = zero
+half (suc n) = k ((x : _) → F (half n)) n

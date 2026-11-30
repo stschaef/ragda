@@ -1,0 +1,6 @@
+-- One empty `where' block: `ScopeWarning::Useless(r, "EmptyWhere")`,
+-- `ConcreteToAbstract.hs`'s `EmptyWhere`.  Benign, so it prints under the
+-- `warning: -W[no]` header and the run still exits 0 -- unless `-Werror`.
+g : Unit -> Unit
+g unit = unit
+  where

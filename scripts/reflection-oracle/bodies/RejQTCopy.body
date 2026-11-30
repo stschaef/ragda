@@ -1,0 +1,2 @@
+t : quoteTerm N.f ≡ def (quote M.f) (arg vis (tlit (nat 3)) ∷ [])
+t = refl

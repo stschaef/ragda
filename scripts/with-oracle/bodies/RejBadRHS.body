@@ -1,0 +1,7 @@
+-- The with-clause's body is ill-typed at the with-function's type.  This is
+-- the check that the *body* is really checked against `B'[p]` and not simply
+-- against the parent's `B`.
+f : Bool → Bool
+f x with not x
+f x | true  = unit
+f x | false = false

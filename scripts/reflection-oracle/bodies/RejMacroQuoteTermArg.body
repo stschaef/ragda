@@ -1,0 +1,6 @@
+macro
+  double : Term → Term → TC ⊤
+  double t hole = unify hole (def (quote _+_) (arg vis t ∷ arg vis t ∷ []))
+
+t : double 2 ≡ 5
+t = refl

@@ -1,0 +1,6 @@
+macro
+  uq : Term → TC ⊤
+  uq hole = bindTC (unquoteTC (tlit (nat 6))) λ (n : Nat) → bindTC (quoteTC (suc n)) λ q → unify hole q
+
+t : uq ≡ 7
+t = refl

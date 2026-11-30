@@ -1,0 +1,26 @@
+postulate
+  p : P (f false)
+
+g : {b : Bool} -> P (f b) -> T b -> Bool
+g _ _ = true
+
+-- **The which-solution must-fail**, and the *other* direction of the flag
+-- flip: `agda` 2.9.0 accepts this file WITHOUT `--lossy-unification` and
+-- REJECTS it with.
+--
+-- `p : P (f ?b)` is where `?b` is decided.
+--
+-- * WITHOUT the flag the comparison `P (f false) =?= P (f ?b)` unfolds, gets
+--   stuck on `?b`, and parks.  `unit : T ?b` then solves `?b := true`, and the
+--   parked constraint `f true = true` discharges.  Accepted.
+-- * WITH the flag the approximation commits `?b := false` first, so `T ?b` is
+--   `Empty` and `unit` does not inhabit it:
+--     [UnequalTypes] ... when checking that the expression unit has type
+--     T false
+--
+-- The error message naming `T false` is the point: the case does not merely
+-- see *that* a meta was solved, it sees *which* solution was chosen.  This is
+-- the flag's documented "may solve metas in a way that is not unique",
+-- observed.
+bad : Bool
+bad = g p unit

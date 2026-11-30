@@ -1,0 +1,8 @@
+-- What the binding buys, and therefore what a wrong binding would corrupt:
+-- a character literal is typed at whatever CHAR names.
+postulate Char : Set
+
+{-# BUILTIN CHAR Char #-}
+
+c : Char
+c = 'a'

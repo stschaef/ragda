@@ -1,0 +1,4 @@
+data ⊥ : Set where
+
+unquoteDecl elim = bindTC (declareDef (arg vis elim) (pi (arg vis (def (quote ⊥) [])) (abs "x" tNat))) λ _ →
+  defineFun elim (absurd-clause (("x" , arg vis (def (quote ⊥) [])) ∷ []) (arg vis (absurd 0) ∷ []) ∷ [])

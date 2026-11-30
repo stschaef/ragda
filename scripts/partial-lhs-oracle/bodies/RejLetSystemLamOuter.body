@@ -1,0 +1,15 @@
+-- (L) The let binds an *earlier* variable `k`, and the face removes the later
+-- `i` from the clause context, so a value read at its old de Bruijn index
+-- picks the wrong variable.  At `w`'s arguments the branch is `S i0`.
+postulate
+  S : I -> Set
+  s1 : S i1
+
+f : (k i : I) -> Partial (i ∨ ~ i) Set
+f k i = let j = k in
+        λ { (i = i0) -> S j
+          ; (i = i1) -> S j
+          }
+
+w : f i0 i1 1=1
+w = s1

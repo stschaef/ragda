@@ -1,0 +1,16 @@
+--opts: --backtracking-instance-search
+-- AccBtDeep with the discriminator flipped.
+postulate
+  Inner : Set
+  Mid : Set
+  instance m : {{_ : Inner}} -> Mid
+
+instance
+  c1 : {{_ : Mid}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> x)
+
+w : S (meth true)
+w = unit

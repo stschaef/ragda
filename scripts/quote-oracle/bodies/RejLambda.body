@@ -1,0 +1,3 @@
+-- `CannotQuote.Expression`.
+t : Name
+t = quote (\ (x : Bool) -> x)

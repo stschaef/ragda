@@ -1,0 +1,2 @@
+IOTCM "LoopBesideTypeHole.agda" None Indirect (Cmd_load "LoopBesideTypeHole.agda" [])
+IOTCM "LoopBesideTypeHole.agda" None Indirect (Cmd_give WithoutForce 0 noRange "Set")

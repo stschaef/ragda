@@ -1,0 +1,6 @@
+--opts: --no-qualified-instances
+-- An imported instance reachable only as `Q.k`.
+import InstOptDepQ as Q
+
+x : Set
+x = Q.useK

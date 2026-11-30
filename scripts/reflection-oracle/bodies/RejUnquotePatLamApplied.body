@@ -1,0 +1,6 @@
+n : Nat
+n = unquote (λ h → unify h (pat-lam (clause nTel (arg vis (pcon (quote suc) (arg vis (pvar 0) ∷ [])) ∷ []) (tvar 0 [])
+                                   ∷ clause noTel (arg vis (pcon (quote zero) []) ∷ []) (tlit (nat 0)) ∷ [])
+                                   (arg vis (tlit (nat 5)) ∷ [])))
+t : n ≡ 5
+t = refl

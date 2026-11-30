@@ -1,0 +1,14 @@
+{-# OPTIONS --rewriting --local-confluence-check #-}
+-- The hole g x of f (λ x → g x) is under a binder (ohBoundVars).
+module AccLocalSubBinder where
+open import Agda.Builtin.Equality
+open import Agda.Builtin.Equality.Rewrite
+postulate
+  A : Set
+  a b : A
+  f : (A → A) → A
+  g : A → A
+  rewf₁ : f (λ x → g x) ≡ a
+  rewf₂ : f (λ x → a) ≡ a
+  rewg : (x : A) → g x ≡ a
+{-# REWRITE rewf₁ rewf₂ rewg #-}

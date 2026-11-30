@@ -1,0 +1,8 @@
+pred : Nat → Nat
+unquoteDef pred = defineFun pred
+  ( clause noTel (arg vis (pcon (quote zero) []) ∷ []) (tcon (quote zero) [])
+  ∷ clause nTel (arg vis (pcon (quote suc) (arg vis (pvar 0) ∷ [])) ∷ []) (tvar 0 [])
+  ∷ [])
+
+t : pred 5 ≡ 5
+t = refl

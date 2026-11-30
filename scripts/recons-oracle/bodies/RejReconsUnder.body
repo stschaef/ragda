@@ -1,0 +1,5 @@
+g : Nat → V Nat 1 → V Nat 2
+g = cons
+
+t : body g ≡ tcon (quote cons) (arg hid (tvar 0 []) ∷ arg hid (tlit (nat 1)) ∷ [])
+t = refl

@@ -1,0 +1,4 @@
+-- `primIMax i1 x` is i1, not i0: a join whose tables are the meet.s accepts
+-- this.
+postulate q : Q (primIMax i1 x)
+postulate ok : use i0 q

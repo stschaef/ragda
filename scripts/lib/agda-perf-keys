@@ -1,0 +1,114 @@
+#!/usr/bin/env perl
+# Cache keys for scripts/agda-perf-baseline.sh, all cases in one process.
+#
+#   agda-perf-keys <agda-sha256> <timeout_s> <reps> <agda-repo>  < jobs  > keyed-jobs
+#
+# jobs: "<index>\t<path>" per line; keyed-jobs: "<index>\t<key>\t<path>".
+#
+# key = sha256 over: the agda binary's sha256; the timeout and run count; the
+# argv (sweep-corpora.sh's minus -i prim, with the case's .flags exactly as
+# its case_flags reads them); and the CONTENTS of the case file, of every
+# module in its import closure that resolves under the include path, and of
+# every .agda-lib in the case's directory or above it.
+#
+# Paths are not in the key except relative to the agda repo, so the key is the
+# same from every worktree and every checkout of ~/agda at the same contents;
+# an mtime or an unrelated file elsewhere in ~/agda/test does not change it.
+# The import closure is found by a textual scan for `import M` (in comments
+# and prose too, which only over-includes); a module agda finds in its own
+# primitive library is not on the include path and is covered by the binary's
+# hash.
+use strict;
+use warnings;
+use Digest::SHA qw(sha256_hex);
+
+my ($agda_sha, $timeout, $reps, $repo) = @ARGV;
+die "usage: agda-perf-keys <agda-sha> <timeout> <reps> <agda-repo>\n" unless defined $repo;
+$repo =~ s{/+$}{};
+
+my %content;   # path -> bytes (memo)
+sub slurp {
+    my $f = shift;
+    return $content{$f} if exists $content{$f};
+    open my $fh, '<:raw', $f or return $content{$f} = undef;
+    local $/; my $c = <$fh>;
+    return $content{$f} = $c // '';
+}
+my %imports;   # path -> [module names] (memo)
+sub imports_of {
+    my $f = shift;
+    return $imports{$f} if $imports{$f};
+    my $c = slurp($f) // '';
+    my @m = $c =~ /\bimport\s+([^\s;(){}]+)/g;
+    return $imports{$f} = \@m;
+}
+sub case_flags { # sweep-corpora.sh's case_flags: words, minus +RTS ... -RTS
+    my $base = shift;
+    my $c = slurp("$base.flags");
+    return () unless defined $c;
+    my (@w, $rts);
+    for my $w (split /\s+/, $c) {
+        next if $w eq '';
+        if ($w eq '+RTS') { $rts = 1; next }
+        if ($w eq '-RTS') { $rts = 0; next }
+        next if $rts;
+        push @w, $w;
+    }
+    return @w;
+}
+sub rel { my $p = shift; $p =~ s{^\Q$repo\E/}{\@AGDA\@/}; $p }
+
+while (my $line = <STDIN>) {
+    chomp $line;
+    my ($idx, $f) = split /\t/, $line, 2;
+    (my $dir = $f) =~ s{/[^/]*$}{};
+    (my $base = $f) =~ s/\.l?agda(\.(md|rst|tex|org|tree|typ))?$//;
+    my @flags = case_flags($base);
+    my @args = ('--ignore-interfaces', '--no-write-interfaces', '-i', "$repo/test", '-i', $dir, $f,
+                ($f =~ m{/Succeed/Issue481\.agda$} ? '--no-default-libraries' : '--no-libraries'), @flags);
+    # The include path agda searches: the -i's, in order, including any
+    # in the .flags (relative ones are relative to the repo, the sweep's cwd).
+    my @inc;
+    for (my $k = 0; $k < @args; $k++) {
+        if ($args[$k] eq '-i' && $k + 1 < @args) { push @inc, $args[$k + 1]; $k++ }
+        elsif ($args[$k] =~ /^(?:-i|--include-path=)(.+)$/) { push @inc, $1 }
+    }
+    @inc = map { m{^/} ? $_ : "$repo/$_" } @inc;
+    my $h = Digest::SHA->new(256);
+    $h->add("agda-perf v3\0$agda_sha\0$timeout\0$reps\0");
+    $h->add('arg ' . rel($_) . "\0") for @args;
+    # Import closure, breadth first; files keyed by repo-relative path.
+    my %seen = ($f => 1);
+    my @work = ($f);
+    my @files;
+    while (@work) {
+        my $g = shift @work;
+        push @files, $g;
+        for my $m (@{ imports_of($g) }) {
+            (my $p = $m) =~ s{\.}{/}g;
+            for my $d (@inc) {
+                for my $ext ('.agda', '.lagda', '.lagda.md', '.lagda.rst', '.lagda.tex', '.lagda.org', '.lagda.tree', '.lagda.typ') {
+                    my $cand = "$d/$p$ext";
+                    next if $seen{$cand} || !-f $cand;
+                    $seen{$cand} = 1;
+                    push @work, $cand;
+                }
+            }
+        }
+    }
+    for my $g (sort @files) {
+        my $c = slurp($g);
+        $h->add('src ' . rel($g) . "\0" . (defined $c ? $c : "\0unreadable") . "\0");
+    }
+    # .agda-lib files in the case's directory and every ancestor.
+    my $d = $dir;
+    while ($d ne '' && $d ne '/') {
+        if (opendir my $dh, $d) {
+            for my $l (sort grep { /\.agda-lib$/ } readdir $dh) {
+                $h->add('lib ' . rel("$d/$l") . "\0" . (slurp("$d/$l") // '') . "\0");
+            }
+        }
+        $d =~ s{/[^/]*$}{};
+    }
+    print "$idx\t", $h->hexdigest, "\t$f\n";
+}

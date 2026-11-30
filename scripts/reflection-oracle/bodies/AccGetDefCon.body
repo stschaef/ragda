@@ -1,0 +1,6 @@
+macro
+  gd : Name → Term → TC ⊤
+  gd n hole = bindTC (getDefinition n) λ d → bindTC (quoteTC d) λ q → unify hole q
+
+t : gd suc ≡ data-cons (quote Nat) quantity-ω
+t = refl

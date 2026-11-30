@@ -1,0 +1,18 @@
+-- AccFieldOpen plus an ordinary instance returning false: `fi` (via `r0`)
+-- and `cb` are both candidates.
+record R : Set where
+  field
+    instance
+      fi : Cls Bool
+
+open R {{...}}
+
+instance
+  r0 : R
+  r0 = record { fi = cls (\ x -> x) }
+
+  cb : Cls Bool
+  cb = cls (\ x -> false)
+
+w : S (meth true)
+w = unit

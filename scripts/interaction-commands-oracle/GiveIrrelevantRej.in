@@ -1,0 +1,2 @@
+IOTCM "GiveIrrelevantRej.agda" None Indirect (Cmd_load "GiveIrrelevantRej.agda" [])
+IOTCM "GiveIrrelevantRej.agda" None Indirect (Cmd_give WithoutForce 1 noRange "a")

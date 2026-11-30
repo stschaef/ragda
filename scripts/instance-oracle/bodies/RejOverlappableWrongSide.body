@@ -1,0 +1,14 @@
+-- The pragma on the *specific* instance does not help: OVERLAPPABLE says
+-- "may be removed", and `spec` is not the one a more specific candidate
+-- could remove.  `gen` is not OVERLAPPING and `spec` does not specialise
+-- in the direction that would let it go, so the goal stays ambiguous.
+instance
+  gen : {A : Set} -> Cls A
+  gen = cls (\ _ -> false)
+
+  spec : Cls Bool
+  spec = cls (\ x -> x)
+  {-# OVERLAPPABLE spec #-}
+
+w : T (meth true)
+w = unit

@@ -1,0 +1,16 @@
+-- Issue #7392, getUserVariableNames (Rules/LHS/Problem.hs:358-380): the
+-- instance name `x` is unified with the visible `y` and the slot that
+-- survives is not an instance one, so `x` is *also* bound as an instance
+-- `let`.  The equation pins the solution.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : (x : Nat) {{y : Nat}} -> x == y -> it == x
+f x {{y}} refl = refl

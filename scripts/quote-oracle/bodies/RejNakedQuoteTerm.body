@@ -1,0 +1,7 @@
+-- Guard, not a feature.  `quoteTerm` is still refused by this build
+-- (`quotingKit` needs ~40 unbound `AGDABUILTIN` rows), and upstream rejects
+-- this spelling too (`CannotQuoteTerm.Nothing`), so the row is `no`/`no`
+-- today for two different reasons.  It exists so that a later change which
+-- starts *accepting* `quoteTerm` cannot do so silently.
+t : Name
+t = quoteTerm

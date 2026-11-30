@@ -1,0 +1,35 @@
+-- The must-fail for `extract_sort` following *solved* sort metas.  No hole:
+-- the one call that closes the loop is visible only inside a sort.
+--
+-- `P n = Unit → F (suc n)`: the codomain's type is `F (suc n)`, whose sort
+-- is `Set (G (suc n))`.  This port stores that sort as a solved `MetaS` link;
+-- `agda`'s `checkFunDef` has run `instantiateFull` over the clause
+-- (`Rules/Def.hs:355`), so to it the sort is a concrete `Univ` and
+-- `ExtractCalls Sort`'s `Univ _ t -> extract t` finds `P n → G (suc n)`.
+-- With `G (suc n) → P n` that is a cycle that does not descend, and `agda`
+-- 2.9.0 rejects with `[TerminationIssue]` ("Problematic call: P n").  A port
+-- that returned `empty` for every `MetaS` — upstream's arm without upstream's
+-- `instantiateFull` — misses the edge and accepts.  `c` matches on `n` so
+-- that `c n (P n)` stays stuck and the `G → P` edge is not normalised away.
+--
+-- `F` is a postulate because no defined `F : (n : Nat) → Set (G n)` could
+-- step `F (suc n) = F n` while `G (suc n)` is stuck on `c`.
+open import Agda.Primitive
+
+data Unit : Set where
+  unit : Unit
+
+G : Nat → Level
+c : (n : Nat) → Set (G (suc n)) → Level
+P : (n : Nat) → Set (G (suc n))
+
+postulate
+  F : (n : Nat) → Set (G n)
+
+c zero    _ = lzero
+c (suc n) _ = lzero
+
+G zero    = lzero
+G (suc n) = G n ⊔ c n (P n)
+
+P n = Unit → F (suc n)

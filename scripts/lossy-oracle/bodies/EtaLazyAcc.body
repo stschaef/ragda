@@ -1,0 +1,23 @@
+-- `EtaLazy`'s twin, the other way round.  `h (mk ?b)` is `P (mk ?b .snd)`
+-- because the eta match does not reduce `mk ?b`, and that argument *is* a
+-- same-head pair with the `mk true .snd` written here: the first-order
+-- approximation compares the spines of `mk` and commits `?b := true`.
+--
+-- A matcher that forces the scrutinee compares `f ?b` with `mk true .snd`
+-- instead -- different heads, no shortcut -- and is left with `f ?b = true`,
+-- which determines nothing.  Without the flag nobody solves `?b`.
+record _×_ (A B : Set) : Set where
+  constructor _,_
+  field
+    fst : A
+    snd : B
+open _×_
+
+mk : Bool -> Bool × Bool
+mk b = f b , f b
+
+h : Bool × Bool -> Set
+h (x , y) = P y
+
+test : (h (mk _) -> Unit) -> (P (snd (mk true)) -> Unit)
+test k = k

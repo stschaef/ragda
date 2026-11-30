@@ -1,0 +1,13 @@
+-- (L) `RejLetSystemLamOuter`'s positive half: the branch is `S k`, `S i0`.
+postulate
+  S : I -> Set
+  s0 : S i0
+
+f : (k i : I) -> Partial (i ∨ ~ i) Set
+f k i = let j = k in
+        λ { (i = i0) -> S j
+          ; (i = i1) -> S j
+          }
+
+w : f i0 i1 1=1
+w = s0

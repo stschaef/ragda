@@ -1,0 +1,18 @@
+{-# OPTIONS --allow-unsolved-metas #-}
+-- `Fail/Issue3655b`: by use site `x` comes before `b`, but after constraint
+-- solving `x`'s type mentions `b`; the prune of `x`'s implicit `b` then
+-- fails (`doPrune`'s equalTerm arm, `GeneralizationFailed`).  Upstream's own
+-- `--allow-unsolved-metas`: without it an unsolved meta rejects the file
+-- anyway, and the row would not see the arm.
+F : Bool -> Set
+F true  = Unit
+F false = Unit
+
+data D {b : Bool} (x : F b) : Set where
+
+variable
+  b : Bool
+  x : F b
+
+postulate
+  f : D x -> (P : F b -> Set) -> P x

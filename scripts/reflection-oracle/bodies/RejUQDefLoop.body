@@ -1,0 +1,4 @@
+loop : Nat → Nat
+unquoteDef loop = defineFun loop
+  ( clause nTel (arg vis (pvar 0) ∷ []) (def loop (arg vis (tvar 0 []) ∷ []))
+  ∷ [])

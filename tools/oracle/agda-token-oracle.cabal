@@ -1,0 +1,25 @@
+cabal-version:      2.4
+name:               agda-token-oracle
+version:            1.0.0
+synopsis:           Reference token-stream dumper for the rustagda differential tests
+description:
+  Links against the @Agda@ library and dumps, for each input file, the exact
+  token stream produced by @Agda.Syntax.Parser.tokensParser@ in the canonical
+  format of @ragda --dump-tokens@.
+  .
+  The supported way to build this is @./build.sh@, which reuses the library
+  that @cabal build lib:Agda@ already produced in the reference checkout.
+  Building through @cabal@ instead would rebuild all of Agda (hours), unless
+  you point it at that prebuilt library — see @cabal.project.sample@.
+license:            MIT
+build-type:         Simple
+
+executable agda-token-oracle
+  main-is:          Main.hs
+  build-depends:      base       >= 4.18 && < 5
+                    , directory  >= 1.3
+                    , filepath   >= 1.4
+                    , text       >= 2.0
+                    , Agda       == 2.9.*
+  default-language: Haskell2010
+  ghc-options:      -O1 -Wall -Wno-x-partial

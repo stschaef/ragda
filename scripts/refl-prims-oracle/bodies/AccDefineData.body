@@ -1,0 +1,5 @@
+unquoteDecl data D constructor c =
+  bindTC (declareData D 0 (quoteTerm Set)) λ _ →
+  defineData D ((c , quantity-ω , def D []) ∷ [])
+x : D
+x = c

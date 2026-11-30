@@ -1,0 +1,4 @@
+unquoteDecl foo =
+  extendContext "x" (arg vis (quoteTerm (Σ ⊤ λ _ → Bool)))
+    (bindTC (unquoteTC {A = Σ ⊤ λ _ → Bool} (tvar 0 [])) λ val →
+     runSpeculative (returnTC val))

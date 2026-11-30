@@ -1,0 +1,16 @@
+-- All candidates INCOHERENT, from two modules: upstream picks the leftmost
+-- in `NameId` order, which compares the two modules' name counters.  The
+-- imported `kyes` is declared after fewer names than this case's `kno` (the
+-- prelude comes first here), so `kyes` wins.  Pinned against agda 2.9.0.
+open import InstDepInc
+
+instance
+  kno : K
+  kno = k no
+  {-# INCOHERENT kno #-}
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : pick ≡ yes
+pin = refl

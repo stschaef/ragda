@@ -1,0 +1,2 @@
+t : unquote (λ h → unify h (lam visible (abs "x" (lam visible (abs "y" (tvar 1 [])))))) 3 4 ≡ 4
+t = refl

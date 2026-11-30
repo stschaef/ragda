@@ -1,0 +1,16 @@
+-- (L) negative half: at the face `i = i1` the let-bound `j` is `i1`, so the
+-- branch is `S i1`, not `S i0`.  A let value carried into the flattened
+-- clause without `paramSub` (or read at the wrong de Bruijn index) gets this
+-- wrong.
+postulate
+  S : I -> Set
+  s0 : S i0
+
+f : (i : I) -> Partial (i ∨ ~ i) Set
+f i = let j = i in
+      λ { (i = i0) -> S j
+        ; (i = i1) -> S j
+        }
+
+w : f i1 1=1
+w = s0

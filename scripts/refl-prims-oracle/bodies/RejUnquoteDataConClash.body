@@ -1,0 +1,2 @@
+module _ (foo : Name) where
+  unquoteDecl data D constructor foo = declareData D 0 (quoteTerm Set)

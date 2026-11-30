@@ -1,0 +1,4 @@
+unquoteDecl loop = bindTC (declareDef (arg vis loop) natToNat) λ _ →
+  defineFun loop
+    ( clause nTel (arg vis (pvar 0) ∷ []) (def loop (arg vis (tcon (quote suc) (arg vis (tvar 0 []) ∷ [])) ∷ []))
+    ∷ [])

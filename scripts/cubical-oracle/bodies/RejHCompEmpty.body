@@ -1,0 +1,8 @@
+-- `hcomp {φ = i0} [] a` is **not** `a`.  The empty system's composite equals
+-- its base only up to a path, never definitionally, so upstream gets stuck
+-- here: its `φ = i0` branch only rewrites the partial element to `isOneEmpty`
+-- (because it is tiny) and then falls back.  A `primHComp` implemented as "if
+-- there is nothing to glue on, return the base" accepts this, and that is
+-- exactly the shortcut that looks harmless while being a wrong face.
+postulate p : P (primHComp {φ = i0} (λ _ → isOneEmpty) a1)
+postulate ok : useP a1 p

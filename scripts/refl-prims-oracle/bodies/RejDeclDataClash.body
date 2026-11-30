@@ -1,0 +1,1 @@
+unquoteDecl data D = declareData (quote Nat) 0 (quoteTerm Set)

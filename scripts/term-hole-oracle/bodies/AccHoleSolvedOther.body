@@ -1,0 +1,11 @@
+-- Twin of `RejHoleSolvedLoop`: the hole is solved to a postulate, so the
+-- block does not recurse.
+postulate
+  g : Nat → Nat
+
+mutual
+  f : Nat → Nat
+  f n = ?
+
+  lemma : (n : Nat) (P : Nat → Set) → P (g n) → P (f n)
+  lemma n P p = p

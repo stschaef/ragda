@@ -1,0 +1,10 @@
+--opts: --no-qualified-instances
+-- `a` is in scope only as `M.a`: filterQualified drops it, no candidate
+-- (test/Fail/NoQualifiedInstances).
+module M where
+  instance
+    a : Cls Bool
+    a = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

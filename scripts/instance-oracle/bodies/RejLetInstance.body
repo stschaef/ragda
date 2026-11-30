@@ -1,0 +1,5 @@
+-- Twin of AccLetInstance: the let-bound instance answers `false`.
+w : T (let instance c : Cls Bool
+                    c = cls (\ x -> false)
+       in meth true)
+w = unit

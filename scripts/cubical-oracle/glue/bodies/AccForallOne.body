@@ -1,0 +1,8 @@
+-- `∀ i. i1` is `i1`: the decomposition is one conjunct with no constraints and
+-- no leftover neutrals, so `conjuncts []` is `i1` and the disjunction is `i1`.
+--
+-- Its pair with `AccForallVar` is the whole of the operation: one must be `i1`
+-- and the other `i0`, and an implementation that returned a constant accepts
+-- exactly one `Rej*` of the two.
+postulate q : Q (primFaceForall (λ i → i1))
+postulate ok : use i1 q

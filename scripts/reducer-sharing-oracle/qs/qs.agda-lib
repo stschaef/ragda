@@ -1,0 +1,4 @@
+name: reducer-sharing-qs
+include: .
+depend: grammar cubical cubical-categorical-logic
+flags: --cubical --guardedness --guarded --rewriting

@@ -1,0 +1,14 @@
+-- AccIncoherentCrossLate, claiming the imported `klate` won.
+open import InstDepK
+open import InstDepKLate
+
+instance
+  kno2 : K2
+  kno2 = k2 no
+  {-# INCOHERENT kno2 #-}
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : pick2 ≡ yes
+pin = refl

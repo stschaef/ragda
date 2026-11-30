@@ -1,0 +1,3 @@
+-- The swapped sibling of AccMaxUnit.
+postulate q : Q (primIMax i0 x)
+postulate ok : use y q

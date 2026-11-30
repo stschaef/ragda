@@ -1,0 +1,9 @@
+-- (C) Which value, pattern-lambda spelling.  Same discrimination as
+-- AccWhichBranch through a λ { ... } system rather than top-level clauses.
+f : (i : I) -> Partial (i ∨ ~ i) Set
+f i = λ { (i = i0) -> Empty
+        ; (i = i1) -> Unit
+        }
+
+w : f i1 1=1
+w = unit

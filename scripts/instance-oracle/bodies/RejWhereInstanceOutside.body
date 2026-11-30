@@ -1,0 +1,11 @@
+-- A where-bound instance is out of scope after its clause: `g` must not
+-- find `f`'s local instance.
+f : Bool -> Bool
+f b = meth true
+  where
+    instance
+      local : Cls Bool
+      local = cls (\ _ -> b)
+
+g : Bool
+g = meth true

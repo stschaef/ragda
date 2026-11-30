@@ -1,0 +1,4 @@
+unquoteDecl partial = bindTC (declareDef (arg vis partial) natToNat) λ _ →
+  defineFun partial
+    ( clause noTel (arg vis (pcon (quote zero) []) ∷ []) (tcon (quote zero) [])
+    ∷ [])

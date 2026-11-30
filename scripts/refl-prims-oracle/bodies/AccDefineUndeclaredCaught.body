@@ -1,0 +1,7 @@
+unquoteDecl f =
+  bindTC (declareDef (arg vis f) tNat) λ _ →
+  bindTC (freshName "h") λ h →
+  catchTC (defineFun h (clause [] [] (tlit (nat 3)) ∷ []))
+          (defineFun f (clause [] [] (tlit (nat 4)) ∷ []))
+p : f ≡ 4
+p = refl

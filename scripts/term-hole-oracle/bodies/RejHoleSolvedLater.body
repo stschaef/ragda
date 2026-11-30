@@ -1,0 +1,15 @@
+-- `RejHoleSolvedLoop` with the solving constraint delayed: `lemma`'s type
+-- has a `_` that only `use` determines, so the hole is solved to the
+-- looping call `g n` later in the block.
+mutual
+  f : Nat → Nat
+  f n = ?
+
+  lemma : (n : Nat) (P : Nat → Set) → P (g _) → P (f n)
+  lemma n P p = p
+
+  use : (n : Nat) (P : Nat → Set) → P (g n) → P (f n)
+  use n P p = lemma n P p
+
+  g : Nat → Nat
+  g n = f n

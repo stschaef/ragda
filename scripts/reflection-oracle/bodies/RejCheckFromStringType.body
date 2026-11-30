@@ -1,0 +1,7 @@
+-- The parsed expression is checked against the given type.
+macro
+  fromSurface : String → Term → TC ⊤
+  fromSurface s hole = bindTC (checkFromStringTC s (def (quote Nat) [])) λ x → unify hole x
+
+test : Nat → Nat
+test x = fromSurface "true"

@@ -1,0 +1,4 @@
+-- Negation must *swap* the endpoints.  A `primINeg` that got stuck, or that
+-- returned its argument, accepts this.
+postulate q : Q (primINeg i0)
+postulate ok : use i0 q

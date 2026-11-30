@@ -1,0 +1,11 @@
+hd : {A : Set} → V A 1 → A
+hd (cons x _) = x
+
+v1 : V Nat 1
+v1 = cons 3 nil
+
+h : Nat
+h = hd v1
+
+t : body h ≡ def (quote hd) (arg hid tNat ∷ arg vis (def (quote v1) []) ∷ [])
+t = refl

@@ -1,0 +1,11 @@
+[package]
+name = "agda-driver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agda-utils.workspace = true
+agda-syntax.workspace = true
+agda-tc.workspace = true
+rustc-hash.workspace = true

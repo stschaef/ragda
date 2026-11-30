@@ -1,0 +1,7 @@
+-- An instance that is a postulate rather than a definition: `checkAxiom`'s
+-- half of addTypedInstance.
+postulate
+  instance cb : Cls Bool
+
+w : Bool
+w = meth true

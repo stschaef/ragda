@@ -1,0 +1,4 @@
+-- The constructor twin of `RejDefWrong`: a different constructor, of a
+-- different datatype, must not answer to `quote mk`.
+t : T (isMk (quote true))
+t = unit

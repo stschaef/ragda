@@ -1,0 +1,10 @@
+-- The accepting sibling of `RejStrippedIllTypedLit`: nothing in `f0`'s type
+-- mentions the with-expression, so the stripped instantiation re-checks.
+postulate P : Nat → Set
+
+data R : Set where
+  mk : P 1 → R
+
+foo : R → Set
+foo (mk f0) with 0
+foo r | x = Nat

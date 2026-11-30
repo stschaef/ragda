@@ -1,0 +1,11 @@
+-- **Use-site order.**  `createGenValues` sorts the variables by the range of
+-- their first *use* (`resolveName` sets it), not of their declaration: `c` is
+-- used before `b`, so the telescope is `{c} {b}`.
+variable
+  b c : Bool
+
+postulate
+  g : T c -> S b -> Bool
+
+ok : Bool
+ok = g {true} {false} unit unit

@@ -1,0 +1,4 @@
+-- `(builtinString |-> builtinPostulate tset)`.
+postulate String : Set
+
+{-# BUILTIN STRING String #-}

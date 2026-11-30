@@ -1,0 +1,1 @@
+unquoteDecl p = declarePostulate (arg hid p) tNat

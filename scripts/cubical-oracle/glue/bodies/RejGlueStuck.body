@@ -1,0 +1,7 @@
+-- `primGlue A {ψ} T e` at a *variable* ψ is a neutral type former: it is
+-- neither `A` nor `T`.  A `primGlue` that reduced to its base regardless of the
+-- extent accepts this.
+G : Set
+G = primGlue A {ψ} (λ _ → B) (λ _ → ee)
+
+postulate ok : obs G a

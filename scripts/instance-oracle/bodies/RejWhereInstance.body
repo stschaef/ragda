@@ -1,0 +1,11 @@
+-- Twin of AccWhereInstance: the where-instance answers with the argument,
+-- so `f false` is `false`.
+f : Bool -> Bool
+f b = meth true
+  where
+    instance
+      local : Cls Bool
+      local = cls (\ _ -> b)
+
+w : T (f false)
+w = unit

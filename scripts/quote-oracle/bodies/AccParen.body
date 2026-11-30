@@ -1,0 +1,4 @@
+-- `~/agda/test/Succeed/Issue1207.agda:15` is `def (quote (a)) []` with the
+-- comment "Andreas, 2024-09-27 extra parens ok".  Both columns must agree.
+t : T (isA (quote (a)))
+t = unit

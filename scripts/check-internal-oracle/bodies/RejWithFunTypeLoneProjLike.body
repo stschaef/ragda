@@ -1,0 +1,42 @@
+-- AccWithFunTypeLoneProjLike with the result claimed for another key: the
+-- with-abstracted proof is about `k`, not `k′`.
+record Σ (A : Set) (B : A → Set) : Set where
+  constructor _,_
+  field
+    fst : A
+    snd : B fst
+open Σ
+
+postulate
+  Key : Set
+  _≈_ : Key → Key → Set
+
+record K& (V : Set) : Set where
+  constructor _,,_
+  field
+    key   : Key
+    value : V
+open K&
+
+toPair : {V : Set} → K& V → Σ Key (λ _ → V)
+toPair (k ,, v) = k , v
+
+data Any {V : Set} (P : K& V → Set) : K& V → Set where
+  here : ∀ {x} → P x → Any P x
+
+lookup : ∀ {V} {P : K& V → Set} {t} → Any P t → K& V
+lookup (here {x} _) = x
+
+lookup-result : ∀ {V} {P : K& V → Set} {t} (p : Any P t) → P (lookup p)
+lookup-result (here p) = p
+
+_∘_ : {A B : Set} {C : Set₁} → (B → C) → (A → B) → A → C
+(f ∘ g) x = f (g x)
+
+Pw : {V : Set} → Σ Key (λ _ → V) → Σ Key (λ _ → V) → Set
+Pw p q = Σ (fst p ≈ fst q) (λ _ → snd p == snd q)
+
+r : {V : Set} {k k′ : Key} {x : V} {t : K& V}
+    (p : Any (Pw (k , x) ∘ toPair) t) → k′ ≈ key (lookup p)
+r p with lookup-result p
+... | k≈p , x≡p = k≈p

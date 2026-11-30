@@ -1,0 +1,17 @@
+-- The goal is `Cls _A` with `_A` open.  Checking `c1` solves `_A := Bool`,
+-- checking `c2` solves `_A := Unit`: both fit, so the search cannot commit
+-- and `_A` stays unsolved (agda: reject).  Without filterResettingState's
+-- rollback `c1`'s `_A := Bool` leaks into `c2`'s check, `c2` fails, and `c1`
+-- looks unique.
+get : {A : Set} {{c : Cls A}} -> Set
+get {A} = A
+
+instance
+  c1 : Cls Bool
+  c1 = cls (\ x -> x)
+
+  c2 : Cls Unit
+  c2 = cls (\ x -> true)
+
+x : Set
+x = get

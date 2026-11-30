@@ -1,0 +1,28 @@
+AccFstD	fstD (mkD 1 2) ≡ 1
+RejFstD	fstD (mkD 1 2) ≡ 2
+AccSndD	sndD (mkD 1 2) ≡ 2
+RejSndD	sndD (mkD 1 2) ≡ 1
+AccPick1	pick (t3 4 true 1) 3 ≡ 6
+RejPick1	pick (t3 4 true 1) 3 ≡ 4
+AccPick2	pick (t3 4 false 7) 3 ≡ 7
+RejPick2	pick (t3 4 false 7) 3 ≡ 3
+AccPick3	pick (t3 4 true 0) 3 ≡ 3
+RejPick3	pick (t3 4 true 0) 3 ≡ 4
+AccUnder	under 9 (mkD 1 2) 5 ≡ 7
+RejUnder	under 9 (mkD 1 2) 5 ≡ 6
+AccApp	app (sel false) 1 2 ≡ 2
+RejApp	app (sel false) 1 2 ≡ 1
+AccTwice	twice (_+_ 2) 1 ≡ 5
+RejTwice	twice (_+_ 2) 1 ≡ 3
+AccField	fun (mkF suc) 3 ≡ 4
+RejField	fun (mkF suc) 3 ≡ 3
+AccLam	(λ (a b : ℕ) → a) 1 2 ≡ 1
+RejLam	(λ (a b : ℕ) → a) 1 2 ≡ 2
+RejStuck	stuck (mkD 1 2) x ≡ stuck (mkD 2 1) x
+AccStuck	stuck (mkD 1 2) x ≡ stuck (mkD 1 2) x
+AccLit	lit 3 5 ≡ 5
+RejLit	lit 3 5 ≡ 3
+AccLit2	lit 4 5 ≡ 4
+RejLit2	lit 4 5 ≡ 5
+AccEnvRun	h2 1 2 3 ≡ 1
+RejEnvRun	h2 1 2 3 ≡ 2

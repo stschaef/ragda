@@ -1,0 +1,28 @@
+-- The same freeze, at a *value* meta instead of a sort meta, and arranged so
+-- that the answer says **which** solution a wrong accept picked.
+--
+-- `T tt = Unit` and `T ff = A`, so `T _b` is a different type for each of the
+-- two solutions and a type error alone could not tell them apart.  `_b` is
+-- created in `sig`'s signature and frozen at the end of `sig`'s declaration,
+-- so `use = sig` may not solve it: `agda` postpones `T tt =< T _b` and ends
+-- with [UnsolvedConstraints].
+--
+-- A port that solves the frozen meta accepts this file, and the solution it
+-- picked is `tt` — the one the *later* declaration wanted.  That is the shape
+-- the whole freeze exists to forbid: `sig` is already in the signature at
+-- `T _b -> Unit` when `use` runs.
+data Bool : Set where
+  tt ff : Bool
+
+data Unit : Set where
+  unit : Unit
+
+T : Bool -> Set
+T tt = Unit
+T ff = A
+
+sig : T _ -> Unit
+sig _ = unit
+
+use : T tt -> Unit
+use = sig

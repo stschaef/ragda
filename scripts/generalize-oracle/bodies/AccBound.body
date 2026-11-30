@@ -1,0 +1,17 @@
+-- **A `variable` that must NOT be generalised, because it is already bound.**
+--
+-- `b` names a generalisable variable *and* an explicit binder.  Inside the
+-- binder's scope the name is the bound variable, so nothing is generalised and
+-- `h` keeps the type it was written with:
+--
+--     h : (b : Bool) -> T b -> Bool
+--
+-- The accepting half: `h` applied the way that type demands.
+variable
+  b : Bool
+
+postulate
+  h : (b : Bool) -> T b -> Bool
+
+ok : Bool
+ok = h true unit

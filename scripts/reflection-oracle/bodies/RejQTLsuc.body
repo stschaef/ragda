@@ -1,0 +1,2 @@
+t : quoteTerm (λ (l : Level) → Set (lsuc l)) ≡ lam visible (abs "l" (agda-sort (set (tvar 0 []))))
+t = refl

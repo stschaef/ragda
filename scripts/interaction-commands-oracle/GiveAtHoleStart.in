@@ -1,0 +1,4 @@
+IOTCM "GiveAtHoleStart.agda" None Indirect (Cmd_load "GiveAtHoleStart.agda" [])
+IOTCM "GiveAtHoleStart.agda" None Indirect (Cmd_refine 0 noRange "? , ?")
+IOTCM "GiveAtHoleStart.agda" None Indirect (Cmd_give WithoutForce 1 noRange "? , su")
+IOTCM "GiveAtHoleStart.agda" None Indirect (Cmd_give WithoutForce 2 noRange "su ?")

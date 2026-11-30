@@ -1,0 +1,4 @@
+n : Nat
+n = unquote (λ h → unify h (tlit (nat 1)))
+p : n ≡ 1
+p = refl

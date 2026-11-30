@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # With no arguments, rustup installs the toolchain rust-toolchain.toml
+      # pins, with its components.
+      - name: Install the toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # The tests that read an Agda checkout (~/agda, $AGDA_TEST_DIR) skip
+      # themselves when it is absent, so the whole workspace runs here.
+      - name: Unit tests
+        run: cargo test --release --locked --workspace

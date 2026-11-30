@@ -1,0 +1,18 @@
+-- Optional: build the oracle with cabal instead of ./build.sh.
+--
+-- Copy to cabal.project and edit the two absolute paths.  They must be the
+-- ones ./build.sh --check reports, otherwise cabal will decide it has to
+-- rebuild the whole Agda library from source (hours) instead of reusing the
+-- one already compiled in the reference checkout.
+--
+--   $ ./build.sh --check
+--   ghc:        /nix/store/...-ghc-9.10.3-with-packages/bin/ghc
+--   agda pkgdb: /Users/you/agda/dist-newstyle/packagedb/ghc-9.10.3
+--   store dbs:  -package-db /Users/you/.cabal/store/ghc-9.10.3-.../package.db
+
+packages: .
+
+with-compiler: /nix/store/CHANGE-ME-ghc-9.10.3-with-packages/bin/ghc
+
+package-db: /Users/CHANGE-ME/.cabal/store/ghc-9.10.3-CHANGEME/package.db
+package-db: /Users/CHANGE-ME/agda/dist-newstyle/packagedb/ghc-9.10.3

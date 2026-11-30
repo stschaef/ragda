@@ -1,0 +1,7 @@
+-- Twin of AccNoSigInstance: the signature-less instance is the identity, so
+-- `meth false` is `false`.
+instance
+  ib = cls {Bool} (\ x -> x)
+
+w : T (meth false)
+w = unit

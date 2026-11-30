@@ -1,0 +1,16 @@
+-- `test/Fail/Overlap1`'s shape: both candidates are OVERLAPS, but neither
+-- is more specific than the other at `C Bool Bool`, so neither discards the
+-- other and the goal is ambiguous ("(stuck)").  A port that lets a pragma
+-- drop a candidate without the two-way specialisation test picks one.
+postulate
+  C : Set -> Set -> Set
+  instance
+    CIa : {a : Set} -> C Bool a
+    CaI : {a : Set} -> C a Bool
+  {-# OVERLAPS CIa CaI #-}
+
+use : (a b : Set) -> {{_ : C a b}} -> Set
+use a b = Unit
+
+x : Set
+x = use Bool Bool

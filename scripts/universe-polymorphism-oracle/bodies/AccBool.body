@@ -1,0 +1,5 @@
+-- `Agda.Builtin.Bool`, verbatim apart from the `BUILTIN` pragmas.  This is the
+-- module the whole change is for: it carries `--no-universe-polymorphism` in
+-- its own header, and 145 `test/Succeed` cases were blocked behind it.
+data Bool : Set where
+  false true : Bool

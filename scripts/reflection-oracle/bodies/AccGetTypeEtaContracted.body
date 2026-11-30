@@ -1,0 +1,15 @@
+-- instantiateDefinitionType's instantiateFull ends in etaOnce
+-- (Rules/Decl.hs:381, Reduce.hs:1629): the stored type is eta-short.
+-- test/Succeed/Issue1269.
+macro
+  gt : Name → Term → TC ⊤
+  gt n hole = bindTC (getType n) λ ty → bindTC (quoteTC ty) λ q → unify hole q
+
+data Even : Nat → Set where
+  ev0 : Even 0
+
+x1 : Σ Nat (λ n → Even n)
+x1 = 0 , ev0
+
+t : gt x1 ≡ def (quote Σ) (arg hid (def (quote lzero) []) ∷ arg hid (def (quote lzero) []) ∷ arg vis tNat ∷ arg vis (def (quote Even) []) ∷ [])
+t = refl

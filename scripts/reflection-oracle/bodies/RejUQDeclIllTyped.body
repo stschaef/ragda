@@ -1,0 +1,2 @@
+unquoteDecl bad = bindTC (declareDef (arg vis bad) tNat) λ _ →
+  defineFun bad (clause noTel [] (tlit (string "no")) ∷ [])

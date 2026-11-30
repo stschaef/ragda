@@ -1,0 +1,17 @@
+--opts: --backtracking-instance-search
+-- Two levels: `c1` needs `Mid`, whose only instance needs an `Inner` that
+-- does not exist; backtracking must look through both to rule `c1` out.
+postulate
+  Inner : Set
+  Mid : Set
+  instance m : {{_ : Inner}} -> Mid
+
+instance
+  c1 : {{_ : Mid}} -> Cls Bool
+  c1 = cls (\ x -> false)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

@@ -1,0 +1,3 @@
+IOTCM "BuriedHoleContext.agda" None Indirect (Cmd_load "BuriedHoleContext.agda" [])
+IOTCM "BuriedHoleContext.agda" None Indirect (Cmd_give WithoutForce 1 noRange "λ x -> x")
+IOTCM "BuriedHoleContext.agda" None Indirect (Cmd_context Normalised 0 noRange "")

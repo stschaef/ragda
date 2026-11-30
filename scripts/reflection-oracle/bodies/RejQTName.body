@@ -1,0 +1,2 @@
+t : quoteTerm (quote a) ≡ tlit (name (quote b))
+t = refl

@@ -1,0 +1,6 @@
+macro
+  ct : Term → TC ⊤
+  ct hole = bindTC (checkType (tlit (nat 3)) (def (quote Nat) [])) λ v → unify hole v
+
+t : ct ≡ 3
+t = refl

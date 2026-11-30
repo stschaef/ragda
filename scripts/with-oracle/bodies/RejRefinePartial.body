@@ -1,0 +1,7 @@
+-- `AccRefine` with a case dropped: the with-clause refines the parent's
+-- variable to `true` and never says what happens at `false`.  The parent's
+-- own clause list looks total; only the *with-function*'s coverage check can
+-- see the hole.
+f : Bool → Bool → Bool
+f x y with not y
+f true  y | b = b

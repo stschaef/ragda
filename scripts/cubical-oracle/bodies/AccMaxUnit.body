@@ -1,0 +1,3 @@
+-- `primIMax i0 x` reduces to `x`.
+postulate q : Q (primIMax i0 x)
+postulate ok : use x q

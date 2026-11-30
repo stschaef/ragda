@@ -1,0 +1,10 @@
+-- `Partial phi A` is `IsOne phi -> A` with the domain **irrelevant and
+-- finite**, not a plain function type, and `IsOne i0` is uninhabited.  So a
+-- `Partial i0` element is not a source of an `A`.
+--
+-- This is the case that catches a `pPi'` built without `dIsFinite`/irrelevance
+-- or a `primPartial` unfolded to the wrong lambda: a `primPartial` that
+-- dropped the `IsOne` binder altogether would make `Partial i0 A` *be* `A`,
+-- and accept this.
+postulate p : Partial i0 (Q i0)
+postulate ok : use i0 p

@@ -1,0 +1,3 @@
+-- `primINeg i0` reduces to `i1`.
+postulate q : Q (primINeg i0)
+postulate ok : use i1 q

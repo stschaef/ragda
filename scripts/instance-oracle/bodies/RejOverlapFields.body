@@ -1,0 +1,23 @@
+-- Twin of AccOverlapFields: claiming the *inner* variable's field was
+-- chosen must fail.
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+record O : Set where
+  constructor mkO
+  field
+    overlap {{eqO}} : Cls Bool
+
+record N : Set where
+  constructor mkN
+  field
+    overlap {{eqN}} : Cls Bool
+
+it : {A : Set} {{x : A}} -> A
+it {{x}} = x
+
+shared : {{o : O}} {{n : N}} -> Cls Bool
+shared = it
+
+pick : {{o : O}} {{n : N}} -> shared ≡ N.eqN n
+pick = refl

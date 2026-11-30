@@ -1,0 +1,6 @@
+open import Agda.Builtin.Reflection.External
+macro
+  echo : Term → TC ⊤
+  echo hole = bindTC (execTC "echo" [] "") λ _ → unify hole (tlit (nat 0))
+n : Nat
+n = echo

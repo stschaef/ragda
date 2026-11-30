@@ -1,0 +1,4 @@
+-- `rewrite` by something that is not an equation at all.  Upstream raises
+-- `CannotRewriteByNonEquation`; two `test/Fail` goldens name it.
+f : Unit
+f rewrite unit = unit

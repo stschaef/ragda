@@ -1,0 +1,7 @@
+-- z is not in scope where the macro is called.
+macro
+  fromSurface : String → Term → TC ⊤
+  fromSurface s hole = bindTC (checkFromStringTC s (def (quote Nat) [])) λ x → unify hole x
+
+test : Nat → Nat
+test x = fromSurface "x + z"

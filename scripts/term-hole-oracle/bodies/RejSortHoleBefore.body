@@ -1,0 +1,10 @@
+-- `RejSortHoleAfter` with the order swapped: the non-descending call is in an
+-- *earlier* domain of the same Pi type as the `(x : _)` hole.
+F : Nat → Set
+F _ = Nat
+
+k : Set₁ → Nat
+k _ = zero
+
+loop : Nat → Nat
+loop n = k ((y : F (loop n)) → (x : _) → Nat)

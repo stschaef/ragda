@@ -1,0 +1,7 @@
+IOTCM "SimplTest.agda" None Indirect (Cmd_load "SimplTest.agda" [])
+IOTCM "SimplTest.agda" None Indirect (Cmd_goal_type Simplified 0 noRange "")
+IOTCM "SimplTest.agda" None Indirect (Cmd_goal_type Simplified 1 noRange "")
+IOTCM "SimplTest.agda" None Indirect (Cmd_goal_type Simplified 2 noRange "")
+IOTCM "SimplTest.agda" None Indirect (Cmd_goal_type Simplified 3 noRange "")
+IOTCM "SimplTest.agda" None Indirect (Cmd_goal_type Simplified 4 noRange "")
+IOTCM "SimplTest.agda" None Indirect (Cmd_goal_type Simplified 5 noRange "")

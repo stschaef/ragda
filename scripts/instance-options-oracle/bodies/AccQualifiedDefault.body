@@ -1,0 +1,8 @@
+-- RejNoQualified without the flag: a qualified-only instance is a candidate.
+module M where
+  instance
+    a : Cls Bool
+    a = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

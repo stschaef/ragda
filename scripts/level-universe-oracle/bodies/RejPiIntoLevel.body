@@ -1,0 +1,5 @@
+-- A *named* domain rather than an `A.Fun`, i.e. the arm of `mk_pi` this
+-- session changed, reached with a codomain that genuinely has no PTS rule.
+open import Agda.Primitive
+
+postulate f : (A : Set) → Level

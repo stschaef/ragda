@@ -1,0 +1,5 @@
+macro
+  nc : Term → TC ⊤
+  nc hole = noConstraints (unify hole (tlit (nat 1)))
+p : nc ≡ 2
+p = refl

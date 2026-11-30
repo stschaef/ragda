@@ -1,0 +1,12 @@
+-- AccNoQualifiedPick without the flag: both candidates count, ambiguous.
+module M where
+  instance
+    cq : Cls Bool
+    cq = cls (\ x -> x)
+
+instance
+  cu : Cls Bool
+  cu = cls (\ x -> false)
+
+w : S (meth true)
+w = unit

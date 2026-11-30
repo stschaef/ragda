@@ -1,0 +1,11 @@
+--opts: --no-qualified-instances
+-- RejNoQualified with `open M`: `a` is now in scope unqualified.
+module M where
+  instance
+    a : Cls Bool
+    a = cls (\ x -> x)
+
+open M
+
+w : T (meth true)
+w = unit

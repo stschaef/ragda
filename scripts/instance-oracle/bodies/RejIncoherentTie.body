@@ -1,0 +1,10 @@
+-- AccIncoherentTie, claiming the other module won.
+open import InstDepK
+open import InstDepTieA
+open import InstDepTieB
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : pick2 ≡ yes
+pin = refl

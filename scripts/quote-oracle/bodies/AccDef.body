@@ -1,0 +1,3 @@
+-- `quote` of an ordinary postulate, checked against `Name`.
+t : Name
+t = quote a

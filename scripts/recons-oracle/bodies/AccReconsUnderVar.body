@@ -1,0 +1,8 @@
+-- An underapplied constructor whose parameter is a clause variable: the
+-- parameter is computed under the missing arguments and must be strengthened
+-- back out of them.
+g2 : (B : Set) → B → V B 1 → V B 2
+g2 B = cons
+
+t : body g2 ≡ tcon (quote cons) (arg hid (tvar 0 []) ∷ arg hid (tlit (nat 1)) ∷ [])
+t = refl

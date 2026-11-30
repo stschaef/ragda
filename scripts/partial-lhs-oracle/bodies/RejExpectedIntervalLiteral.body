@@ -1,0 +1,4 @@
+-- The right-hand side of a face constraint must be the interval literal i0 or
+-- i1.  Here it is the variable `j`; upstream raises ExpectedIntervalLiteral.
+k : (i j : I) -> Partial (i ∨ ~ i) Set
+k i j (i = j) = Unit

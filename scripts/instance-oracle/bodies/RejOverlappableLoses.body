@@ -1,0 +1,11 @@
+-- Twin of AccOverlappableLoses: claiming the generic instance won.
+instance
+  gen : {A : Set} -> Cls A
+  gen = cls (\ _ -> false)
+  {-# OVERLAPPABLE gen #-}
+
+  spec : Cls Bool
+  spec = cls (\ x -> x)
+
+w : S (meth true)
+w = unit

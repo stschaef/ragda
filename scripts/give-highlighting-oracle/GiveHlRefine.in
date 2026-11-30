@@ -1,0 +1,6 @@
+IOTCM "GiveHlRefine.agda" None Indirect (Cmd_load "GiveHlRefine.agda" [])
+IOTCM "GiveHlRefine.agda" NonInteractive Direct (Cmd_refine 0 noRange "n")
+IOTCM "GiveHlRefine.agda" NonInteractive Direct (Cmd_refine 1 noRange "just")
+IOTCM "GiveHlRefine.agda" NonInteractive Direct (Cmd_give WithoutForce 2 noRange "just zero")
+IOTCM "GiveHlRefine.agda" NonInteractive Direct (Cmd_give WithoutForce 3 noRange "true")
+IOTCM "GiveHlRefine.agda" NonInteractive Direct (Cmd_refine_or_intro False 4 noRange "zero")

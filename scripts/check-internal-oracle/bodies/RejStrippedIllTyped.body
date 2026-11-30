@@ -1,0 +1,16 @@
+-- Agda issue #2998's specification, in the shape `test/Fail/Issue2998-illtyped`
+-- has it: the with-clause replaces the parent's constructor pattern by a
+-- *variable*, which is allowed only because the instantiation is re-checked --
+-- `recheckStrippedWithPattern`, which is `checkInternal`.  Here the
+-- instantiation is ill-typed after the abstraction, so re-checking is the only
+-- thing that can reject it.  Accepting this is the wrong accept #2998 exists
+-- to warn about: "in general this is not type-safe since the types of some
+-- variables in the constructor pattern may have changed".
+postulate P : Nat → Set
+
+data R : Set where
+  mk : P zero → R
+
+foo : R → Set
+foo (mk f0) with zero
+foo r | x = Nat

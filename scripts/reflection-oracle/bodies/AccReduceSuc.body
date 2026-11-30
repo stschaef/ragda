@@ -1,0 +1,6 @@
+macro
+  red : Term → Term → TC ⊤
+  red t hole = bindTC (reduce t) λ v → bindTC (quoteTC v) λ q → unify hole q
+
+t : red (1 + 1) ≡ tlit (nat 2)
+t = refl

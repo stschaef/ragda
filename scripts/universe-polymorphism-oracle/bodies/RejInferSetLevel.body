@@ -1,0 +1,10 @@
+-- The *second* reader, `Rules/Application.hs:1637` (`inferLeveledSort`), which
+-- is a different function from `isType_`'s arm and needs its own check.
+-- `Set lzero` here is an *argument*, so it is checked by `checkApplication` ->
+-- `checkHeadApplication` -> `checkUniv` -> `inferLeveledSort`, never by
+-- `isType_`.  `AccInferSet` is the same body with the level argument dropped,
+-- so a fix that refuses `checkUniv` outright cannot pass both.
+open import Agda.Primitive
+
+postulate F : Set₁ → Set
+postulate A : F (Set lzero)

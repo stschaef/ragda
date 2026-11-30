@@ -1,0 +1,5 @@
+IOTCM "WakeIrrelevant.agda" None Indirect (Cmd_load "WakeIrrelevant.agda" [])
+IOTCM "WakeIrrelevant.agda" None Indirect (Cmd_infer Instantiated 0 noRange "a")
+IOTCM "WakeIrrelevant.agda" None Indirect (Cmd_infer Normalised 0 noRange "g a")
+IOTCM "WakeIrrelevant.agda" None Indirect (Cmd_give WithoutForce 0 noRange "g a")
+IOTCM "WakeIrrelevant.agda" None Indirect (Cmd_infer Instantiated 1 noRange "a")

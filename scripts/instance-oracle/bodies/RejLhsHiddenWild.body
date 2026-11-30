@@ -1,0 +1,15 @@
+-- Twin of AccLhsInstWild with a *hidden*, not instance, argument: only an
+-- instance position keeps its wildcard as a let (Rules/LHS/Problem.hs:324
+-- `| isInstance a`), so `it` has no candidate.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : {x : Nat} (y : Nat) -> x == suc y -> Nat
+f y refl = it

@@ -1,0 +1,18 @@
+[package]
+name = "conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "conformance"
+path = "src/main.rs"
+
+[dependencies]
+# Note: no `rayon`. The scheduler needs per-case timeout, process-group kill and
+# RSS sampling, so it owns its own thread pool (`runner.rs`); a work-stealing
+# pool would buy nothing here. `serde`/`serde_json` are used for the `--json`,
+# `--baseline` and `compare` file formats only.
+serde = { workspace = true }
+serde_json = { workspace = true }

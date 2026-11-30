@@ -1,0 +1,9 @@
+-- Twin of RejOutOfScope: re-exported *with* `top`, the instance is a
+-- candidate, and the `refl` pins that it is the one chosen.
+open import InstDepBAll
+
+data _≡_ {A : Set} (x : A) : A -> Set where
+  refl : x ≡ x
+
+pin : get ≡ yes
+pin = refl

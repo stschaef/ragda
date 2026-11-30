@@ -1,0 +1,26 @@
+-- A clause that matches on an eta-record constructor does NOT reduce its
+-- argument: upstream replaces the argument by its projections
+-- (`CompiledClause/Match.hs:100-113`, `Reduce/Fast.hs:1367-1392`).  So
+-- `h (mk ?b)` is `P (mk ?b .snd)`, whose argument has head `mk`, and comparing
+-- it with `P (f true)` is NOT a same-head pair: no first-order shortcut, and
+-- `f ?b = true` stays open (`f` is constant, so `?b` is not determined).
+--
+-- A matcher that forces the scrutinee first makes it `P (f ?b)`, a same-head
+-- pair with `P (f true)`: the approximation then commits `?b := true`, and
+-- the file is accepted where `agda --lossy-unification` reports an unsolved
+-- meta.
+record _×_ (A B : Set) : Set where
+  constructor _,_
+  field
+    fst : A
+    snd : B
+open _×_
+
+mk : Bool -> Bool × Bool
+mk b = f b , f b
+
+h : Bool × Bool -> Set
+h (x , y) = P y
+
+test : (h (mk _) -> Unit) -> (P (f true) -> Unit)
+test k = k

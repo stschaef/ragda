@@ -1,0 +1,16 @@
+-- Issue #7392 (#7819, Rules/LHS/Problem.hs:324): an instance argument left
+-- implicit on the LHS, which matching `refl` turns into the non-variable
+-- `suc y`, is kept as an instance `let` on the right-hand side.  The
+-- equation pins *which* term `it` found.
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+
+data _==_ {A : Set} (x : A) : A -> Set where
+  refl : x == x
+
+it : {{n : Nat}} -> Nat
+it {{n}} = n
+
+f : {{x : Nat}} (y : Nat) -> x == suc y -> it == suc y
+f y refl = refl

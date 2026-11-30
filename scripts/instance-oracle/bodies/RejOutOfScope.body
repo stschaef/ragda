@@ -1,0 +1,9 @@
+-- `candidate`'s `isNameInScope` filter (InstanceArguments.hs:310): `top` is
+-- in the signature but this module can spell it under no name -- InstDepB's
+-- `using` list leaves it out and InstDepA is not imported here.  agda:
+-- `[InstanceNoCandidate]`.  Exit 0 here before the filter was ported (it
+-- was found by the literal-overloading agent; three-file repro).
+open import InstDepB
+
+x : B2
+x = get

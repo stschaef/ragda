@@ -1,0 +1,7 @@
+-- A *parameterised* record.  `Q.fst` has type `{A : Set} -> Q A -> A`, so the
+-- projection takes the parameter before the record value; an eta expansion that
+-- applied the projection as an ordinary function would be under-applied and
+-- would either fail to reduce or, worse, bind the parameter to the record.
+-- A `Proj` elimination, which is what upstream builds, needs no parameters.
+neutral : (q : Q Bool) -> fq q == fst q
+neutral q = refl

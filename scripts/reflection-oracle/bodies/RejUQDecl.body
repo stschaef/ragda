@@ -1,0 +1,9 @@
+unquoteDecl double = bindTC (declareDef (arg vis double) natToNat) λ _ →
+  defineFun double
+    ( clause noTel (arg vis (pcon (quote zero) []) ∷ []) (tcon (quote zero) [])
+    ∷ clause nTel (arg vis (pcon (quote suc) (arg vis (pvar 0) ∷ [])) ∷ [])
+        (tcon (quote suc) (arg vis (tcon (quote suc) (arg vis (def double (arg vis (tvar 0 []) ∷ [])) ∷ [])) ∷ []))
+    ∷ [])
+
+t : double 3 ≡ 7
+t = refl

@@ -1,0 +1,10 @@
+module SU4 where
+open import Agda.Primitive
+
+private
+  variable
+    ℓ : Level
+    A : Set ℓ
+
+P : (A → A) → Set _
+P {A = A} f = A

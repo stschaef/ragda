@@ -1,0 +1,6 @@
+macro
+  norm : Term → Term → TC ⊤
+  norm t hole = bindTC (normalise t) λ v → bindTC (quoteTC v) λ q → unify hole q
+
+t : norm (2 + 2) ≡ tlit (nat 4)
+t = refl

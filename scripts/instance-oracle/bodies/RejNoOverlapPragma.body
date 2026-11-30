@@ -1,0 +1,11 @@
+-- AccOverlappableLoses without the pragma: neither candidate may discard
+-- the other, so the goal is ambiguous.
+instance
+  gen : {A : Set} -> Cls A
+  gen = cls (\ _ -> false)
+
+  spec : Cls Bool
+  spec = cls (\ x -> x)
+
+w : T (meth true)
+w = unit

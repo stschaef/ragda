@@ -1,0 +1,9 @@
+-- `Succeed/Issue365`: `withFunctionType` eta-contracts both the goal and the
+-- with-expressions after normalising them (`With.hs:148-153`), so the
+-- occurrence `λ x → f x` in the goal *is* abstracted by `with h f`.  Without
+-- it the goal stays `T (h (λ x → f x))` while `p : T w`, and `p` is rejected.
+postulate h : (Bool → Bool) → Bool
+
+k : (f : Bool → Bool) → T (h f) → T (h (λ x → f x))
+k f p with h f
+... | w = p
