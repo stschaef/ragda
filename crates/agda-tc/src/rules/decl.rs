@@ -293,7 +293,7 @@ pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
     // change no name kind, so running it after them highlights the same, and
     // its events are placed before theirs.
     if let Some(saved) = hl_mark {
-        crate::interaction::highlighting::highlight_before_final_checks(tc, r.is_ok().then_some(d), saved);
+        crate::interaction::highlighting::highlight_before_final_checks(tc, d, r.is_ok(), saved);
     }
     r?;
     Ok(())
@@ -386,7 +386,10 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         | a::Declaration::Field(_)
         | a::Declaration::DataSig(_)
         | a::Declaration::RecSig(_)
-        | a::Declaration::Pragma(_) => render_on_error(tc, false, |tc| {
+        | a::Declaration::Pragma(_) => // A pragma's failing state is not kept: `test/Fail/BuiltinSharpBadType`
+        // shows no `unsolvedmeta` for the metavariable its `BUILTIN` check
+        // left open, which `computeUnsolvedInfo` would read from it.
+        render_on_error(tc, false, !matches!(d, a::Declaration::Pragma(_)), |tc| {
             in_declaration_(tc, freezes_metas(d), |tc| check_decl_body(tc, d))
         }),
 
@@ -1495,7 +1498,7 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
             // again to render the error's body, if it is one that has one.
             if crate::error_pretty::renders_in_place(tc, &e, false) {
                 crate::rules::term::restore_scope(tc, scope);
-                crate::error_pretty::render_in_place(tc, &e, &k);
+                crate::error_pretty::render_in_place(tc, &e, false, &k);
             }
             Err(e)
         }
@@ -1507,14 +1510,21 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
 /// rolled back, and `k` run again, only for an error whose body is rendered
 /// (`crate::error_pretty::renders_in_place`, which says what `wider` is).
 /// Any other error leaves the state as it always did.
-fn render_on_error<T>(tc: &mut Tc<'_>, wider: bool, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T> {
+///
+/// `keep`: the declaration's failing state stays (a mutual block's, which
+/// `handleErr`'s `computeUnsolvedInfo` reads), the second check's standing
+/// in for the first's; otherwise the state is the one before it.
+fn render_on_error<T>(tc: &mut Tc<'_>, wider: bool, keep: bool, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T> {
     let mark = tc.st.undo_mark();
     let scope = crate::rules::term::save_scope(tc);
     match k(tc) {
         Err(e) if crate::error_pretty::renders_in_place(tc, &e, wider) => {
+            // Rolled back to check the declaration again; under `keep` that
+            // check's failing state is kept, as the first's is for an error
+            // with no body (below).
             tc.st.rollback_keeping_error_warnings(mark);
             crate::rules::term::restore_scope(tc, scope);
-            crate::error_pretty::render_in_place(tc, &e, &k);
+            crate::error_pretty::render_in_place(tc, &e, keep, &k);
             Err(e)
         }
         r => {
@@ -1633,7 +1643,7 @@ fn check_mutual_block(
     // One undo scope around the block and its final checks, for an error
     // raised outside every member's own scope (a constraint woken by
     // `check_solved`, `mutual_checks`): see [`render_on_error`].
-    render_on_error(tc, ds.len() > 1, |tc| check_mutual_block_(tc, pc, tcheck, ds, range.clone()))
+    render_on_error(tc, ds.len() > 1, true, |tc| check_mutual_block_(tc, pc, tcheck, ds, range.clone()))
 }
 
 /// [`check_mutual_block`] outside any block.

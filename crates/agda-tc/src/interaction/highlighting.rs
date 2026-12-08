@@ -180,13 +180,18 @@ pub fn mark_final_checks(tc: &mut Tc<'_>) {
 /// checked, its `highlight_`, placed before whatever its final checks
 /// logged (`whenNothingM … highlight_ …; whenJust finalChecks …`,
 /// `Rules/Decl.hs:222-244`); and the enclosing declaration's mark back.
+///
+/// `checked`: whether `d` checked.  One that failed was highlighted too when
+/// it failed in its final checks (`mutualChecks`, after `highlight_` ran
+/// upstream): [`mark_final_checks`] says whether they had begun.
 pub fn highlight_before_final_checks(
     tc: &mut Tc<'_>,
-    d: Option<&Declaration>,
+    d: &Declaration,
+    checked: bool,
     saved: Option<usize>,
 ) {
     let at = log_mut(tc).and_then(|l| l.final_checks_at.take());
-    if let Some(d) = d {
+    if checked || at.is_some() {
         let n = log_mut(tc).map_or(0, |l| l.events.len());
         highlight_(tc, HighlightModuleContents::DontHighlightModuleContents, d);
         if let (Some(l), Some(at)) = (log_mut(tc), at) {

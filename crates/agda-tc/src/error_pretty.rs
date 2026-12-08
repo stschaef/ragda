@@ -545,7 +545,19 @@ pub fn renders_in_place(tc: &Tc<'_>, e: &crate::monad::base::TCErr, wider: bool)
 /// printers, which is caught.
 ///
 /// The caller asks [`renders_in_place`] first.
-pub fn render_in_place<T>(tc: &mut Tc<'_>, e: &crate::monad::base::TCErr, again: impl Fn(&mut Tc<'_>) -> TCM<T>) {
+///
+/// `keep`: the caller keeps the failing state (`rules::decl::render_on_error`,
+/// whose declarations upstream leaves as they failed, for `handleErr`'s
+/// `computeUnsolvedInfo` to read).  A second check that ended on the same
+/// error left that state again, and it is kept; one that did not is rolled
+/// back like any other, and the interaction load's highlighting, which would
+/// then miss the failed declaration's metavariables, refuses.
+pub fn render_in_place<T>(
+    tc: &mut Tc<'_>,
+    e: &crate::monad::base::TCErr,
+    keep: bool,
+    again: impl Fn(&mut Tc<'_>) -> TCM<T>,
+) {
     let crate::monad::base::TCErr::TypeError(d) = e else {
         return;
     };
@@ -584,11 +596,13 @@ pub fn render_in_place<T>(tc: &mut Tc<'_>, e: &crate::monad::base::TCErr, again:
         std::panic::set_hook(Box::new(|_| {}));
     }
     let range = d.range;
+    let mut reproduced = false;
     let body = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match again(tc) {
         Err(crate::monad::base::TCErr::TypeError(d2))
             if std::mem::discriminant(&d2.kind) == kind
                 && tc.st.side.range(d2.range) == tc.st.side.range(range) =>
         {
+            reproduced = true;
             render_type_error(tc.st, &d2, opts)
         }
         r => {
@@ -614,10 +628,23 @@ pub fn render_in_place<T>(tc: &mut Tc<'_>, e: &crate::monad::base::TCErr, again:
             eprintln!("error_pretty: the second check panicked");
         }
     }
-    tc.st.rollback(mark);
+    let kept = keep && reproduced && body.is_ok();
+    if kept {
+        tc.st.commit(mark);
+    } else {
+        tc.st.rollback(mark);
+    }
     let unrecorded = tc.st.printing.errors.take().is_some_and(|e| e.unrecorded_constraint);
     if let Some(ds) = tc.st.display.as_deref_mut() {
         ds.highlight = highlight;
+        if keep && !kept {
+            if let Some(log) = ds.highlight.as_deref_mut() {
+                log.refuse(
+                    "highlighting a failed declaration whose second check (to render the error) \
+                     did not end on the same error",
+                );
+            }
+        }
         if let Some((current, deferred)) = shown {
             ds.current = current;
             ds.deferred_constraints = deferred;
