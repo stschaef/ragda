@@ -2161,10 +2161,15 @@ fn prune_unsolved_metas(
             }
             (s, theta_locals)
         });
+        // `enterClosure mv` (`Generalize.hs:591`): the scope the locals are
+        // added to is the meta's own (`miClosRange`'s), not whichever one is
+        // installed while generalisation runs (`test/interaction/Issue3735`:
+        // the hole's `{a : Set}` shadows the generalised `a`).
+        let meta_scope = tc.st.meta(x).info.scope;
         let scope_saved = match &new_vars {
             Some((_, theta_locals)) if !theta_locals.is_empty() => tc.st.display.as_deref_mut().and_then(|d| {
                 let cur = d.current;
-                let mut sc = (**d.scope(cur)?).clone();
+                let mut sc = (**d.scope(meta_scope)?).clone();
                 // `outsideLocalVars i`: the innermost `i` locals stay
                 // innermost; `bindVariable` puts each new one innermost of
                 // the rest, so the last of `rΘ` is the innermost of them.
