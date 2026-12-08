@@ -1299,10 +1299,27 @@ fn coverage_issue_text(
     r: &crate::coverage::CoverResult,
 ) -> Option<(String, String)> {
     use agda_syntax::common::pretty::{fsep, nest, pwords, render, text, vcat};
-    let opts = tc.st.printing.print_opts?;
-    crate::error_pretty::printing_as_checked(tc.st, opts).ok()?;
-    let scope = crate::warning_pretty::printing_scope(tc, "CoverageIssue")?;
-    let fname = crate::warning_pretty::qname_in_scope(tc, &scope, f)?;
+    let debug = |why: &str| {
+        if std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
+            eprintln!("coverage_issue_text: not rendered: {why}");
+        }
+    };
+    let Some(opts) = tc.st.printing.print_opts else {
+        debug("no printing options");
+        return None;
+    };
+    if crate::error_pretty::printing_as_checked(tc.st, opts).is_err() {
+        debug("printing options");
+        return None;
+    }
+    let Some(scope) = crate::warning_pretty::printing_scope(tc, "CoverageIssue") else {
+        debug("no printing scope");
+        return None;
+    };
+    let Some(fname) = crate::warning_pretty::qname_in_scope(tc, &scope, f) else {
+        debug("the function's name not in scope");
+        return None;
+    };
     // `nfv = size <$> lookupSection m` for `f`'s module: Γ's entries, which
     // lead the patterns of a definition checked flattened (the coverage
     // checker runs only in the empty context, `coverage::coverage_check`).
@@ -1310,22 +1327,33 @@ fn coverage_issue_text(
     let nfv = tc.st.section_size(module);
     let flat = tc.env.cold.flattened_names.as_ref().map_or(0, |ns| ns.len());
     if nfv != flat {
+        debug(&format!("the module's {nfv} parameters are not the {flat} the clauses were checked under"));
         return None;
     }
     let mut ps = crate::interaction::goals::PrintState::default();
     let mut cases = Vec::with_capacity(r.missing().len());
     for m in r.missing() {
         if m.unanalysed {
+            debug("an unanalysed missing case");
             return None;
         }
-        let pats = split_origins(tc, m.pats.clone())?;
-        let d = crate::interaction::make_case::pretty_missing_clause(
+        let Some(pats) = split_origins(tc, m.pats.clone()) else {
+            debug("a dot pattern under a constructor");
+            return None;
+        };
+        let d = match crate::interaction::make_case::pretty_missing_clause(
             tc, f, &scope, opts, &mut ps, nfv, &m.tel, &pats,
-        )
-        .ok()?;
+        ) {
+            Ok(d) => d,
+            Err(e) => {
+                debug(&format!("a missing case does not print: {e:?}"));
+                return None;
+            }
+        };
         cases.push(d);
     }
     if cases.is_empty() {
+        debug("no missing case");
         return None;
     }
     let mut ws = pwords("Incomplete pattern matching for");
