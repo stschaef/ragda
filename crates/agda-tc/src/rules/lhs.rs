@@ -4961,7 +4961,7 @@ fn final_checks
             for x in &absurds {
                 // `ensureEmptyType r a`: an `IsEmpty r a` it posts has the
                 // pattern's range; its `ShouldBeEmpty` is the clause's.
-                crate::empty::ensure_empty_type_at(tc, crate::monad::base::CallRange::of(x.range.clone()), x.ty)?;
+                crate::empty::ensure_empty_type_at(tc, x.range.clone(), x.ty)?;
             }
             Ok::<_, TCErr>(())
         })?;

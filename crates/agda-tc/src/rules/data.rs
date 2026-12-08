@@ -1771,7 +1771,14 @@ fn fits_in_go(
             let ds = dom_sort_of(tc, dom);
             let sa = crate::conversion::sorts::reduce_sort(tc, ds)?.ignore();
             if !matches!(tc.st.terms.view_sort(sa), Sort::SizeUniv) {
-                fit_sort(tc, con, sa, s)?;
+                // `traceCall (CheckConArgFitsIn con isf (unDom dom) s) $
+                // fitSort sa s0 s`, whose range is `getRange con`
+                // (`Monad/Base.hs:4117`): a comparison it postpones has the
+                // constructor name's range (`Fail/Issue2285`'s unsolved
+                // `Setω =< _4` is highlighted on `big`).  Only the range is
+                // kept: `fit_sort` renders no call context.
+                let r = agda_syntax::position::HasRange::range(tc.st.terms.qname(con));
+                tc.trace_range(crate::monad::base::CallRange::of(r), |tc| fit_sort(tc, con, sa, s))?;
             }
         }
         let body = term::body_of(tc, cod);

@@ -85,25 +85,26 @@ const MAX_ITEMS: usize = 10_000;
 /// function on when `u` fires.  A constraint never discharged is left over at
 /// the end of the declaration, and `rules::decl::check_solved` rejects it: the
 /// absurd pattern is never taken on trust.  A refusal stays a refusal.
-pub fn ensure_empty_type(tc: &mut Tc<'_>, t: Type) -> TCM<()> {
-    let r = check_empty_type(tc, t)?;
-    ensure_empty_answer(tc, None, t, r)
+pub fn ensure_empty_type(tc: &mut Tc<'_>, r: crate::monad::base::RangeId, t: Type) -> TCM<()> {
+    let answer = check_empty_type(tc, t)?;
+    ensure_empty_answer(tc, None, r, t, answer)
 }
 
-/// `ensureEmptyType`'s `failure`, given `checkEmptyType`'s answer `r`; a
-/// constraint it posts is posted at `at` when given.
+/// `ensureEmptyType`'s `failure`, given `checkEmptyType`'s answer; a
+/// constraint it posts (`IsEmpty r t`) is posted at `at` when given.
 fn ensure_empty_answer(
     tc: &mut Tc<'_>,
     at: Option<crate::monad::base::CallRange>,
+    r: crate::monad::base::RangeId,
     t: Type,
-    r: Result<(), NonEmpty>,
+    answer: Result<(), NonEmpty>,
 ) -> TCM<()> {
-    match r {
+    match answer {
         Ok(()) => Ok(()),
         Err(NonEmpty::DontKnow(u)) => {
             let t = tc.st.terms.promote_ty(t);
             let post = |tc: &mut Tc<'_>| {
-                crate::constraints::add_constraint(tc, u, crate::monad::state::Constraint::IsEmpty(t))
+                crate::constraints::add_constraint(tc, u, crate::monad::state::Constraint::IsEmpty(r, t))
             };
             match at {
                 Some(at) => tc.trace_range(at, post),
@@ -119,12 +120,13 @@ fn ensure_empty_answer(
 }
 
 /// [`ensure_empty_type`] for an absurd pattern at `r`: `ensureEmptyType r t`
-/// keeps `r` for the `IsEmpty r t` constraint it may post, which this port's
-/// constraint takes from its closure's `envRange`; a `ShouldBeEmpty` it
-/// raises is at the caller's `envRange` (`getRange` of the `TCErr`).
-pub fn ensure_empty_type_at(tc: &mut Tc<'_>, r: crate::monad::base::CallRange, t: Type) -> TCM<()> {
+/// keeps `r` for the `IsEmpty r t` constraint it may post (whose closure's
+/// `envRange` is `r` too); a `ShouldBeEmpty` it raises is at the caller's
+/// `envRange` (`getRange` of the `TCErr`).
+pub fn ensure_empty_type_at(tc: &mut Tc<'_>, r: agda_syntax::position::Range, t: Type) -> TCM<()> {
     let answer = check_empty_type(tc, t)?;
-    ensure_empty_answer(tc, Some(r), t, answer)
+    let rid = tc.st.side.intern_range(r.clone());
+    ensure_empty_answer(tc, Some(crate::monad::base::CallRange::of(r)), rid, t, answer)
 }
 
 /// `isEmptyType` (`Empty.hs:61`): `isRight <$> checkEmptyType`.

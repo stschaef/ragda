@@ -320,18 +320,19 @@ pub fn compute_unsolved_info(
     // `constraintsHighlighting ms <$> getAllConstraints`.
     for c in st.live_constraints() {
         let pc = st.constraint(c);
-        match &pc.constraint.value {
-            C::IsEmpty(_)
-            | C::ValueCmp { .. }
-            | C::ElimCmp { .. }
-            | C::SortCmp { .. }
-            | C::LevelCmp { .. } => {}
+        // `IsEmpty r t -> Just r`; the comparisons take the closure's
+        // `eRange`.
+        let rid = match &pc.constraint.value {
+            C::IsEmpty(r, _) => *r,
+            C::ValueCmp { .. } | C::ElimCmp { .. } | C::SortCmp { .. } | C::LevelCmp { .. } => {
+                pc.constraint.range
+            }
             _ => continue,
-        }
-        if pc.constraint.range.is_unknown() {
+        };
+        if rid.is_unknown() {
             return Err("highlighting an unsolved constraint whose range this port does not track is not ported".into());
         }
-        let r = st.side.range(pc.constraint.range).continuous_per_line();
+        let r = st.side.range(rid).continuous_per_line();
         if all.iter().any(|m| overlaps(&r, m)) {
             continue;
         }

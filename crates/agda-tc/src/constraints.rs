@@ -197,7 +197,7 @@ fn mark_constraint_metas(tc: &mut Tc<'_>, blocker: &Blocker, c: &Constraint) {
     let mut ms: Vec<MetaId> = Vec::new();
     blocker.blocking_metas(&mut ms);
     match c {
-        Constraint::IsEmpty(ty) => crate::meta_vars::all_metas_in_ty(tc, ty.get(), &mut ms),
+        Constraint::IsEmpty(_, ty) => crate::meta_vars::all_metas_in_ty(tc, ty.get(), &mut ms),
         Constraint::HasBiggerSort(t) | Constraint::HasPTSRule(t) | Constraint::CheckSizeLtSat(t) => {
             crate::meta_vars::all_metas_in(tc, t.get(), &mut ms)
         }
@@ -304,7 +304,7 @@ fn reduce_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<Constraint> {
             es1: elims(tc, &es1)?,
             es2: elims(tc, &es2)?,
         },
-        Constraint::IsEmpty(a) => Constraint::IsEmpty(ty(tc, a.get())?),
+        Constraint::IsEmpty(r, a) => Constraint::IsEmpty(r, ty(tc, a.get())?),
         // `reduce' (FindInstance r m cs) = FindInstance r m <$> mapM reduce' cs`
         // with `instance Reduce Candidate` (`Reduce.hs:1108`):
         // `Candidate q <$> reduce' u <*> reduce' t <*> pure ov` — the term and
@@ -1369,7 +1369,7 @@ pub fn solve_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<()> {
         // `solveConstraint_ (IsEmpty r t) = ensureEmptyType r t`
         // (`Constraints.hs:297`): decide it again, which either discharges
         // it, rejects with `ShouldBeEmpty`, or re-posts it on a new blocker.
-        Constraint::IsEmpty(t) => crate::empty::ensure_empty_type(tc, t.get()),
+        Constraint::IsEmpty(r, t) => crate::empty::ensure_empty_type(tc, r, t.get()),
         // `solveConstraint_ (ResolveInstanceHead kwr q) = resolveInstanceHead
         // kwr q` (`Constraints.hs:330`).
         Constraint::ResolveInstanceHead { q, range } => {

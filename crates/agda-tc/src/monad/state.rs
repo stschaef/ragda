@@ -996,8 +996,11 @@ pub enum Constraint {
         /// meta was created (see [`TCState::scope_in_scope`]).
         scope: SavedScope,
     },
-    /// `IsEmpty`.
-    IsEmpty(Persistent<Type>),
+    /// `IsEmpty Range Type` (`Monad/Base.hs`): the range is the absurd
+    /// pattern's or absurd lambda's (`ensureEmptyType r t`), which
+    /// `getRange` of the constraint, the goal buffer's `[ at r ]` and
+    /// `constraintsHighlighting` read.
+    IsEmpty(RangeId, Persistent<Type>),
     /// `ResolveInstanceHead KwRange QName` (`Monad/Base.hs:1713`): an
     /// instance whose head type was not yet known when it was declared,
     /// re-added once the blocker lifts (`resolveInstanceHead`,
@@ -6782,7 +6785,7 @@ mod tests {
                 range: RangeId::NONE,
                 red: RedEnvId(0),
                 allowed: crate::monad::base::AllowedReductions::ALL,
-                value: Constraint::IsEmpty(ty),
+                value: Constraint::IsEmpty(RangeId::NONE, ty),
             },
             vars: Default::default(),
             depths: Default::default(),
@@ -6827,7 +6830,7 @@ mod tests {
                 range: RangeId::NONE,
                 red: RedEnvId(0),
                 allowed: crate::monad::base::AllowedReductions::ALL,
-                value: Constraint::IsEmpty(ty),
+                value: Constraint::IsEmpty(RangeId::NONE, ty),
             },
             vars: Default::default(),
             depths: Default::default(),
@@ -6866,7 +6869,7 @@ mod tests {
                 range: RangeId::NONE,
                 red: RedEnvId(0),
                 allowed: crate::monad::base::AllowedReductions::ALL,
-                value: Constraint::IsEmpty(ty),
+                value: Constraint::IsEmpty(RangeId::NONE, ty),
             },
             vars: Default::default(),
             depths: Default::default(),

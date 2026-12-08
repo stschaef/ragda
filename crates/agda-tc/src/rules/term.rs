@@ -3682,6 +3682,7 @@ fn try_insert_hidden_lambda(
 fn check_absurd_lambda(
     tc: &mut Tc<'_>,
     cmp: Comparison,
+    r: &agda_syntax::position::Range,
     h: &Hiding,
     e: &a::Expr,
     t: Type,
@@ -3730,7 +3731,9 @@ fn check_absurd_lambda(
     // that needed it.)
     let mut out = None;
     let pid = crate::constraints::new_problem(tc, |tc| {
-        crate::empty::ensure_empty_type(tc, a)?;
+        // `ensureEmptyType (getRange i) a`.
+        let r = tc.st.side.intern_range(r.clone());
+        crate::empty::ensure_empty_type(tc, r, a)?;
         let aux = make_absurd_lambda(tc, d, b.name, t1)?;
         // "Andreas 2012-01-30: since aux is lifted to toplevel it needs to
         // be applied to the current telescope (issue 557)."
@@ -4239,7 +4242,7 @@ fn check_expr_body(
         ),
         // `A.AbsurdLam i h -> checkAbsurdLambda cmp i h e t` (`Rules/Term.hs:1550`).
         a::Expr::AbsurdLam(l) => crate::rules::def::set_run_time_mode(tc, |tc| {
-            check_absurd_lambda(tc, cmp, &l.hiding, e, t)
+            check_absurd_lambda(tc, cmp, &l.info.0, &l.hiding, e, t)
         }),
         // `A.ExtendedLam i di erased qname cs -> checkExtendedLambda cmp i di
         //  erased qname cs e t`.

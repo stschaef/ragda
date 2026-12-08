@@ -1888,6 +1888,22 @@ fn find_instance_at(
 /// constraint re-runs, so in the common case the answer is the teletype's body
 /// and no `Pi`s need building.  The general path is upstream's: force the
 /// type and apply it to the context arguments.
+/// `getMetaTypeInContext m` for the printer of an unsolved `FindInstance`
+/// (`Pretty/Constraint.hs`), in the constraint's context.  Only the case
+/// where that context is the meta's own (the constraint was filed where the
+/// instance meta was made, `newInstanceMetaCtx`) is answered; otherwise
+/// [`meta_type_in_context`]'s application to the context is not vouched for
+/// at printing.
+pub(crate) fn meta_type_in_constraint_context(tc: &mut Tc<'_>, m: MetaId) -> TCM<Type> {
+    let tt = crate::meta_vars::meta_teletype(tc, m);
+    if tt.tel.len() != tc.env.context.len() as usize {
+        return Err(TCErr::NotImplemented(
+            "printing an instance constraint outside its meta's context",
+        ));
+    }
+    Ok(tt.ty)
+}
+
 fn meta_type_in_context(tc: &mut Tc<'_>, m: MetaId) -> TCM<Type> {
     let tt = crate::meta_vars::meta_teletype(tc, m);
     let n = tc.env.context.len() as usize;

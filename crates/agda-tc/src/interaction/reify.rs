@@ -1046,12 +1046,16 @@ impl<'r, 's> Reifier<'r, 's> {
             }
         }
         // `addNames`: the kept arguments are named after the meta's
-        // telescope, origin `Substitution`.
-        let names: Vec<agda_utils::Symbol> = match &mv.judgement {
-            crate::monad::base::Judgement::HasType { ty, .. }
-            | crate::monad::base::Judgement::IsSort { ty } => {
-                ty.tel.entries.iter().map(|e| e.name).collect()
-            }
+        // telescope, origin `Substitution`: `names = p `applyPerm`
+        // teleNames meta_tel`, the context names the permutation keeps (the
+        // same `pos` as above), so an argument past them (`_F v` for a
+        // meta `_F : Set → Set` in a pruned context, `Fail/Issue2993`) is
+        // unnamed.
+        // `meta_tel` is `getContextTelescope` in the meta's closure.
+        let names: Vec<agda_utils::Symbol> = {
+            let mut cx = self.tc.st.contexts.entries(mv.info.context);
+            cx.reverse();
+            pos.iter().map(|&j| cx[j].name).collect()
         };
         let mut kept: Vec<NElim> = Vec::new();
         for (i, e) in es.iter().enumerate() {

@@ -414,6 +414,13 @@ fn check_rec_body(
     body: &[&a::Declaration],
     check_decl: CheckDecl<'_>,
 ) -> TCM<()> {
+    // The field telescope, checked in the parameter context: `contype <-
+    // workOnTypes $ instantiateFull =<< isType_ contel` comes first
+    // upstream (`Rules/Record.hs:122`), before the sort is forced, so the
+    // metas the field types make are numbered before `forceSort`'s
+    // (`Fail/Issue2285-record`'s `Sort _4`).
+    let (ftel, field_names) = check_field_telescope(tc, contel, fields)?;
+
     // `TelV idxTel s <- telView t0; unless (null idxTel) $ typeError $ ShouldBeASort t0`
     let (idx_tel, s_ty) = tele_view_m(tc, t0)?;
     if !idx_tel.is_empty() {
@@ -421,9 +428,6 @@ fn check_rec_body(
         return crate::rules::type_error(tc, crate::monad::base::TypeError::ShouldBeASort(p));
     }
     let s = force_sort(tc, s_ty)?;
-
-    // The field telescope, checked in the parameter context.
-    let (ftel, field_names) = check_field_telescope(tc, contel, fields)?;
 
     // `rect <- El s . Def name . map Apply <$> getContextArgs`
     let ctx_tel = tc.context_telescope();
