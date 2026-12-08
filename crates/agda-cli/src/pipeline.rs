@@ -981,9 +981,9 @@ pub fn run(inv: &Invocation) -> Outcome {
     // under `*All Errors*` (see [`interaction_error_warnings`]).
     let mut checked = checked;
     let mut parse_warnings = parse_warnings;
-    let mut error_warnings: Vec<String> = Vec::new();
+    let mut error_warnings: Vec<crate::warnings::Named> = Vec::new();
     #[cfg(feature = "scope")]
-    REMOVED_ERROR_WARNING.with(|r| *r.borrow_mut() = None);
+    REMOVED_ERROR_WARNING.with(|r| r.borrow_mut().clear());
     if let Some(o) = fatal_warnings(inv, &parse_warnings, &checked) {
         match interaction_error_warnings(inv, &mut parse_warnings, &mut checked) {
             Some(errs) => error_warnings = errs,
@@ -1040,8 +1040,20 @@ pub fn run(inv: &Invocation) -> Outcome {
     // `test/Succeed/*.warn` goldens are that stdout; see
     // [`crate::warnings::on_success`], which is also where the reason this
     // cannot turn a pass into a failure is written down.
+    // The scope checker's error warnings join the type checker's in
+    // `stTCWarnings`: listed with them in the goal buffer's error block, or
+    // under the error of a load that then failed.
+    let mut tc_warnings = tc_warnings;
+    // `nonFatalErrors` is a `Set TCWarning`: `instance Ord TCWarning`
+    // (`compare `on` tcWarningRange &&& tcWarningString`), one of each.  All
+    // are the loaded file's.
+    let mut errs: Vec<(agda_syntax::position::Range, String)> =
+        error_warnings.iter().map(|n| (n.range.clone(), crate::warnings::render(n))).collect();
+    errs.sort_by(|a, b| a.0.intervals().cmp(b.0.intervals()).then_with(|| a.1.cmp(&b.1)));
+    errs.dedup_by(|a, b| a.0.intervals() == b.0.intervals() && a.1 == b.1);
+    tc_warnings.extend(error_warnings);
     let out = benign_warnings(inv, &parse_warnings, &checked, &tc_warnings, out);
-    with_error_warnings(out, error_warnings)
+    with_error_warnings(out, errs.into_iter().map(|(_, t)| t).collect())
 }
 
 /// The error warnings of the scope check (`errorWarnings`,
@@ -1066,36 +1078,54 @@ fn interaction_error_warnings(
     inv: &Invocation,
     parse: &mut Vec<agda_syntax::scope::monad::ScopeWarning>,
     c: &mut Checked,
-) -> Option<Vec<String>> {
-    REMOVED_ERROR_WARNING.with(|r| *r.borrow_mut() = None);
+) -> Option<Vec<crate::warnings::Named>> {
+    REMOVED_ERROR_WARNING.with(|r| r.borrow_mut().clear());
     if !inv.ragda.interaction_load {
+        return None;
+    }
+    // `-Werror`: `warnings'` raises an enabled warning on the spot
+    // (`typeError' loc $ NonFatalErrors`), and the error warnings are
+    // enabled; the load stops with `*Error*`, as the batch run does.
+    if inv.agda.pragma_options.warn_to_error {
         return None;
     }
     let all: Vec<_> = parse.iter().chain(c.warnings.iter()).cloned().collect();
     let fatal = crate::warnings::fatal(&all, &inv.agda.pragma_options);
-    let [only] = fatal.as_slice() else {
-        return None;
-    };
-    if !CONTINUABLE_ERROR_WARNINGS.contains(&only.name) {
+    if fatal.is_empty() || !fatal.iter().all(|w| CONTINUABLE_ERROR_WARNINGS.contains(&w.name)) {
         return None;
     }
-    let is_it = |w: &agda_syntax::scope::monad::ScopeWarning| {
+    // Listed with their bodies; one this port does not render is not.
+    if fatal.iter().any(|w| w.message.is_empty()) {
+        return None;
+    }
+    // `niceDecls`' `partition unsafeDeclarationWarning` under `--safe`: the
+    // nicifier's unsafe warnings (`PragmaCompiled`, …) are raised as an
+    // error on the spot, and the load stops with `*Error*`.
+    if inv.agda.pragma_options.safe
+        && all.iter().any(|w| match w.inner() {
+            agda_syntax::scope::monad::ScopeWarning::Nicifier(d) => d.is_unsafe(),
+            _ => false,
+        })
+    {
+        return None;
+    }
+    let is_one = |w: &agda_syntax::scope::monad::ScopeWarning| {
         let n = crate::warnings::named(w);
-        n.name == only.name && n.range == only.range
+        fatal.iter().any(|f| n.name == f.name && n.range == f.range)
     };
-    if parse.iter().any(is_it) {
+    if parse.iter().any(is_one) {
         // Not a scope checker warning: its highlighting would be the
         // parser's, which refuses (`scope_warning_highlighting`).
         return None;
     }
-    // `highlightWarning` still ran for it where it was raised: kept, at its
-    // place among the scope checker's warnings, for the load's highlighting.
-    if let Some(i) = c.warnings.iter().position(is_it) {
-        let w = c.warnings[i].clone();
-        REMOVED_ERROR_WARNING.with(|r| *r.borrow_mut() = Some((i, w)));
-    }
-    c.warnings.retain(|w| !is_it(w));
-    Some(vec![crate::warnings::render(only)])
+    // `highlightWarning` still ran for each where it was raised: kept, at
+    // its place among the scope checker's warnings, for the load's
+    // highlighting.
+    let removed: Vec<(usize, agda_syntax::scope::monad::ScopeWarning)> =
+        c.warnings.iter().enumerate().filter(|(_, w)| is_one(w)).map(|(i, w)| (i, w.clone())).collect();
+    REMOVED_ERROR_WARNING.with(|r| *r.borrow_mut() = removed);
+    c.warnings.retain(|w| !is_one(w));
+    Some(fatal)
 }
 
 #[cfg(feature = "scope")]
@@ -1103,8 +1133,8 @@ thread_local! {
     /// The error warning [`interaction_error_warnings`] took out of the scope
     /// checker's warnings, and its index there: its highlighting is part of
     /// the load's (`highlightWarning`, `test/interaction/HighlightSafePostulate`).
-    static REMOVED_ERROR_WARNING: std::cell::RefCell<Option<(usize, agda_syntax::scope::monad::ScopeWarning)>> =
-        const { std::cell::RefCell::new(None) };
+    static REMOVED_ERROR_WARNING: std::cell::RefCell<Vec<(usize, agda_syntax::scope::monad::ScopeWarning)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(not(feature = "scope"))]
@@ -1112,7 +1142,7 @@ fn interaction_error_warnings(
     _inv: &Invocation,
     _parse: &mut Vec<ParseWarn>,
     c: &mut NoChecked,
-) -> Option<Vec<String>> {
+) -> Option<Vec<crate::warnings::Named>> {
     match *c {}
 }
 
@@ -1130,7 +1160,20 @@ fn interaction_error_warnings(
 /// spot under `--safe`, so the interaction load stops with `*Error*` too
 /// (`scripts/load-warnings-oracle.sh`'s `PassSafeNonTerminating`).
 #[cfg(feature = "scope")]
-const CONTINUABLE_ERROR_WARNINGS: &[&str] = &["SafeFlagPostulate", "MissingDefinitions"];
+const CONTINUABLE_ERROR_WARNINGS: &[&str] = &[
+    "SafeFlagPostulate",
+    "MissingDefinitions",
+    "MissingDataDeclaration",
+    "NotAllowedInMutual",
+    "PragmaCompiled",
+    "UnknownNamesInFixityDecl",
+    "UnknownNamesInPolarityPragmas",
+    "HiddenNotInArgumentPosition",
+    "InstanceNotInArgumentPosition",
+    "MacroInLetBindings",
+    "AbstractInLetBindings",
+    "IllegalDeclarationInDataDefinition",
+];
 
 /// An interaction load's outcome with the scope check's error warnings
 /// (`errs`, from [`interaction_error_warnings`]) added as `nonFatalErrors`.
@@ -1162,24 +1205,10 @@ fn with_error_warnings(out: Outcome, errs: Vec<String>) -> Outcome {
                 state: StateCell::default(),
             }))
         }
-        Outcome::Goals(mut g) if g.errors.is_empty() => {
-            g.errors = errs;
-            g.error_warnings = true;
-            Outcome::Goals(g)
-        }
-        Outcome::Goals(_) => Outcome::unsupported(
-            Stage::TypeCheck,
-            "the load raised an error warning and left non-fatal errors of its \
-             own, whose order in the error block (by range) is not reconstructed"
-                .to_owned(),
-        ),
-        Outcome::Failed { .. } => Outcome::unsupported(
-            Stage::TypeCheck,
-            "the load raised an error warning and then failed; the error is shown \
-             with the warnings (getAllWarningsOfTCErr), which is not rendered"
-                .to_owned(),
-        ),
-        o @ Outcome::Unsupported { .. } => o,
+        // Already merged with the type checker's error warnings
+        // ([`benign_warnings`]), or listed under the error of a load that
+        // failed after them (`prettyInfoError`).
+        o => o,
     }
 }
 
@@ -2552,7 +2581,7 @@ fn typecheck(
     #[cfg(feature = "warnings")]
     if inv.ragda.interaction_load && inv.ragda.interaction_highlighting {
         let mut ws = c.warnings.clone();
-        if let Some((i, w)) = REMOVED_ERROR_WARNING.with(|r| r.borrow_mut().take()) {
+        for (i, w) in REMOVED_ERROR_WARNING.with(|r| std::mem::take(&mut *r.borrow_mut())) {
             ws.insert(i.min(ws.len()), w);
         }
         let hl = crate::warnings::scope_warning_highlighting(
@@ -3933,6 +3962,10 @@ fn scope_check(
     // under.  Taken before `sm` goes, and meaningful only on the `Err` arm
     // below — a scope check that succeeded leaves it `None`.
     let error_call = sm.error_call.take();
+    // The error escaped an expression's `traceCall (ScopeCheckExpr e)`
+    // frame, which this port does not record (`to_abstract_expr`): the
+    // diagnostic then prints no trail where upstream prints that frame.
+    let trail_unrecorded = error_call.is_none() && sm.unrecorded_frames > 0;
     // What an interface of this module needs for its `SCOPE` section, taken
     // while `sm` still holds it; only when an interface will be written.
     let surface_inputs = writes_ifaces.then(|| {
@@ -4047,6 +4080,15 @@ fn scope_check(
         // Not a gap in the port: this file really is ill-scoped.
         // The warnings raised before it are the caller's to print, with the
         // parser's ([`scope_failure_text`]).
+        // An interaction load shows the error as it is: one missing its
+        // frame is not answered.
+        Err(e) if inv.ragda.interaction_load && trail_unrecorded && !blames_the_port(&e, &unresolved, &blameable) => {
+            Err(Scoped::Incomplete(
+                "the scope error was raised under an expression's `when scope checking` frame, \
+                 which is not recorded"
+                    .to_owned(),
+            ))
+        }
         Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
             SCOPE_FAILURE_WARNINGS.with(|w| *w.borrow_mut() = Some(warnings.clone()));
             Err(Scoped::Rendered(scope_diagnostic(&e, error_call.as_ref()).to_string()))
@@ -4368,8 +4410,37 @@ fn scope_failure_text(
         ws.sort_by(|a, b| crate::warnings::cmp_keyed(&a.keyed(), &b.keyed()));
         ws.dedup_by(|a, b| crate::warnings::cmp_keyed(&a.keyed(), &b.keyed()) == std::cmp::Ordering::Equal);
         if inv.ragda.interaction_load {
-            let joined = (!ws.is_empty()).then(|| crate::warnings::join_blocks(&ws));
+            // A listed warning whose body this port does not render.
+            if let Some(n) = parse.iter().chain(scope.iter()).map(crate::warnings::named).find(|n| {
+                n.message.is_empty() && ws.iter().any(|e| e.name == n.name && e.range == n.range)
+            }) {
+                return Err(format!(
+                    "the load stopped on a scope error after the warning {}, whose body, which \
+                     the error buffer lists under the error, is not rendered",
+                    n.name
+                ));
+            }
+            let joined = (!ws.is_empty()).then(|| crate::warnings::interaction_rendering(&ws));
             INTERACTION_ERROR_WARNINGS.with(|w| *w.borrow_mut() = joined);
+            // `highlightWarning` of each warning as it was raised: the
+            // parser's before the module is checked, the scope checker's
+            // after.  Nothing of the type checker's: it never ran.
+            if inv.ragda.interaction_highlighting {
+                let mut log = agda_tc::interaction::highlighting::HighlightLog {
+                    scope_stage: true,
+                    ..Default::default()
+                };
+                match crate::warnings::parse_warning_highlighting(opts, parse)
+                    .and_then(|p| Ok((p, crate::warnings::scope_warning_highlighting(opts, &[], &scope)?)))
+                {
+                    Ok((p, sc)) => {
+                        log.parse_warnings = p;
+                        log.scope_warnings = sc;
+                    }
+                    Err(why) => log.refuse(why),
+                }
+                crate::typecheck::request_highlighting(log);
+            }
             return Ok(error);
         }
         if ws.is_empty() {

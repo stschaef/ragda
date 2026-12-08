@@ -128,6 +128,14 @@ pub struct HighlightLog {
     /// `checkDecl` runs `highlight_` *before* them, so the declaration's
     /// highlighting goes there ([`highlight_before_final_checks`]).
     pub final_checks_at: Option<usize>,
+    /// The load stopped on a parse or scope error, before type checking:
+    /// only [`HighlightLog::parse_warnings`] and
+    /// [`HighlightLog::scope_warnings`] were logged.
+    pub scope_stage: bool,
+    /// `highlightWarning` of the parser's warnings, in the order raised:
+    /// printed before the module is checked (`parseSource`).  Logged only by
+    /// a load that stopped at [`HighlightLog::scope_stage`].
+    pub parse_warnings: Vec<Vec<(Range, Aspects)>>,
 }
 
 impl HighlightLog {

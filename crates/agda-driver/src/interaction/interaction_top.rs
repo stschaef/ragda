@@ -1301,7 +1301,17 @@ impl Session {
         // chunks, which are not logged, and is refused before this.
         let highlighting_on = self.highlighting_level != HighlightingLevel::None;
         loader.set_highlighting(highlighting_on);
-        let result = loader.load(file, argv);
+        let mut result = loader.load(file, argv);
+        // A load that stopped on a parse or scope error: `highlightWarning`
+        // printed the parser's warnings as `parseSource` raised them, before
+        // anything of the module was checked (its running info included).
+        if let LoadResult::Rejected { highlighting: Some(log), .. } = &mut result {
+            if highlighting_on && log.scope_stage && log.refused.is_none() {
+                for w in std::mem::take(&mut log.parse_warnings) {
+                    out.extend(self.unsolved_highlighting(&w));
+                }
+            }
+        }
         out.extend(
             loader
                 .take_running_info()
@@ -1793,7 +1803,27 @@ impl Session {
         // before checking any of it, so `handleErr` has no declaration
         // chunks to print and no unsolved metas: its highlighting is
         // `errorHighlighting e` alone, at the error's range.
-        if log.is_none() {
+        //
+        // A load that logged at that stage (`HighlightLog::scope_stage`)
+        // printed the scope checker's warnings' `highlightWarning` as they
+        // were raised, before the error (the parser's were printed before the
+        // running info, in `cmd_load`).
+        let scope_stage = match &log {
+            None => Some(Vec::new()),
+            Some(l) if l.scope_stage => {
+                if let Some(why) = &l.refused {
+                    return Err(why.clone());
+                }
+                Some(
+                    l.scope_warnings
+                        .iter()
+                        .flat_map(|w| self.unsolved_highlighting(w))
+                        .collect::<Vec<Response>>(),
+                )
+            }
+            Some(_) => None,
+        };
+        if let Some(chunks) = scope_stage {
             if message.contains("[ClashingDefinition]") || message.contains("[ShadowedModule]") {
                 return Err("highlighting the extra ranges of this error is not ported".into());
             }
@@ -1814,7 +1844,7 @@ impl Session {
                 // `errorHighlighting'` of `noRange` is empty.
                 None => Vec::new(),
             };
-            return Ok((Vec::new(), Self::convert_builder(&items)));
+            return Ok((chunks, Self::convert_builder(&items)));
         }
         // The type checker stopped on the error: an error raised outside the
         // declarations is not this path.

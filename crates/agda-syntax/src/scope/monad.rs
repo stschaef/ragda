@@ -1481,11 +1481,12 @@ impl std::fmt::Display for ScopeCall {
             }
             // `ScopeCheckExpr e -> fsep $ pwords "when scope checking" ++ [pretty e]`
             // (`Pretty/Call.hs:193`).
-            ScopeCall::Expr(e) => write!(
-                f,
-                "when scope checking {}",
-                crate::common::pretty::pretty_show(e.as_ref())
-            ),
+            ScopeCall::Expr(e) => {
+                use crate::common::pretty::{fsep, pwords, render, Pretty};
+                let mut ds = pwords("when scope checking");
+                ds.push(e.as_ref().pretty());
+                write!(f, "{}", render(&fsep(ds)))
+            }
             // `ScopeCheckLHS x p ->
             //    fsep $ pwords "when scope checking the left-hand side" ++ [pretty p] ++
             //           pwords "in the definition of" ++ [pretty x]`

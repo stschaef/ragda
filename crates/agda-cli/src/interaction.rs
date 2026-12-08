@@ -847,6 +847,14 @@ fn load_error_not_rendered(rendered: &str) -> Option<String> {
         "SafeFlagPolarity",
         "SafeFlagTerminating",
     ];
+    // An error printed as its header alone is one whose body this port does
+    // not render (`ScopeError`'s empty `Display`): every `prettyError` of
+    // upstream has a body.
+    if let [only] = rendered.trim_end().lines().collect::<Vec<_>>()[..] {
+        if only.contains("error: [") && only.ends_with(']') {
+            return Some("the load fails with an error whose body is not rendered".to_owned());
+        }
+    }
     let errors = rendered.lines().filter(|l| l.contains("error: [")).count();
     for line in rendered.lines() {
         let Some((_, rest)) = line.split_once("error: [") else {

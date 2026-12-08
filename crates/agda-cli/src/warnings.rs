@@ -263,10 +263,10 @@ pub fn named(w: &ScopeWarning) -> Named {
 ///
 /// # The names deliberately left empty, and why fabricating them would be worse
 ///
-/// Four `Useless` names have a payload upstream and none here:
+/// Two `Useless` names have a payload upstream and none here
+/// (`HiddenNotInArgumentPosition` / `InstanceNotInArgumentPosition`, which
+/// print the offending expression, are `ScopeWarning::Rendered` now):
 ///
-/// * `HiddenNotInArgumentPosition` / `InstanceNotInArgumentPosition` print the
-///   offending expression (`Warning.hs:731`);
 /// * `NotInScope` prints the names and their ranges — `Succeed/Issue4026.warn`
 ///   is `Not in scope:\n  myNat\n  at Issue4026.agda:1.17-22`;
 /// * `PragmaCompileWrongName` prints the name the pragma named.
@@ -414,11 +414,9 @@ fn fixity_named(f: &agda_syntax::concrete::fixity::FixityWarning) -> (&'static s
 // `[HiddenNotInArgumentPosition]` blocks at 7.9-14 and 9.9-14.  So the list
 // bought nothing and cost one correct rejection, and it is gone.
 //
-// What is still missing is the *body*: `ScopeWarning::Useless` carries only a
-// range and a name, so the block prints with an empty message where upstream
-// prints "`{A}` cannot appear by itself…" (`prettyWarning`, which needs the
-// offending expression).  The name and the range are right; the prose is not
-// there yet.
+// Both are raised as `ScopeWarning::Rendered` under their `ScopeCheckExpr`
+// frame, with the body `prettyWarning` prints ("`{A}` cannot appear by
+// itself…", `Warning.hs:731-737`).
 
 /// Which header a warning prints under: `warning'_`
 /// (`Agda/TypeChecking/Warnings.hs:117`).
@@ -841,9 +839,37 @@ pub fn scope_warning_highlighting(
                 "MissingDefinitions" | "MissingDataDeclaration" => {
                     vec![(n.range.continuous_per_line(), other(OtherAspect::MissingDefinition))]
                 }
+                // `NotAllowedInMutual{} -> deadcodeHighlighting w`.
+                "NotAllowedInMutual" => vec![(n.range.continuous(), other(OtherAspect::Deadcode))],
+                // `errorWarningHighlighting w` (`Generate.hs:603-618`).
+                "PragmaCompiled" | "UnknownNamesInFixityDecl" | "UnknownNamesInPolarityPragmas" => {
+                    vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))]
+                }
                 x => return Err(format!("highlighting the warning {x} is not ported")),
             },
             ScopeWarning::Fixity(_) if n.name == "UnknownFixityInMixfixDecl" => Vec::new(),
+            // `UnknownNamesInFixityDecl{} -> errorWarningHighlighting w`,
+            // `UnknownNamesInPolarityPragmas{} -> errorWarningHighlighting w`.
+            ScopeWarning::Fixity(_)
+                if matches!(n.name, "UnknownNamesInFixityDecl" | "UnknownNamesInPolarityPragmas") =>
+            {
+                vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))]
+            }
+            // `HiddenNotInArgumentPosition{} -> errorWarningHighlighting w`,
+            // and likewise for the other recoverable scope-checking errors
+            // (`Generate.hs:559-563`).
+            ScopeWarning::Useless(..) | ScopeWarning::Rendered(..)
+                if matches!(
+                    n.name,
+                    "HiddenNotInArgumentPosition"
+                        | "InstanceNotInArgumentPosition"
+                        | "MacroInLetBindings"
+                        | "AbstractInLetBindings"
+                        | "IllegalDeclarationInDataDefinition"
+                ) =>
+            {
+                vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))]
+            }
             // `UserWarning{} -> mempty`, `DeprecationWarning{} -> mempty`,
             // `LibraryWarning{} -> mempty` (`Generate.hs:507-509`).
             _ if matches!(n.name, "UserWarning" | "DeprecationWarning" | "LibraryWarning") => Vec::new(),
@@ -855,6 +881,50 @@ pub fn scope_warning_highlighting(
             _ => return Err(format!("highlighting the warning {} is not ported", n.name)),
         };
         out.push(chunk);
+    }
+    Ok(out)
+}
+
+/// `highlightWarning` for the parser's warnings (`ParseWarning w`,
+/// `Generate.hs:540-547`), one builder per enabled warning in the order
+/// raised.  Only for a load that then stopped on a parse or scope error:
+/// these also go into `stTokens` (`Generate.hs:113`), which a load that goes
+/// on prints again with the file's tokens, and that is not ported.
+#[cfg(feature = "warnings")]
+pub fn parse_warning_highlighting(
+    opts: &crate::options::PragmaOptions,
+    parse: &[ScopeWarning],
+) -> Result<Vec<Vec<(Range, agda_syntax::common::aspect::Aspects)>>, String> {
+    use agda_driver::interaction::options::warnings::WarningName;
+    use agda_syntax::common::aspect::{Aspects, OtherAspect, TokenBased};
+    use agda_syntax::parser::monad::ParseWarning as P;
+    let enabled = warning_mode(opts);
+    let other = |a: OtherAspect| Aspects {
+        other_aspects: [a].into_iter().collect(),
+        token_based: TokenBased::NotOnlyTokenBased,
+        ..Aspects::default()
+    };
+    let mut out = Vec::new();
+    for w in parse {
+        let n = named(w);
+        if !WarningName::from_str(n.name).is_some_and(|x| enabled.contains(x)) {
+            continue;
+        }
+        let ScopeWarning::Parse(p) = w.inner() else {
+            return Err(format!("highlighting the warning {} is not ported", n.name));
+        };
+        out.push(match &**p {
+            // `Pa.MismatchedBrackets{} -> errorWarningHighlighting w`.
+            P::MismatchedBrackets(..) => vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))],
+            // `Pa.OverlappingTokensWarning{} -> mempty`.
+            P::OverlappingTokensWarning { .. } => Vec::new(),
+            // `deadcodeHighlighting w`.
+            P::MisplacedAttributes(..)
+            | P::UnknownPolarity(..)
+            | P::UnknownAttribute(..)
+            | P::UnsupportedAttribute(..)
+            | P::MultipleAttributes(..) => vec![(n.range.continuous(), other(OtherAspect::Deadcode))],
+        });
     }
     Ok(out)
 }
@@ -1232,7 +1302,7 @@ pub fn interaction_error_warnings(
     // `Set TCWarning`: `Ord TCWarning` order, one entry each.
     ws.sort_by(|a, b| cmp_keyed(&a.keyed(), &b.keyed()));
     ws.dedup_by(|a, b| cmp_keyed(&a.keyed(), &b.keyed()) == std::cmp::Ordering::Equal);
-    Ok((!ws.is_empty()).then(|| join_blocks(&ws)))
+    Ok((!ws.is_empty()).then(|| interaction_rendering(&ws)))
 }
 
 /// Set [`ALL_WARNINGS_INTERACTION`], as a replayed load does.

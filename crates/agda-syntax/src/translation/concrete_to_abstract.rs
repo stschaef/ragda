@@ -741,6 +741,31 @@ fn with_expr_frame<A>(
     a
 }
 
+/// `HiddenNotInArgumentPosition e` / `InstanceNotInArgumentPosition e`,
+/// raised under the `ScopeCheckExpr e` frame `toAbstract` pushes for `e`:
+///
+/// ```haskell
+/// HiddenNotInArgumentPosition e -> fsep $
+///   [pretty e] ++ pwords "cannot appear by itself. It needs to be the argument to" ++
+///   pwords "a function expecting an implicit argument."
+/// ```
+fn misplaced_argument_warning(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    whole: c::Expr,
+    name: &'static str,
+    kind: &str,
+) {
+    use crate::common::pretty::{fsep, pwords, render, Pretty};
+    let mut ds = vec![whole.pretty()];
+    ds.extend(pwords("cannot appear by itself. It needs to be the argument to"));
+    ds.extend(pwords(&format!("a function expecting an {kind} argument.")));
+    let body = render(&fsep(ds));
+    with_expr_frame(sm, Some(whole), |sm| {
+        sm.warn(ScopeWarning::Rendered(r, name, body.into()));
+    });
+}
+
 /// `raiseWarningsOnUsageIfUnambiguous` (`ConcreteToAbstract.hs:600-603`).
 fn raise_warnings_on_usage_if_unambiguous(sm: &mut ScopeM<'_>, ds: &List1<AbstractName>) {
     if ds.len() == 1 {
@@ -1438,12 +1463,23 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
 
         // A hidden argument outside argument position is treated as a
         // parenthesis, with a warning.
+        //
+        // ```haskell
+        // C.HiddenArg _ e' -> do
+        //   warning (HiddenNotInArgumentPosition e)
+        //   toAbstract (namedThing e')
+        // ```
+        //
+        // under `traceCall (ScopeCheckExpr e)`, rendered by
+        // `Pretty/Warning.hs:731-737`.
         c::Expr::HiddenArg(r, e) => {
-            sm.warn(ScopeWarning::Useless(r, "HiddenNotInArgumentPosition"));
+            let whole = c::Expr::HiddenArg(r.clone(), e.clone());
+            misplaced_argument_warning(sm, r, whole, "HiddenNotInArgumentPosition", "implicit");
             to_abstract_expr_(sm, e.thing)
         }
         c::Expr::InstanceArg(r, e) => {
-            sm.warn(ScopeWarning::Useless(r, "InstanceNotInArgumentPosition"));
+            let whole = c::Expr::InstanceArg(r.clone(), e.clone());
+            misplaced_argument_warning(sm, r, whole, "InstanceNotInArgumentPosition", "instance");
             to_abstract_expr_(sm, e.thing)
         }
 
@@ -11047,7 +11083,7 @@ mod tests {
         assert!(
             !warns.iter().any(|w| matches!(
                 w,
-                ScopeWarning::Useless(_, "HiddenNotInArgumentPosition")
+                ScopeWarning::Rendered(_, "HiddenNotInArgumentPosition", _)
             )),
             "a module argument must not be reported as a misplaced hidden \
              argument; got {warns:?}"
@@ -11067,7 +11103,7 @@ mod tests {
         assert!(
             warns.iter().any(|w| matches!(
                 w.inner(),
-                ScopeWarning::Useless(_, "HiddenNotInArgumentPosition")
+                ScopeWarning::Rendered(_, "HiddenNotInArgumentPosition", _)
             )),
             "got {warns:?}"
         );
