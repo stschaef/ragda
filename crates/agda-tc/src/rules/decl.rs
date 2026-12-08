@@ -2031,7 +2031,10 @@ fn termination_issue_text(
             eprintln!("termination_issue_text: not rendered: {why}");
         }
     };
-    let opts = tc.st.printing.print_opts?;
+    let Some(opts) = tc.st.printing.print_opts else {
+        debug("no printing options");
+        return None;
+    };
     if crate::error_pretty::printing_as_checked(tc.st, opts).is_err() {
         debug("printing options");
         return None;
@@ -2044,11 +2047,17 @@ fn termination_issue_text(
         debug("a non-empty context");
         return None;
     }
-    let scope = crate::warning_pretty::printing_scope(tc, "TerminationIssue")?;
+    let Some(scope) = crate::warning_pretty::printing_scope(tc, "TerminationIssue") else {
+        debug("no printing scope");
+        return None;
+    };
     // The run that keeps the calls' closures.
     let saved = tc.st.printing.term_calls.replace(Vec::new());
     let again = term_mutual(tc, policy, tcheck, &[], block);
-    let recs = std::mem::replace(&mut tc.st.printing.term_calls, saved)?;
+    let Some(recs) = std::mem::replace(&mut tc.st.printing.term_calls, saved) else {
+        debug("no call records");
+        return None;
+    };
     let BlockVerdict::TerminatesNot(errs2) = again else {
         debug("the second extraction decided otherwise");
         return None;
@@ -2096,7 +2105,11 @@ fn termination_issue_text(
     fs.sort_by_key(|q| tc.st.terms.qname(*q).name.id);
     let mut fdocs = Vec::with_capacity(fs.len());
     for &f in &fs {
-        fdocs.push(text(crate::warning_pretty::qname_in_scope(tc, &scope, f)?));
+        let Some(n) = crate::warning_pretty::qname_in_scope(tc, &scope, f) else {
+            debug("a function name not in scope");
+            return None;
+        };
+        fdocs.push(text(n));
     }
     let calls: Vec<crate::termination::term_check::CallInfoData> =
         errs2.iter().flat_map(|e| e.calls.iter().copied()).collect();
@@ -2141,7 +2154,10 @@ fn termination_issue_text(
         let n = rec.tel.len() as u32;
         let printed = match crate::error_pretty::terms_at(tc.st, top, &site, n, &[rec.term], opts) {
             Ok(mut v) if v.len() == 1 => v.pop().expect("one term"),
-            Ok(_) => return None,
+            Ok(_) => {
+                debug("not one printed term");
+                return None;
+            }
             Err(why) => {
                 debug(why);
                 return None;
