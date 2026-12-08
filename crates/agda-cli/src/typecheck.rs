@@ -2213,7 +2213,10 @@ fn finish_cone(
         // `computeUnsolvedInfo` after a rejection: both read the state the
         // declarations left (`catchErr` keeps the failing command's state).
         let mut log = *log;
-        match agda_tc::interaction::highlighting::compute_unsolved_info(&st) {
+        // A rejected load whose failing declaration this port rolled back
+        // reads the state it failed in (`HighlightLog::unsolved_at_error`).
+        let at_error = log.unsolved_at_error.take().filter(|_| log.error_range.is_some());
+        match at_error.unwrap_or_else(|| agda_tc::interaction::highlighting::compute_unsolved_info(&st)) {
             Ok(info) => log.unsolved = info,
             Err(why) => log.refuse(why),
         }

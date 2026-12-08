@@ -1490,6 +1490,8 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
             // declaration mints the same numbers iff they agree).
             let debug = std::env::var_os("RAGDA_UNDO_DEBUG").is_some();
             let before = mark.metas();
+            // Upstream does not roll back: `handleErr` reads this state.
+            crate::interaction::highlighting::note_unsolved_at_error(tc);
             tc.st.rollback_keeping_error_warnings(mark);
             if debug {
                 eprintln!("UNDODEBUG arm metas-at-start={before} metas-after-rollback={}", tc.st.meta_count());

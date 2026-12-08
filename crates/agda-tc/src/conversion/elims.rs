@@ -732,6 +732,11 @@ fn compare_elims_go(
                     // as the caller passed it, and a principal argument whose
                     // type is a (reducible) function application such as
                     // `ℕ × ℕ` makes `getDefType` answer `Nothing`.
+                    // An instantiated meta is looked through (`instantiate`,
+                    // not `reduce`): 2.9.0 answers `UnequalTerms` for the
+                    // generalisation record's fields (`test/Fail/Issue8126`),
+                    // whose type this port still holds as the solved meta.
+                    let a = Type { sort: a.sort, term: crate::reduce::instantiate(tc, a.term)? };
                     if !project_typed_is_just(tc, f, a)? || !project_typed_is_just(tc, f2, a)? {
                         return mismatched_projections_error(tc, f, f2);
                     }

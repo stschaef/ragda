@@ -117,6 +117,13 @@ pub struct HighlightLog {
     /// declarations left (at the error, for a rejected load: `handleErr`
     /// runs in the failing command's state).
     pub unsolved: Vec<(Range, Aspects)>,
+    /// [`compute_unsolved_info`] in the state a declaration failed in,
+    /// taken before `rules::decl::undo_on_error` rolled it back: that
+    /// rollback is this port's (upstream leaves the failed declaration's
+    /// state for `handleErr`), so a rejected load's unsolved highlighting is
+    /// read from here.  The first failure's; a second check of the
+    /// declaration (to render its error) logs nothing.
+    pub unsolved_at_error: Option<Result<Vec<(Range, Aspects)>, String>>,
     /// `getRange e` of the type error the loaded module's declarations
     /// stopped on, for `errorHighlighting`; `None` if they did not stop on
     /// one.
@@ -151,6 +158,18 @@ impl HighlightLog {
 
 /// The log, if this is an interaction load that wants highlighting and the
 /// loaded module's own declarations are being checked.
+/// Record [`HighlightLog::unsolved_at_error`] from the current state, unless
+/// a failure already did.
+pub fn note_unsolved_at_error(tc: &mut Tc<'_>) {
+    if log_mut(tc).is_none_or(|l| l.unsolved_at_error.is_some()) {
+        return;
+    }
+    let info = compute_unsolved_info(tc.st);
+    if let Some(l) = log_mut(tc) {
+        l.unsolved_at_error = Some(info);
+    }
+}
+
 fn log_mut<'a>(tc: &'a mut Tc<'_>) -> Option<&'a mut HighlightLog> {
     tc.st
         .display
