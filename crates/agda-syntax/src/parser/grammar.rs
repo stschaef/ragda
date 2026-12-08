@@ -1831,7 +1831,10 @@ impl<S: TokenSource> Parser<S> {
         // brackets and everything between them.
         let (body, inner) = if let Some(colon) = self.try_sym(Sym::SymColon)? {
             let t = self.expr(ru)?;
-            let inner = e.range().fuse(&colon.range()).fuse(&t.range());
+            // `self.r`: the token's interval in this file.  An `Interval`'s
+            // own range has no file, and `fuseRange` of ranges in different
+            // files keeps the left one, dropping the `:`.
+            let inner = e.range().fuse(&self.r(colon)).fuse(&t.range());
             (GroupBody::Typed(e, Some(colon.start), t), inner)
         } else {
             let inner = e.range();
@@ -2554,7 +2557,9 @@ impl<S: TokenSource> Parser<S> {
                 Some(bs) => bs,
                 None => return self.fail_unexpected(),
             };
-            let r = fuse_ranges([lam_r, bs.range(), self.r(arrow), body.range()]);
+            // `Lam (getRange ($1,$2,$3))`: `LamBindings`' `'->'` is not in it.
+            let _ = arrow;
+            let r = fuse_ranges([lam_r, bs.range(), body.range()]);
             return Ok(Expr::Lam(
                 r,
                 Box::new(Lam {

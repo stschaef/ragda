@@ -215,9 +215,30 @@ pub fn lispify_display_info_with(info: &DisplayInfo, m: Option<&ModuleToSource>)
         DisplayInfo::Info_AllGoalsWarnings(a) => {
             let goals = AnnText::join(a.goals(), "\n");
             let (title, body) = format_warnings_and_errors_ann(&goals, &a.warnings, &a.errors);
+            // The goal block carries its own regions; the warnings and errors
+            // after it are text, whose headers get theirs here.
+            let goal_len = goals.text.len();
+            let body = match annotate_diagnostic_headers(&body.text[goal_len..]) {
+                Some(rest) => {
+                    let mut b = goals.clone();
+                    b.push(&rest);
+                    if goals.is_empty() { rest } else { b }
+                }
+                None => body,
+            };
             fmt(&format!("*All{title}*"), &body)
         }
         DisplayInfo::Info_Auto(s) => format_("*Auto*", s),
+        // `format' "*Error*" =<< prettyInfoError err`.  The rendered bodies
+        // here are text, so only the diagnostics' headers are annotated
+        // ([`annotate_diagnostic_headers`]); a body's own regions are not.
+        DisplayInfo::Info_Error(err @ InfoError::Info_GenericError { .. }) => {
+            let text = pretty_info_error(err);
+            match annotate_diagnostic_headers(&text) {
+                Some(t) => fmt("*Error*", &t),
+                None => format_("*Error*", &text),
+            }
+        }
         DisplayInfo::Info_Error(err) => format_("*Error*", &pretty_info_error(err)),
         DisplayInfo::Info_Time(ms) => format_("*Time*", &pretty_timed(*ms)),
         DisplayInfo::Info_Intro_NotFound => {
@@ -264,6 +285,148 @@ pub fn lispify_display_info_with(info: &DisplayInfo, m: Option<&ModuleToSource>)
             doc,
         ),
     }
+}
+
+/// The regions upstream's info buffer gives the header lines of the
+/// diagnostics in `text`, which is otherwise left unannotated: the bodies
+/// here are rendered text, and their own regions (names, symbols) are not
+/// reconstructed.  `None` when a header's shape cannot be told, so that
+/// nothing is annotated rather than something wrongly.
+///
+/// The three header shapes, by who prints them:
+///
+/// * a type error (`instance PrettyTCM TCErr`, `TypeChecking/Errors.hs:164`):
+///   `prettyTCM r <> ":"` (a plain colon), `"error:"`,
+///   `brackets (text name)`;
+/// * a warning (`warning'_`, `TypeChecking/Warnings.hs:114-119`):
+///   `P.pretty r' <> P.colon`, then `"error:" <+> P.brackets wref` for an
+///   `errorWarnings` name and `"warning: -W[no]" <> wref` otherwise, `wref`
+///   the name linked to its `warnUrl`;
+/// * a parse error (`Syntax/Parser/Monad.hs:336-348`):
+///   `pretty r <> colon <+> "error: [Name]"`, the brackets plain.
+///
+/// The range itself is `Pretty (Range' a)`: the file, a `colon`, and
+/// `prettyInterval`, whose `dot`s are symbols.
+pub fn annotate_diagnostic_headers(text: &str) -> Option<AnnText> {
+    let mut out = AnnText::default();
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push_str("\n");
+        }
+        match diagnostic_header(line)? {
+            Some(d) => {
+                let t = AnnText::of_doc(&d);
+                if t.text != line {
+                    return None;
+                }
+                out.push(&t);
+            }
+            None => out.push_str(line),
+        }
+    }
+    Some(out)
+}
+
+/// `docsUrl`'s base (`Agda.Version.docsUrl`, version 2.9.0).
+const DOCS_URL: &str = "https://agda.readthedocs.io/en/v2.9.0/";
+
+/// One line of [`annotate_diagnostic_headers`]: `Ok(None)` for a line that
+/// is not a header, `None` for a header whose shape is not known.
+fn diagnostic_header(line: &str) -> Option<Option<agda_syntax::common::pretty::Doc>> {
+    use crate::interaction::options::errors::ALL_ERROR_NAMES;
+    use crate::interaction::options::warnings::{error_warnings, WarningName};
+    use agda_syntax::common::pretty::{brackets, colon, dot, href, text, Doc};
+    // `warnUrl`.
+    let wref = |n: &str| {
+        href(&format!("{DOCS_URL}tools/command-line-options.html#cmdoption-arg-{n}"), text(n))
+    };
+    // `RANGE: ` before the `error:`/`warning:` at `k`, if anything is.
+    let prefix = |k: usize| -> Option<Option<&str>> {
+        if k == 0 {
+            Some(None)
+        } else {
+            line[..k].strip_suffix(": ").map(Some)
+        }
+    };
+    let good_name = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
+    // `Ok(name)` for `error: [name]`, `Err(name)` for `warning: -W[no]name`.
+    let found = if let Some(k) = line.rfind("error: [") {
+        line[k + "error: [".len()..].strip_suffix(']').map(|n| (k, Ok(n)))
+    } else if let Some(k) = line.rfind("warning: -W[no]") {
+        Some((k, Err(&line[k + "warning: -W[no]".len()..])))
+    } else {
+        None
+    };
+    let Some((k, kind)) = found else { return Some(None) };
+    let (Ok(n) | Err(n)) = kind;
+    let Some(range) = prefix(k).filter(|_| good_name(n)) else { return Some(None) };
+    // `Pretty (Range' a)`, from its printed text: `file:L.C`, `file:L.C-C`
+    // or `file:L.C-L.C`, the file optional.
+    let pretty_range = |r: &str| -> Option<Doc> {
+        let (file, iv) = match r.rfind(':') {
+            Some(c) => (Some(&r[..c]), &r[c + 1..]),
+            None => (None, r),
+        };
+        let num = |s: &str| (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| text(s));
+        let lc = |s: &str| -> Option<Doc> {
+            let (l, c) = s.split_once('.')?;
+            Some(num(l)?.beside(dot()).beside(num(c)?))
+        };
+        let ivd = match iv.split_once('-') {
+            None => lc(iv)?,
+            Some((a, b)) => {
+                let end = if b.contains('.') { lc(b)? } else { num(b)? };
+                lc(a)?.beside(text("-")).beside(end)
+            }
+        };
+        Some(match file {
+            Some(f) if !f.is_empty() => text(f).beside(colon()).beside(ivd),
+            Some(_) => return None,
+            None => ivd,
+        })
+    };
+    let hsep2 = |r: Option<Doc>, rest: Doc| match r {
+        Some(r) => r.beside_sp(rest),
+        None => rest,
+    };
+    Some(Some(match kind {
+        Err(n) => {
+            WarningName::from_str(n)?;
+            let r = match range {
+                Some(r) => Some(pretty_range(r)?.beside(colon())),
+                None => None,
+            };
+            hsep2(r, text("warning: -W[no]").beside(wref(n)))
+        }
+        Ok(n) if matches!(n, "ParseError" | "OverlappingTokensError" | "InvalidExtensionError") => {
+            let r = match range {
+                Some(r) => Some(pretty_range(r)?.beside(colon())),
+                None => None,
+            };
+            hsep2(r, text(format!("error: [{n}]")))
+        }
+        Ok(n) => {
+            let is_type_error = ALL_ERROR_NAMES.contains(&n);
+            let is_error_warning = WarningName::from_str(n).is_some_and(|w| error_warnings().contains(&w));
+            match (is_type_error, is_error_warning) {
+                (true, false) => {
+                    let r = match range {
+                        Some(r) => Some(pretty_range(r)?.beside(text(":"))),
+                        None => None,
+                    };
+                    hsep2(r, text("error:").beside_sp(brackets(text(n))))
+                }
+                (false, true) => {
+                    let r = match range {
+                        Some(r) => Some(pretty_range(r)?.beside(colon())),
+                        None => None,
+                    };
+                    hsep2(r, text("error:").beside_sp(brackets(wref(n))))
+                }
+                _ => return None,
+            }
+        }
+    }))
 }
 
 /// `mkOr`: `a`, `a or b`, `a b or c`, ... — upstream punctuates with commas
@@ -403,6 +566,67 @@ pub fn show_num_iid(ii: InteractionId) -> Lisp<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The three header shapes of [`annotate_diagnostic_headers`], as
+    /// `agda --interaction` 2.9.0 annotates them (`test/Fail/Issue216`,
+    /// `Issue586a`, `AbstractModuleMacro`, a `ParseError`); a body line is
+    /// left alone.
+    #[test]
+    fn diagnostic_headers_are_annotated_as_upstream() {
+        let regions = |t: &str| {
+            let a = annotate_diagnostic_headers(t).expect("a known shape");
+            assert_eq!(a.text, t);
+            a.ann
+                .iter()
+                .map(|(x, y, asp)| {
+                    let k = match &asp.aspect {
+                        Some(Aspect::Symbol) => "symbol".to_owned(),
+                        Some(Aspect::URL(u)) => format!("url {u}"),
+                        other => format!("{other:?}"),
+                    };
+                    (t.chars().skip(*x).take(y - x).collect::<String>(), k)
+                })
+                .collect::<Vec<_>>()
+        };
+        let s = |c: &str| (c.to_owned(), "symbol".to_owned());
+        assert_eq!(
+            regions("/a/F.agda:8.11-26: error: [UnequalTypes]\nThe types (x : A)"),
+            vec![s(":"), s("."), s("["), s("]")]
+        );
+        assert_eq!(
+            regions("/a/F.agda:3.1-5.14: error: [SafeFlagTerminating]"),
+            vec![
+                s(":"),
+                s("."),
+                s("."),
+                s(":"),
+                s("["),
+                (
+                    "SafeFlagTerminating".to_owned(),
+                    "url https://agda.readthedocs.io/en/v2.9.0/tools/command-line-options.html#cmdoption-arg-SafeFlagTerminating".to_owned()
+                ),
+                s("]"),
+            ]
+        );
+        assert_eq!(
+            regions("/a/F.agda:3.1-7: warning: -W[no]UselessAbstract\nbody"),
+            vec![
+                s(":"),
+                s("."),
+                s(":"),
+                (
+                    "UselessAbstract".to_owned(),
+                    "url https://agda.readthedocs.io/en/v2.9.0/tools/command-line-options.html#cmdoption-arg-UselessAbstract".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            regions("/a/F.agda:2.1: error: [ParseError]\nx"),
+            vec![s(":"), s("."), s(":")]
+        );
+        assert_eq!(regions("error: [UnequalTypes]"), vec![s("["), s("]")]);
+    }
+
     use crate::interaction::base::{CompilerBackend, HighlightingMethod, ModuleToSource};
     use crate::interaction::highlighting::precise::HighlightingInfo;
     use crate::interaction::response::RemoveTokenBasedHighlighting;

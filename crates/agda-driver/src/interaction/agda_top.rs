@@ -461,6 +461,7 @@ mod tests {
                 highlighting: None,
                 warnings: Vec::new(),
                 error_range: None,
+                warning_highlighting: None,
                 pragma_status: None,
             }
         }

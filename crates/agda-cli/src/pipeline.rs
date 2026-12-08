@@ -1581,8 +1581,10 @@ thread_local! {
 }
 
 thread_local! {
-    /// The range of the last scope error rendered ([`scope_diagnostic`]),
-    /// with its intervals, for the interaction load's error highlighting.
+    /// The range of the last error raised before type checking (a scope
+    /// error, [`scope_diagnostic`], or an import or option error,
+    /// [`note_raised_range`]), with its intervals, for the interaction
+    /// load's error highlighting (`errorHighlighting'` paints `rToR r`).
     static SCOPE_ERROR_RANGE: std::cell::RefCell<Option<agda_syntax::position::Range>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -1593,7 +1595,31 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Take (and clear) the range of the last scope error rendered.
+
+/// Record `r` as the range the error being raised carries (`getRange e`),
+/// with its intervals; the header prints only its outer bounds.
+pub(crate) fn note_raised_range(r: &agda_syntax::position::Range) {
+    SCOPE_ERROR_RANGE.with(|x| *x.borrow_mut() = Some(r.clone()));
+}
+
+thread_local! {
+    /// `highlightWarning`'s highlighting of the warnings a load that stopped
+    /// on a scope error raised before it, one builder per warning; `Err` when
+    /// one's is not ported.
+    static SCOPE_FAILURE_HIGHLIGHTING: std::cell::RefCell<Option<ScopeWarningHighlighting>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// One highlighting builder per warning, or why they cannot be given.
+pub type ScopeWarningHighlighting =
+    Result<Vec<Vec<(agda_syntax::position::Range, agda_syntax::common::aspect::Aspects)>>, String>;
+
+/// Take (and clear) [`SCOPE_FAILURE_HIGHLIGHTING`].
+pub fn take_scope_failure_highlighting() -> Option<ScopeWarningHighlighting> {
+    SCOPE_FAILURE_HIGHLIGHTING.with(|h| h.borrow_mut().take())
+}
+
+/// Take (and clear) the range of the last error noted.
 pub fn take_scope_error_range() -> Option<agda_syntax::position::Range> {
     SCOPE_ERROR_EXTRA.with(|r| r.borrow_mut().clear());
     SCOPE_ERROR_RANGE.with(|r| r.borrow_mut().take())
@@ -2019,12 +2045,11 @@ fn unloadable_imports_(
     let (name, why) = blamed.first()?;
     // The range the loader recorded for it, where it knows upstream's
     // (`FileImports::failure_ranges`).
-    let recorded = import_failures
+    let recorded_range = import_failures
         .iter()
         .position(|f| std::ptr::eq(f, blamed[0]))
-        .and_then(|i| failure_ranges.get(i))
-        .and_then(|r| report::src_range(r))
-        .map(Location::Range);
+        .and_then(|i| failure_ranges.get(i));
+    let recorded = recorded_range.and_then(|r| report::src_range(r)).map(Location::Range);
 
     // Agda points at the `import` statement.  We can only do that for an
     // import this file made itself; a transitive one has no range here, and
@@ -2036,6 +2061,7 @@ fn unloadable_imports_(
             .find(|q| q.to_string() == *name)
             .map(HasRange::range)
             .unwrap_or(agda_syntax::position::Range::None);
+        note_raised_range(&r);
         report::src_range(&r).map_or(Location::NoRange, Location::Range)
     };
 
@@ -2056,7 +2082,13 @@ fn unloadable_imports_(
             ),
         ))),
         "cyclic import" => Some(Outcome::failed(Diagnostic::new(
-            recorded.unwrap_or(at),
+            match recorded {
+                Some(l) => {
+                    note_raised_range(recorded_range.expect("recorded has a range"));
+                    l
+                }
+                None => at,
+            },
             "CyclicModuleDependency",
             format!("Cyclic module dependency: {name}"),
         ))),
@@ -2128,6 +2160,11 @@ fn fatal_warnings(
     let fatal = crate::warnings::fatal(&all, &inv.agda.pragma_options);
     if fatal.is_empty() {
         return None;
+    }
+    // `getRange` of the error a lone fatal warning is raised as: the
+    // warning's own range.
+    if let [w] = &fatal[..] {
+        note_raised_range(&w.range);
     }
     let text = fatal
         .iter()
@@ -4413,6 +4450,13 @@ fn scope_failure_text(
     error: String,
 ) -> Result<String, String> {
     let scope = SCOPE_FAILURE_WARNINGS.with(|w| w.borrow_mut().take()).unwrap_or_default();
+    // `highlightWarning` of each warning as the scope checker raised it,
+    // printed before the error's highlighting.
+    #[cfg(feature = "warnings")]
+    if inv.ragda.interaction_load && inv.ragda.interaction_highlighting {
+        let hl = crate::warnings::scope_warning_highlighting(&inv.agda.pragma_options, parse, &scope);
+        SCOPE_FAILURE_HIGHLIGHTING.with(|h| *h.borrow_mut() = Some(hl));
+    }
     let imports_warned = IMPORT_BLOCKS.with(|b| b.borrow().iter().any(|m| !m.is_empty()))
         || REPORTED_BLOCKS.with(|b| !b.borrow().is_empty());
     #[cfg(feature = "warnings")]

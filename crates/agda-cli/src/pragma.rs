@@ -735,7 +735,10 @@ fn safe_flag_pragma_message(unsafe_opts: &[&'static str]) -> String {
     )
 }
 
+/// Where an option error is raised: at the pragma (`setCurrentRange`), whose
+/// intervals the interaction load's error highlighting paints.
 fn location(r: &Range) -> Location {
+    crate::pipeline::note_raised_range(r);
     crate::report::src_range(r).map_or(Location::NoRange, Location::Range)
 }
 
