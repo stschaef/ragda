@@ -1683,6 +1683,10 @@ fn check_mutual_block_(
             acc.fuse(&agda_syntax::position::HasRange::range(d))
         })
     });
+    // Not in `mutual_checks`: `mutual_checks_late` runs it for a definition
+    // nested in the declaration (an extended lambda's), whose checks are not
+    // the declaration's final ones (`test/Fail/Issue8161`).
+    crate::interaction::highlighting::mark_final_checks(tc);
     let r = mutual_checks(tc, pc, tcheck, block, Some(block_range));
     if r.is_err() && std::env::var_os("RAGDA_DECL_DEBUG").is_some() { eprintln!("DECLDEBUG   (in mutual_checks)"); }
     r
@@ -1789,7 +1793,6 @@ fn mutual_checks(
     block: MutualId,
     block_range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
-    crate::interaction::highlighting::mark_final_checks(tc);
     // `(blockId, ) . mutualNames <$> lookupMutualBlock blockId`.
     let mut names: Vec<QNameId> = tc.st.mutual_block(block).iter().copied().collect();
     if names.is_empty() {
