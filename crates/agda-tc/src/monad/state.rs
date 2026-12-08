@@ -5184,6 +5184,13 @@ impl TCState {
         &self.constraints.arena[c.0 as usize]
     }
 
+    /// [`TCState::constraint`], or `None` for an id a rollback has since
+    /// taken out of the arena (one an error carried out of the rolled-back
+    /// state).
+    pub fn try_constraint(&self, c: ConstraintId) -> Option<&ProblemConstraint> {
+        self.constraints.arena.get(c.0 as usize)
+    }
+
     /// How many constraints are on the **awake** queue, i.e. woken and not yet
     /// re-run.
     ///

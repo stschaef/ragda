@@ -226,6 +226,11 @@ pub fn check_decls(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
 /// does not get its own final check — [`check_mutual`] does it for the block.
 pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
     let outside_mutual = tc.env.cold.mutual_block.is_none();
+    let hl_mark = if outside_mutual && crate::interaction::highlighting::logging(tc) {
+        Some(crate::interaction::highlighting::begin_declaration(tc))
+    } else {
+        None
+    };
     // `checkDecl d = setCurrentRange d $ …` (`Rules/Decl.hs:149`).
     let dr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(d));
     tc.st.decl_depth += 1;
@@ -282,18 +287,15 @@ pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         };
         eprintln!("UNDODEBUG decl {kind}");
     }
-    r?;
     // `whenNothingM (viewTC eMutualBlock) $ highlight_ DontHightlightModuleContents d`
     // (`Rules/Decl.hs:222`).  Interaction loads only: a no-op unless the
     // highlighting log is on.  Upstream runs it before the final checks; they
-    // change no name kind, so running it after them highlights the same.
-    if outside_mutual && crate::interaction::highlighting::logging(tc) {
-        crate::interaction::highlighting::highlight_(
-            tc,
-            crate::interaction::highlighting::HighlightModuleContents::DontHighlightModuleContents,
-            d,
-        );
+    // change no name kind, so running it after them highlights the same, and
+    // its events are placed before theirs.
+    if let Some(saved) = hl_mark {
+        crate::interaction::highlighting::highlight_before_final_checks(tc, r.is_ok().then_some(d), saved);
     }
+    r?;
     Ok(())
 }
 
@@ -1777,6 +1779,7 @@ fn mutual_checks(
     block: MutualId,
     block_range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
+    crate::interaction::highlighting::mark_final_checks(tc);
     // `(blockId, ) . mutualNames <$> lookupMutualBlock blockId`.
     let mut names: Vec<QNameId> = tc.st.mutual_block(block).iter().copied().collect();
     if names.is_empty() {
@@ -1946,10 +1949,10 @@ fn check_termination(
         // non-terminating functions as such" (`term_mutual`'s
         // `set_terminates(.., Some(false))`).
         BlockVerdict::TerminatesNot(errs) => {
-            let (message, terms) = match termination_issue_text(tc, policy, tcheck, block, &errs) {
-                Some(m) => (m, crate::monad::state::PrintedTerms::Body),
+            let (message, terms, sites) = match termination_issue_text(tc, policy, tcheck, block, &errs) {
+                Some((m, sites)) => (m, crate::monad::state::PrintedTerms::Body, Some(sites)),
                 // An empty body: the driver refuses to list it.
-                None => (String::new(), crate::monad::state::PrintedTerms::No),
+                None => (String::new(), crate::monad::state::PrintedTerms::No, None),
             };
             tc.st.warn(crate::monad::state::TCWarning {
                 context: None,
@@ -1959,6 +1962,24 @@ fn check_termination(
                 range,
                 message: message.into(),
             });
+            // `highlightWarning`'s `terminationErrorHighlighting termErrs`
+            // (`Generate.hs:647`): the failing functions' binding sites and
+            // every problematic call, as `TerminationProblem`.  Only where
+            // the body was rendered, which is where those ranges are known;
+            // otherwise nothing is logged and the load's highlighting is
+            // refused.
+            if let Some(rs) = sites {
+                let items = rs
+                    .into_iter()
+                    .flat_map(|r| {
+                        crate::interaction::highlighting::other_aspect(
+                            r,
+                            agda_syntax::common::aspect::OtherAspect::TerminationProblem,
+                        )
+                    })
+                    .collect();
+                crate::interaction::highlighting::log_warning(tc, "TerminationIssue", items);
+            }
             Ok(())
         }
         BlockVerdict::CannotDecide(..) => Err(TCErr::NotImplemented(
@@ -2002,7 +2023,7 @@ fn termination_issue_text(
     tcheck: TerminationCheckMode,
     block: MutualId,
     errs: &[crate::termination::term_check::TerminationError],
-) -> Option<String> {
+) -> Option<(String, Vec<agda_syntax::position::Range>)> {
     use agda_syntax::common::pretty::{fsep, nest, pwords, render, text, vcat, Doc};
     use agda_syntax::position::Range;
     let debug = |why: &str| {
@@ -2162,7 +2183,12 @@ fn termination_issue_text(
     }
     body.push(fsep(vec![text("Problematic"), text(format!("{}:", plural(calls.len(), "call")))]));
     body.push(nest(2, vcat(docs.iter().map(|d| vcat(d.lines().map(|l| text(l.to_string())).collect::<Vec<_>>())))));
-    Some(render(&vcat(body)))
+    // `terminationErrorHighlighting`'s ranges: `nameBindingSite` of each of
+    // `fs`, then `getRange` of every call (not `nub`bed).
+    let mut sites: Vec<Range> =
+        fs.iter().map(|&f| tc.st.terms.qname(f).name.binding_site.clone()).collect();
+    sites.extend(located.iter().map(|(_, r, _)| r.clone()));
+    Some((render(&vcat(body)), sites))
 }
 
 /* -------------------------------------------------------------------------- */

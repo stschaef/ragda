@@ -2775,17 +2775,11 @@ fn verdict_with(
             };
             if excuses.is_some() {
                 // The error block is what upstream prints in place of a
-                // success, and only beside the goals: a load whose module has
-                // none prints `*All Errors*` (not rendered).
+                // success, beside the goals, or alone as `*All Errors*` when
+                // the module has none (`Info_AllGoalsWarnings` with no goals:
+                // `formatWarningsAndErrors` titles it " Errors").
                 return match ledger.certify() {
-                    Ok(cert) if audit::has_unsolved(st) || audit::live_constraints(st) > 0 => {
-                        Verdict::Goals(cert)
-                    }
-                    Ok(_) => Verdict::Unsupported(
-                        "the load recorded error warnings and has no goals (*All Errors*, \
-                         not rendered)"
-                            .to_owned(),
-                    ),
+                    Ok(cert) => Verdict::Goals(cert),
                     Err(missing) => Verdict::Unsupported(format!(
                         "the load recorded error warnings, and with their definitions \
                          excused the audit could not discharge {missing}"
@@ -2999,6 +2993,13 @@ fn verdict_with(
         // module upstream): a later declaration's hard error would be
         // reported instead upstream.  It is a rejection either way.
         if let agda_tc::monad::base::TypeError::UnsolvedConstraints(cs) = &data.kind {
+            // The error names constraints of the state it was raised in; a
+            // rollback since may have taken them out of this one.
+            if cs.iter().any(|c| st.try_constraint(*c).is_none()) {
+                return Verdict::Unsupported(
+                    "the unsolved constraints this error names were rolled back with the declaration".into(),
+                );
+            }
             // Not under `--allow-unsolved-metas`, where upstream reports the
             // leftover as a warning and accepts (`Succeed/Issue2849`).
             //

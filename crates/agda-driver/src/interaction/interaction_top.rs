@@ -159,6 +159,17 @@ pub enum LoadResult {
         /// checked before the error logged, the unsolved state at the error
         /// and the error's range.
         highlighting: Option<agda_tc::interaction::highlighting::HighlightLog>,
+        /// `getAllWarningsOfTCErr`: the load's warnings but the unsolved
+        /// ones, rendered, which `*Error*` lists under the error.
+        warnings: Vec<String>,
+        /// The error's range as the checker raised it, when it was raised
+        /// before type checking (a scope error): the header prints only its
+        /// outer bounds, and `errorHighlighting` paints each interval.
+        error_range: Option<Range>,
+        /// `optShowImplicit`/`optShowIrrelevant` of the file's own pragma
+        /// options, when the load got as far as reading them: `handleErr`'s
+        /// status reads `stPragmaOptions` of the failed state.
+        pragma_status: Option<(bool, bool)>,
     },
     /// The front end could not decide whether the file is correct.  `detail`
     /// says which stage ran out of road; it is reported to the editor as an
@@ -858,6 +869,38 @@ impl Session {
         }
     }
 
+    /// After a command panicked: forget everything a command records about
+    /// the loaded file, which the panic may have left half-updated, and keep
+    /// only what the command line set.  The next command starts as in a
+    /// fresh session, with no file loaded.
+    pub fn forget_after_internal_error(&mut self) {
+        let fresh = Session::new(std::mem::take(&mut self.version));
+        let old = std::mem::replace(self, fresh);
+        self.md_only_agda_blocks = old.md_only_agda_blocks;
+        self.buffer_highlighting = old.buffer_highlighting;
+        self.json = old.json;
+        self.raised.set(Some(Raised::Unimplemented));
+    }
+
+    /// The answer to a command that panicked, after
+    /// [`Session::forget_after_internal_error`].  Upstream's counterpart is
+    /// an `__IMPOSSIBLE__` caught by `handleErr`; the message says it is a
+    /// fault in this port, not in the user's code.
+    pub fn internal_error_responses(&self, command: &str, panic: &str) -> Vec<Response> {
+        let error = format!(
+            "Internal error: {command} crashed in this port of Agda. This is a bug in ragda, \
+             not an error in your code. No result is reported, and the session has been \
+             reset: load the file again (C-c C-l).\n\n{panic}"
+        );
+        vec![
+            Response::Resp_Status(self.status()),
+            Response::Resp_DisplayInfo(DisplayInfo::Info_Error(InfoError::Info_GenericError {
+                error,
+                warnings: vec![],
+            })),
+        ]
+    }
+
     /// `getInteractionRange ii` of the loaded module, if it has one.
     pub fn interaction_range(
         &self,
@@ -1304,7 +1347,7 @@ impl Session {
             }
             r => r,
         };
-        let result: Result<(String, Option<(String, u32)>), String> = match result {
+        let result: Result<(String, Vec<String>, Option<(String, u32)>, Option<(bool, bool)>), String> = match result {
             LoadResult::Checked {
                 warnings,
                 module,
@@ -1486,22 +1529,34 @@ impl Session {
             // gets there), then `handleErr`'s `convert $ errorHighlighting e
             // <> computeUnsolvedInfo` (`InteractionTop.hs:218-245`) in place
             // of its empty highlighting.
-            LoadResult::Rejected { message, jump_to, highlighting } if highlighting_on => {
-                match self.rejected_highlighting(file, &message, highlighting) {
+            LoadResult::Rejected { message, jump_to, highlighting, warnings, error_range, pragma_status }
+                if highlighting_on =>
+            {
+                // `typeCheckMain` starts from the command line's options
+                // and sets the file's from its pragmas.
+                let flags = pragma_status
+                    .unwrap_or((self.state.show_implicit_arguments, self.state.show_irrelevant_arguments));
+                match self.rejected_highlighting(file, &message, highlighting, error_range) {
                     Ok((chunks, info)) => {
                         out.extend(chunks);
-                        out.extend(self.handle_err_with(message, jump_to, info));
+                        out.extend(self.handle_err_with(message, warnings, jump_to, info, Some(flags)));
                         return out;
                     }
                     Err(detail) => Err(detail),
                 }
             }
-            LoadResult::Rejected { message, jump_to, .. } => Ok((message, jump_to)),
+            LoadResult::Rejected { message, jump_to, warnings, pragma_status, .. } => {
+                let flags = pragma_status
+                    .unwrap_or((self.state.show_implicit_arguments, self.state.show_irrelevant_arguments));
+                Ok((message, warnings, jump_to, Some(flags)))
+            }
             LoadResult::Undecided { detail } => Err(detail),
         };
 
         match result {
-            Ok((message, jump_to)) => out.extend(self.handle_err(message, jump_to)),
+            Ok((message, warnings, jump_to, flags)) => {
+                out.extend(self.handle_err_with(message, warnings, jump_to, HighlightingInfo::new(), flags))
+            }
             Err(detail) => out.extend(self.refuse_load(detail)),
         }
         out
@@ -1676,7 +1731,7 @@ impl Session {
         message: String,
         jump_to: Option<(String, u32)>,
     ) -> Vec<Response> {
-        self.handle_err_with(message, jump_to, HighlightingInfo::new())
+        self.handle_err_with(message, Vec::new(), jump_to, HighlightingInfo::new(), None)
     }
 
     /// [`Session::handle_err`] for a load this port cannot decide: the
@@ -1731,10 +1786,38 @@ impl Session {
         file: &str,
         message: &str,
         log: Option<agda_tc::interaction::highlighting::HighlightLog>,
+        raised_at: Option<Range>,
     ) -> Result<(Vec<Response>, HighlightingInfo), String> {
-        // The type checker stopped on the error: a scope or parse error
-        // (nothing logged, the tokens not even printed) or an error raised
-        // outside the declarations is not this path.
+        // Nothing logged: the load stopped before type checking began, on a
+        // parse or scope error.  Upstream scope-checks the whole module
+        // before checking any of it, so `handleErr` has no declaration
+        // chunks to print and no unsolved metas: its highlighting is
+        // `errorHighlighting e` alone, at the error's range.
+        if log.is_none() {
+            if message.contains("[ClashingDefinition]") || message.contains("[ShadowedModule]") {
+                return Err("highlighting the extra ranges of this error is not ported".into());
+            }
+            let items = match rendered_error_range(file, message)? {
+                // The range as raised, when it is the one the header prints
+                // (same outer bounds): its gaps are not painted.
+                Some(r) => {
+                    let ends = |x: &Range| {
+                        let ivs = x.intervals();
+                        Some((ivs.first()?.start.pos, ivs.last()?.end.pos))
+                    };
+                    let r = match raised_at {
+                        Some(x) if ends(&x).is_some() && ends(&x) == ends(&r) => x,
+                        _ => r,
+                    };
+                    agda_tc::interaction::highlighting::error_highlighting(&r, message)
+                }
+                // `errorHighlighting'` of `noRange` is empty.
+                None => Vec::new(),
+            };
+            return Ok((Vec::new(), Self::convert_builder(&items)));
+        }
+        // The type checker stopped on the error: an error raised outside the
+        // declarations is not this path.
         if log.as_ref().is_none_or(|l| !l.active || l.error_range.is_none()) {
             return Err(
                 "highlighting a load rejected outside its declarations' type checking is not ported"
@@ -1760,15 +1843,17 @@ impl Session {
     fn handle_err_with(
         &self,
         message: String,
+        warnings: Vec<String>,
         jump_to: Option<(String, u32)>,
         info: HighlightingInfo,
+        flags: Option<(bool, bool)>,
     ) -> Vec<Response> {
         self.command_failed.set(true);
         self.raised.set(Some(Raised::Error));
         let mut out = vec![Response::Resp_DisplayInfo(DisplayInfo::Info_Error(
             InfoError::Info_GenericError {
                 error: message,
-                warnings: vec![],
+                warnings,
             },
         ))];
         if let Some((f, p)) = jump_to {
@@ -1785,9 +1870,15 @@ impl Session {
             self.highlighting_method,
             self.module_to_source.clone(),
         ));
+        // `optShowImplicit <$> useTC stPragmaOptions`: the failed load's
+        // (`flags`), else the loaded module's, else the command line's.
+        let (imp, irr) = flags.or(self.pragma_status).unwrap_or((
+            self.state.show_implicit_arguments,
+            self.state.show_irrelevant_arguments,
+        ));
         out.push(Response::Resp_Status(Status {
-            show_implicit_arguments: self.state.show_implicit_arguments,
-            show_irrelevant_arguments: self.state.show_irrelevant_arguments,
+            show_implicit_arguments: imp,
+            show_irrelevant_arguments: irr,
             checked: false,
         }));
         out
@@ -2448,6 +2539,84 @@ impl Session {
     }
 }
 
+
+/// `getRange e` of a rejected load's error, read back from the
+/// `PATH:LINE.COL[-[LINE.]COL]: error:` prefix of its rendering (the loader
+/// hands over only the rendered text).  `Ok(None)` for an error printed with
+/// no range.  `Err` when the range is in a file other than the one loaded,
+/// whose highlighting is not ported, or when the prefix does not read back.
+fn rendered_error_range(file: &str, message: &str) -> Result<Option<Range>, String> {
+    use agda_syntax::position::{Position, SrcFile};
+    let unreadable = || "the rejected load's error range could not be read back".to_owned();
+    let first = message.lines().next().unwrap_or("");
+    if first.starts_with("error: [") {
+        return Ok(None);
+    }
+    let Some((head, _)) = first.split_once(": error:") else {
+        if first.contains(": warning: ") {
+            // A warning raised as an error (`-Werror`, or one of
+            // `errorWarnings`): upstream finishes the load and lists it under
+            // `*All Errors*` instead of in `*Error*`.
+            return Err("a load rejected for a warning, which upstream lists under *All Errors* \
+                        after the load, is not reported here"
+                .into());
+        }
+        return Err(unreadable());
+    };
+    // A range with no file prints as `L.C…` alone; `convert` places it in
+    // the loaded buffer all the same.
+    let (path, pos) = match head.rsplit_once(':') {
+        Some((path, pos)) => (Some(path), pos),
+        None => (None, head),
+    };
+    let same = |a: &str, b: &str| match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if path.is_some_and(|p| !same(p, file)) {
+        return Err("highlighting an error located in another file is not ported".into());
+    }
+    // `L.C`, `L.C-C` or `L.C-L.C`.
+    let num = |s: &str| s.parse::<u32>().map_err(|_| unreadable());
+    let (start, end) = match pos.split_once('-') {
+        Some((a, b)) => (a, Some(b)),
+        None => (pos, None),
+    };
+    let (l1, c1) = start.split_once('.').ok_or_else(unreadable)?;
+    let (l1, c1) = (num(l1)?, num(c1)?);
+    let (l2, c2) = match end {
+        None => (l1, c1),
+        Some(b) => match b.split_once('.') {
+            Some((l, c)) => (num(l)?, num(c)?),
+            None => (l1, num(b)?),
+        },
+    };
+    // Offsets as upstream's `readTextFile` counts them: BOM stripped and
+    // line separators normalised, characters from 1.
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let text = agda_utils::utf8::decode_text(&bytes).ok_or_else(unreadable)?;
+    let offset = |line: u32, col: u32| -> u32 {
+        let mut pos: u32 = 1;
+        let mut l: u32 = 1;
+        for c in text.chars() {
+            if l == line {
+                return pos + (col - 1);
+            }
+            if c == '\n' {
+                l += 1;
+            }
+            pos += 1;
+        }
+        pos
+    };
+    let path = AbsolutePath::new(file).map_err(|e| e.to_string())?;
+    Ok(Some(Range::from_positions(
+        SrcFile::from_path(path),
+        Position::new(offset(l1, c1), l1, c1),
+        Position::new(offset(l2, c2), l2, c2),
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2691,6 +2860,9 @@ mod tests {
                 message: format!("{file}:1.1-2: error: [NotInScope]\nNot in scope: b"),
                 jump_to: Some((file.to_owned(), 1)),
                 highlighting: None,
+                warnings: Vec::new(),
+                error_range: None,
+                pragma_status: None,
             }
         }
     }

@@ -999,16 +999,18 @@ impl<'r, 's> Reifier<'r, 's> {
                 _ => None,
             };
             if let Some(rho) = msub1 {
-                let rho = if under > 0 {
-                    let r = crate::substitute::raise_s(&mut self.tc.st.terms, under);
-                    crate::substitute::compose_subst(&mut self.tc.st.terms, Tier::Scratch, r, rho)
-                } else {
-                    rho
-                };
                 for (i, e) in es.iter().take(pos.len()).enumerate() {
                     if let Elim::Apply(_, v) = e {
-                        let x = self.tc.st.terms.var(Tier::Scratch, (meta_ctx - 1 - pos[i]) as u32, &[]);
-                        let x = crate::substitute::apply_subst_term(&mut self.tc.st.terms, Tier::Scratch, rho, x);
+                        // `raiseS under ∘ ρ` applied to the variable.  A
+                        // variable the checkpoint substitution strengthens
+                        // away is upstream's lazy `__IMPOSSIBLE__`, which the
+                        // comparison never forces when the argument is not a
+                        // variable; it is not the argument either way.
+                        let k = (meta_ctx - 1 - pos[i]) as u32;
+                        let Some(x) = crate::substitute::try_lookup(&mut self.tc.st.terms, Tier::Scratch, rho, k) else {
+                            continue;
+                        };
+                        let x = crate::substitute::raise(&mut self.tc.st.terms, Tier::Scratch, under, x);
                         let xv = view(&self.tc.st.terms, x);
                         drop[i] = xv.is_some() && xv == view(&self.tc.st.terms, *v);
                     }
@@ -1023,7 +1025,17 @@ impl<'r, 's> Reifier<'r, 's> {
                 if let Some(rho) = msub2 {
                     for (i, e) in es.iter().take(pos.len()).enumerate() {
                         if let Elim::Apply(_, v) = e {
-                            let y = crate::substitute::apply_subst_term(&mut self.tc.st.terms, Tier::Scratch, rho, *v);
+                            // A checkpoint substitution sends variables to
+                            // variables, so `ρ v` is a bare variable exactly
+                            // when `v` is: look that one up, rather than
+                            // substitute into all of `v`, where a variable
+                            // `ρ` strengthens away is upstream's lazy
+                            // `__IMPOSSIBLE__` that the comparison never
+                            // forces.
+                            let Some(j) = view(&self.tc.st.terms, *v) else { continue };
+                            let Some(y) = crate::substitute::try_lookup(&mut self.tc.st.terms, Tier::Scratch, rho, j) else {
+                                continue;
+                            };
                             let xv = Some((meta_ctx - 1 - pos[i]) as u32);
                             drop[i] = xv == view(&self.tc.st.terms, y);
                         }

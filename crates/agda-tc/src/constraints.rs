@@ -849,7 +849,7 @@ pub fn non_constraining<T>(
         Err(TCErr::TypeError(Box::new(
             crate::monad::base::TypeErrorData {
                 call: tc.env.call.clone(),
-                range: tc.env.cold.range,
+                range: tc.error_cold_range(),
                 context: crate::monad::context::ContextId::EMPTY,
                 checkpoint: tc.env.current_checkpoint,
                 site: 0,
@@ -943,7 +943,7 @@ fn no_constraints_<T>(
         Err(TCErr::TypeError(Box::new(
             crate::monad::base::TypeErrorData {
                 call: tc.env.call.clone(),
-                range: tc.env.cold.range,
+                range: tc.error_cold_range(),
                 context: crate::monad::context::ContextId::EMPTY,
                 checkpoint: tc.env.current_checkpoint,
                 site: 0,

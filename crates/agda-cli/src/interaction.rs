@@ -402,6 +402,12 @@ impl FileLoader for PipelineLoader {
         let _ = crate::take_running_info();
         let _ = crate::typecheck::take_highlighting();
         let _ = crate::warnings::take_interaction_warnings();
+        #[cfg(all(feature = "scope", feature = "typecheck"))]
+        let _ = crate::pipeline::take_scope_error_range();
+        #[cfg(all(feature = "scope", feature = "typecheck"))]
+        let _ = crate::pipeline::take_interaction_error_warnings();
+        #[cfg(all(feature = "scope", feature = "typecheck"))]
+        let _ = crate::pipeline::take_load_pragma_status();
 
         match crate::pipeline::run(&inv) {
             Outcome::Failed { text, .. } => {
@@ -418,10 +424,21 @@ impl FileLoader for PipelineLoader {
                     let _ = crate::pipeline::take_main_visit();
                 }
                 (self.visited, self.last_argv, self.import_info) = previous;
+                #[cfg(all(feature = "scope", feature = "typecheck"))]
+                let (error_range, warnings, pragma_status) = (
+                    crate::pipeline::take_scope_error_range(),
+                    crate::pipeline::take_interaction_error_warnings().into_iter().collect(),
+                    crate::pipeline::take_load_pragma_status(),
+                );
+                #[cfg(not(all(feature = "scope", feature = "typecheck")))]
+                let (error_range, warnings, pragma_status) = (None, Vec::new(), None);
                 LoadResult::Rejected {
                     message: text,
                     jump_to,
                     highlighting: crate::typecheck::take_highlighting(),
+                    warnings,
+                    error_range,
+                    pragma_status,
                 }
             }
             Outcome::Unsupported { stage, detail } => LoadResult::Undecided {

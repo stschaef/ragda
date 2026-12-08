@@ -2722,6 +2722,25 @@ impl<'a> Tc<'a> {
         }
     }
 
+    /// The `range` a [`TypeErrorData`] built here records: `cold.range`,
+    /// except on an interaction load.
+    ///
+    /// There [`Tc::with_display_range`] and [`Tc::enter_closure_range`] keep
+    /// an outer call's range in `cold.range` for the display sites, while a
+    /// `setCurrentRange` inside it ([`Tc::trace_range`]) only pushes a frame;
+    /// recording `cold.range` would report the error at the outer range,
+    /// where a batch run (and upstream's `envRange`) has the inner one.  The
+    /// call chain carries both, so the error leaves `range` empty and takes
+    /// its position from the chain, exactly as in a batch run.
+    #[inline]
+    pub fn error_cold_range(&self) -> RangeId {
+        if self.st.display.as_deref().is_some_and(|d| d.record_sites) {
+            RangeId::NONE
+        } else {
+            self.env.cold.range
+        }
+    }
+
     /// `envRange` for a meta or a closure made here: `cold.range` on an
     /// interaction load (where [`Tc::with_display_range`] keeps it), else
     /// [`Tc::env_range`] interned, [`RangeId::UNKNOWN`] when not known.

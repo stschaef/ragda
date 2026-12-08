@@ -2817,14 +2817,16 @@ fn to_abstract_pattern_c_rest(
         // keeps a `ParenP` around a lone identifier, so the unwrapping is
         // explicit.  It can only ever *accept* more, and only the shape
         // upstream's own test file pins.
+        // Each `CannotQuote` below is a plain `typeError`, so at `envRange`:
+        // the left-hand side's `ScopeCheckLHS` frame.
         c::Pattern::AppP(app) if matches!(paren_free(&app.fun), c::Pattern::QuoteP(_)) => {
             use crate::abstract_syntax::{CannotQuote, QuotedName};
             let visible = app.arg.info.hiding == Hiding::NotHidden;
             let c::Pattern::IdentP(_, x) = paren_free(&app.arg.thing.thing) else {
-                return Err(ScopeError::CannotQuote(range, CannotQuote::Pattern));
+                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Pattern));
             };
             if !visible {
-                return Err(ScopeError::CannotQuote(range, CannotQuote::Hidden));
+                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Hidden));
             }
             let x = x.clone();
             // `toAbstract (OldQName x Nothing)` — not `pat_name`: upstream
@@ -2839,10 +2841,10 @@ fn to_abstract_pattern_c_rest(
                     literal: crate::literal::Literal::LitQName(Box::new(q.clone())),
                 }))),
                 QuotedName::Ambiguous => {
-                    Err(ScopeError::CannotQuote(range, CannotQuote::Ambiguous))
+                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Ambiguous))
                 }
                 QuotedName::NotAName => {
-                    Err(ScopeError::CannotQuote(range, CannotQuote::Expression))
+                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Expression))
                 }
             }
         }
@@ -3081,7 +3083,7 @@ fn to_abstract_pattern_c_rest(
         // in a pattern with nothing applied to it.  The *applied* case is the
         // guarded `AppP` arm above, which never falls through to here.
         c::Pattern::QuoteP(r) => Err(ScopeError::CannotQuote(
-            r,
+            sm.error_range(&r),
             crate::abstract_syntax::CannotQuote::Nothing,
         )),
         c::Pattern::EllipsisP(_r, Some(p)) => to_abstract_pattern_c(sm, *p),
@@ -4478,7 +4480,13 @@ fn record_where_names(sm: &mut ScopeM<'_>, ds: &[a::LetBinding]) -> ScopeResult<
 }
 
 /// `scopeCheckLetDef`.
-fn scope_check_let_def(sm: &mut ScopeM<'_>, wh: LetDefOrigin, mut d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+/// `scopeCheckLetDef wh d = setCurrentRange d do …` (`ConcreteToAbstract.hs:1696`).
+fn scope_check_let_def(sm: &mut ScopeM<'_>, wh: LetDefOrigin, d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+    let r = nice_range(&d);
+    sm.with_range(r, |sm| scope_check_let_def_(sm, wh, d))
+}
+
+fn scope_check_let_def_(sm: &mut ScopeM<'_>, wh: LetDefOrigin, mut d: ND) -> ScopeResult<Vec<a::LetBinding>> {
     // `checkLetDefInfo` (agent: do/let/ext-lam).  Upstream calls it from two
     // arms; it is called here once, for every declaration, *before* the
     // dispatch, because a shape that reaches an arm which forgot the call is a
@@ -5037,9 +5045,11 @@ fn let_to_abstract(
     .map_err(|e| ScopeError::OperatorError(p_range.clone(), Box::new(e.error), None))?;
     let (x, args) = match core {
         c::LHSCore::LHSHead(h) => (h.def_name.unqualify(), h.pats),
+        // Raised outside `parseLHS`'s `setCurrentRange p`: at `envRange`,
+        // `scopeCheckLetDef`'s `setCurrentRange d`.
         c::LHSCore::LHSProj(_) => {
             return Err(not_a_valid_let_binding(
-                p_range,
+                sm.error_range(&p_range),
                 Some(NotAValidLetBinding::CopatternsNotAllowed),
             ));
         }
@@ -5575,12 +5585,14 @@ fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declara
     // empty.  It is what a `typeError` raised inside the declaration without
     // a range of its own is reported at.
     let saved_range = sm.env.range.clone();
+    let saved_range_at = std::mem::replace(&mut sm.range_set_at, 0);
     let dr = d.range();
     if !dr.is_none() {
         sm.env.range = dr;
     }
     let r = to_abstract_decl_(sm, d);
     sm.env.range = saved_range;
+    sm.range_set_at = saved_range_at;
     sm.env.abstract_mode = saved_abstract;
     sm.current_call = saved_call;
     match r {
@@ -5936,7 +5948,9 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 c::Declaration::FunClause(f) => f.lhs.range(),
                 d => d.range(),
             };
-            Err(ScopeError::MissingTypeSignature(r))
+            // `typeError $ MissingTypeSignature $ MissingFunctionSignature
+            // lhs`: no range of its own, so at `envRange`, the declaration's.
+            Err(ScopeError::MissingTypeSignature(sm.error_range(&r)))
         }
 
         ND::NiceOpaque(kwr, o) => {

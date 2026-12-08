@@ -565,7 +565,8 @@ impl ScopeError {
                     xs.head().range()
                 }
             },
-            ScopeError::NicifierError(_) => Range::None,
+            // `getRange (DeclarationException _ err) = getRange err`.
+            ScopeError::NicifierError(e) => e.exception.range(),
         }
     }
 
@@ -1328,6 +1329,11 @@ pub struct ScopeM<'a> {
     /// It is a *counter and not a flag* only so that the entry and exit are
     /// obviously balanced; nothing reads the magnitude.
     pub unrecorded_frames: u32,
+    /// [`ScopeM::unrecorded_frames`] when `env.range` was last set (by a
+    /// declaration's bracket or a [`ScopeM::with_range`]).  While no
+    /// expression frame has been entered since, `env.range` is upstream's
+    /// `envRange` exactly; see [`ScopeM::error_range`].
+    pub range_set_at: u32,
     /// The innermost `ScopeCheckExpr` frame an error came up through, when
     /// it was an identifier (`toAbstractIdent`, `ConcreteToAbstract.hs:771`):
     /// the error, the identifier, and the identifier's range (upstream's
@@ -1595,6 +1601,7 @@ impl<'a> ScopeM<'a> {
             error_call: None,
             current_call: None,
             unrecorded_frames: 0,
+            range_set_at: 0,
             expr_error_frame: None,
             expected_module_name: None,
             user_warnings: BTreeMap::new(),
@@ -1892,13 +1899,15 @@ impl<'a> ScopeM<'a> {
     /// the innermost `traceCall (ScopeCheckDeclaration d)`.
     ///
     /// `fallback` is used outside every such bracket, and inside an
-    /// expression.  Upstream's `traceCall (ScopeCheckExpr e)` sets `envRange`
-    /// to `e`'s range on every expression node, and this port does not keep
-    /// those frames (see [`ScopeM::unrecorded_frames`]), so there the
-    /// declaration's range would name an outer call; the caller's own range
-    /// is the nearer approximation.
+    /// expression entered since the range was set.  Upstream's `traceCall
+    /// (ScopeCheckExpr e)` sets `envRange` to `e`'s range on every expression
+    /// node, and this port does not keep those frames (see
+    /// [`ScopeM::unrecorded_frames`]), so there the declaration's range would
+    /// name an outer call; the caller's own range is the nearer
+    /// approximation.  A `setCurrentRange` inside an expression
+    /// ([`ScopeM::with_range`]) makes `envRange` known again.
     pub fn error_range(&self, fallback: &Range) -> Range {
-        if self.env.range.is_none() || self.unrecorded_frames > 0 {
+        if self.env.range.is_none() || self.unrecorded_frames > self.range_set_at {
             fallback.clone()
         } else {
             self.env.range.clone()
@@ -1911,8 +1920,10 @@ impl<'a> ScopeM<'a> {
             return k(self);
         }
         let saved = std::mem::replace(&mut self.env.range, r);
+        let saved_at = std::mem::replace(&mut self.range_set_at, self.unrecorded_frames);
         let a = k(self);
         self.env.range = saved;
+        self.range_set_at = saved_at;
         a
     }
 
@@ -3691,25 +3702,54 @@ fn edit_distance(a: &[char], b: &[char]) -> usize {
 /// ```
 ///
 /// `inscope` is in `Map.keys` order, i.e. sorted.
-fn did_you_mean(inscope: &[CName], x: &CName) -> Option<String> {
+fn did_you_mean(inscope: &[CName], x: &CName) -> Option<crate::common::pretty::Doc> {
     let mut sorted: Vec<&CName> = inscope.iter().collect();
     sorted.sort();
-    did_you_mean_strs(
+    did_you_mean_doc(did_you_mean_candidates(
         sorted.into_iter().map(|y| {
             let s = y.to_string();
             (s.clone(), s)
         }),
         &x.to_string(),
-    )
+    ))
+}
+
+/// `didYouMean`'s document:
+///
+/// ```haskell
+/// sep [ "did you mean"
+///     , nest 2 (vcat $ punctuate " or" $ map (\ y -> text $ "'" ++ y ++ "'") ys) <> "?" ]
+/// ```
+fn did_you_mean_doc(ys: Vec<String>) -> Option<crate::common::pretty::Doc> {
+    use crate::common::pretty::{nest, punctuate, sep, text, vcat};
+    if ys.is_empty() {
+        return None;
+    }
+    let alts = vcat(punctuate(text(" or"), ys.into_iter().map(|y| text(format!("'{y}'")))));
+    Some(sep([text("did you mean"), nest(2, alts.beside(text("?")))]))
 }
 
 /// [`did_you_mean`] over already-rendered candidates, in the order given:
 /// each is `(prettyShow (C.unqualify y), prettyShow y)`, and `x` is
 /// `prettyShow (canon x)`.
+#[cfg(test)]
 fn did_you_mean_strs(
     inscope: impl Iterator<Item = (String, String)>,
     x: &str,
 ) -> Option<String> {
+    let ys = did_you_mean_candidates(inscope, x);
+    if ys.is_empty() {
+        return None;
+    }
+    let ys: Vec<String> = ys.into_iter().map(|y| format!("'{y}'")).collect();
+    Some(format!("did you mean {}?", ys.join(" or ")))
+}
+
+/// [`did_you_mean`]'s candidate list, `ys`, unquoted.
+fn did_you_mean_candidates(
+    inscope: impl Iterator<Item = (String, String)>,
+    x: &str,
+) -> Vec<String> {
     let strip = |s: &str| -> Vec<char> {
         s.chars()
             .filter(|&c| c != '_')
@@ -3718,15 +3758,10 @@ fn did_you_mean_strs(
     };
     let a = strip(x);
     let max = a.len() / 3;
-    let ys: Vec<String> = inscope
+    inscope
         .filter(|(u, _)| edit_distance(&a, &strip(u)) <= max)
-        .map(|(_, y)| format!("'{y}'"))
-        .collect();
-    if ys.is_empty() {
-        return None;
-    }
-    // `sep ["did you mean", nest 2 (vcat $ punctuate " or" ys) <> "?"]`
-    Some(format!("did you mean {}?", ys.join(" or ")))
+        .map(|(_, y)| y)
+        .collect()
 }
 
 /// `prettyWarning (NotInScopeW x)` (`Pretty/Warning.hs:673-689`):
@@ -3765,29 +3800,34 @@ impl ScopeM<'_> {
 }
 
 pub fn not_in_scope_message(sm: &ScopeM<'_>, x: &CQName) -> String {
+    use crate::common::pretty::{fsep, nest, parens, pwords, render, text, vcat};
     let s = x.to_string();
     let inscope = sm.scope.concrete_names_in_scope();
-    let mut sugg: Vec<String> = Vec::new();
+    let mut sugg: Vec<crate::common::pretty::Doc> = Vec::new();
     if s.contains(':') {
-        sugg.push("did you forget space around the ':'?".to_owned());
+        sugg.push(text("did you forget space around the ':'?"));
     }
     if s.contains("->") {
-        sugg.push("did you forget space around the '->'?".to_owned());
+        sugg.push(text("did you forget space around the '->'?"));
     }
     let unqualified = x.unqualify().to_string();
-    if let Some(d) = did_you_mean_strs(
+    if let Some(d) = did_you_mean_doc(did_you_mean_candidates(
         inscope
             .iter()
             .map(|y| (y.unqualify().to_string(), y.to_string())),
         &unqualified,
-    ) {
+    )) {
         sugg.push(d);
     }
-    let mut out = format!("Not in scope:\n  {s} at {}", x.range());
-    if !sugg.is_empty() {
-        out.push_str(&format!(" ({})", sugg.join("\n")));
-    }
-    out
+    // `par [] = empty; par [d] = parens d; par ds = parens $ vcat ds`.
+    let par = match sugg.len() {
+        0 => crate::common::pretty::empty(),
+        1 => parens(sugg.pop().expect("one")),
+        _ => parens(vcat(sugg)),
+    };
+    // `prettyNotInScopeNames True suggestion [x]`.
+    let name = fsep([text(&s), text("at").beside_sp(text(x.range().to_string())), nest(2, par)]);
+    render(&vcat([fsep(pwords("Not in scope:")), nest(2, name)]))
 }
 
 /// `prettyWarning (ModuleDoesntExport m names modules xs)`
@@ -3810,21 +3850,23 @@ fn module_doesnt_export_message(
     modules_in_scope: Vec<CName>,
     missing: Vec<crate::concrete::ImportedName>,
 ) -> String {
-    use crate::common::ImportedName as I;
-    let mut out = format!("The module {m} doesn't export the following:");
+    use crate::common::pretty::{fsep, nest, parens, pwords, render, text, vcat};
+    let mut head = pwords("The module");
+    head.push(text(m.to_string()));
+    head.extend(pwords("doesn't export the following:"));
+    let mut out = vec![fsep(head)];
     let (ys, ms): (Vec<_>, Vec<_>) =
-        missing.into_iter().partition(|x| matches!(x, I::ImportedName(_)));
+        missing.into_iter().partition(|x| matches!(x, crate::common::ImportedName::ImportedName(_)));
     for (xs, inscope) in [(ys, &names_in_scope), (ms, &modules_in_scope)] {
-        for x in xs {
+        // `prettyNotInScopeNames False suggestion xs`.
+        let lines = xs.into_iter().map(|x| {
             let n = crate::common::from_imported_name(x.clone());
-            out.push_str("\n  ");
-            out.push_str(&pretty_imported_name(&x));
-            if let Some(s) = did_you_mean(inscope, &n) {
-                out.push_str(&format!(" ({s})"));
-            }
-        }
+            let sugg = did_you_mean(inscope, &n).map_or_else(crate::common::pretty::empty, parens);
+            fsep([text(pretty_imported_name(&x)), sugg])
+        });
+        out.push(nest(2, vcat(lines)));
     }
-    out
+    render(&vcat(out))
 }
 
 #[cfg(test)]

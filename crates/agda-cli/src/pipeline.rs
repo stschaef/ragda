@@ -926,7 +926,10 @@ pub fn run(inv: &Invocation) -> Outcome {
             // [`scope_check`] has already put its own fatal warnings in
             // front of `text`; the parser's precede those.
             #[cfg(feature = "scope")]
-            let text = with_fatal_warnings(inv, &parse_warnings, text);
+            let text = match scope_failure_text(inv, &parse_warnings, text) {
+                Ok(t) => t,
+                Err(why) => return Outcome::unsupported(Stage::ScopeCheck, why),
+            };
             return Outcome::Failed {
                 text,
                 error: AgdaError::TCMError,
@@ -1502,7 +1505,66 @@ fn benign_warnings(
     }
     let imports = IMPORT_BLOCKS.with(|b| std::mem::take(&mut *b.borrow_mut()));
     let reported = REPORTED_BLOCKS.with(|b| std::mem::take(&mut *b.borrow_mut()));
+    // An interaction load that failed shows its warnings in the error
+    // buffer, under the error (`prettyInfoError`), not before it on stdout.
+    if inv.ragda.interaction_load {
+        if let Outcome::Failed { text, error } = out {
+            match crate::warnings::interaction_error_warnings(
+                &inv.agda.pragma_options,
+                parse,
+                &c.warnings,
+                tc,
+                &imports,
+                &reported,
+            ) {
+                Ok(ws) => INTERACTION_ERROR_WARNINGS.with(|w| *w.borrow_mut() = ws),
+                Err(why) => return Outcome::unsupported(Stage::TypeCheck, why),
+            }
+            return Outcome::Failed { text, error };
+        }
+    }
     crate::warnings::on_success_with_imports(&inv.agda.pragma_options, parse, &c.warnings, tc, &imports, &reported, out)
+}
+
+thread_local! {
+    /// The main file's `(optShowImplicit, optShowIrrelevant)`, once its
+    /// pragma options are read.
+    static LOAD_PRAGMA_STATUS: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Take (and clear) the main file's show flags (see [`LOAD_PRAGMA_STATUS`]).
+pub fn take_load_pragma_status() -> Option<(bool, bool)> {
+    LOAD_PRAGMA_STATUS.with(|p| p.take())
+}
+
+thread_local! {
+    /// The scope checker's warnings when it stopped on an error, for
+    /// [`scope_failure_text`].
+    static SCOPE_FAILURE_WARNINGS: std::cell::RefCell<Option<Vec<agda_syntax::scope::monad::ScopeWarning>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    /// The range of the last scope error rendered ([`scope_diagnostic`]),
+    /// with its intervals, for the interaction load's error highlighting.
+    static SCOPE_ERROR_RANGE: std::cell::RefCell<Option<agda_syntax::position::Range>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Take (and clear) the range of the last scope error rendered.
+pub fn take_scope_error_range() -> Option<agda_syntax::position::Range> {
+    SCOPE_ERROR_RANGE.with(|r| r.borrow_mut().take())
+}
+
+thread_local! {
+    /// The warnings of the last interaction load that failed, for its error
+    /// buffer: [`crate::warnings::interaction_error_warnings`].
+    static INTERACTION_ERROR_WARNINGS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Take (and clear) the warnings the last failed interaction load listed
+/// with its error.
+pub fn take_interaction_error_warnings() -> Option<String> {
+    INTERACTION_ERROR_WARNINGS.with(|w| w.borrow_mut().take())
 }
 
 #[cfg(not(feature = "scope"))]
@@ -3622,6 +3684,13 @@ fn scope_check(
 ) -> Result<Checked, Scoped> {
     use agda_syntax::scope::monad::{ScopeError, ScopeM};
     use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+    // The file's own `--show-implicit`/`--show-irrelevant`, set before
+    // anything is checked: a failed interaction load's status shows them.
+    #[cfg(feature = "typecheck")]
+    if inv.ragda.interaction_load && REPLAY.with(|r| r.borrow().is_none()) {
+        let f = print_flags_of(&importer_options);
+        LOAD_PRAGMA_STATUS.with(|p| p.set(Some((f.show_implicit, f.show_irrelevant))));
+    }
 
     // `certifying`, not `new`: the resolver has to be able to read each module
     // it loads under that module's own `{-# OPTIONS #-}` and to compare them
@@ -3976,13 +4045,12 @@ fn scope_check(
             Err(Scoped::Rendered(import_error.map(|d| d.to_string()).unwrap_or_default()))
         }
         // Not a gap in the port: this file really is ill-scoped.
-        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
-            with_fatal_warnings(
-                inv,
-                &warnings,
-                scope_diagnostic(&e, error_call.as_ref()).to_string(),
-            ),
-        )),
+        // The warnings raised before it are the caller's to print, with the
+        // parser's ([`scope_failure_text`]).
+        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
+            SCOPE_FAILURE_WARNINGS.with(|w| *w.borrow_mut() = Some(warnings.clone()));
+            Err(Scoped::Rendered(scope_diagnostic(&e, error_call.as_ref()).to_string()))
+        }
         Err(ScopeError::Unsupported(_, what)) => Err(Scoped::Incomplete(format!(
             "{what} (agda_syntax::translation::concrete_to_abstract)"
         ))),
@@ -4265,6 +4333,60 @@ pub(crate) fn root_name_module(input: &std::path::Path) -> String {
 /// by [`fatal_warnings`] on the success path, which is where they were being
 /// handled before and where they can also see [`Checked`].
 #[cfg(feature = "scope")]
+/// The text a run that stopped on a scope error prints: `runTCMPrettyErrors`
+/// (`Main.hs:461`) prints `getAllWarningsOfTCErr` before the error, every
+/// warning accumulated up to it (benign ones too) in `Ord TCWarning` order;
+/// an interaction load lists them under the error instead
+/// ([`INTERACTION_ERROR_WARNINGS`]).  `parse` are the parser's, raised before
+/// scope checking began; the scope checker's are the ones [`scope_check`]
+/// left in [`SCOPE_FAILURE_WARNINGS`] with the error.
+///
+/// An import that warned contributes its warnings to the same set, and they
+/// are not merged here: a batch run then prints the fatal ones alone, as
+/// before, and an interaction load is not answered.
+#[cfg(feature = "scope")]
+fn scope_failure_text(
+    inv: &Invocation,
+    parse: &[agda_syntax::scope::monad::ScopeWarning],
+    error: String,
+) -> Result<String, String> {
+    let scope = SCOPE_FAILURE_WARNINGS.with(|w| w.borrow_mut().take()).unwrap_or_default();
+    let imports_warned = IMPORT_BLOCKS.with(|b| b.borrow().iter().any(|m| !m.is_empty()))
+        || REPORTED_BLOCKS.with(|b| !b.borrow().is_empty());
+    #[cfg(feature = "warnings")]
+    if !imports_warned {
+        let opts = &inv.agda.pragma_options;
+        let mut ws = crate::warnings::module_report(opts, parse, &scope, &[], None);
+        for n in crate::warnings::fatal(parse, opts).into_iter().chain(crate::warnings::fatal(&scope, opts)) {
+            ws.push(crate::warnings::ReportEntry {
+                key: crate::warnings::file_key(&n.range),
+                range: n.range.clone(),
+                text: crate::warnings::render(&n),
+                name: n.name.to_owned(),
+            });
+        }
+        ws.sort_by(|a, b| crate::warnings::cmp_keyed(&a.keyed(), &b.keyed()));
+        ws.dedup_by(|a, b| crate::warnings::cmp_keyed(&a.keyed(), &b.keyed()) == std::cmp::Ordering::Equal);
+        if inv.ragda.interaction_load {
+            let joined = (!ws.is_empty()).then(|| crate::warnings::join_blocks(&ws));
+            INTERACTION_ERROR_WARNINGS.with(|w| *w.borrow_mut() = joined);
+            return Ok(error);
+        }
+        if ws.is_empty() {
+            return Ok(error);
+        }
+        return Ok(format!("{}\n\n{error}", crate::warnings::join_blocks(&ws)));
+    }
+    let text = with_fatal_warnings(inv, &scope, error);
+    let text = with_fatal_warnings(inv, parse, text);
+    if inv.ragda.interaction_load && imports_warned {
+        return Err("the load stopped on a scope error after an import warned; the error buffer lists \
+                    the import's warnings with it, which are not gathered here"
+            .to_owned());
+    }
+    Ok(text)
+}
+
 fn with_fatal_warnings(
     inv: &Invocation,
     warnings: &[agda_syntax::scope::monad::ScopeWarning],
@@ -4363,6 +4485,7 @@ fn scope_diagnostic(
     call: Option<&agda_syntax::scope::monad::ScopeCall>,
 ) -> Diagnostic {
     let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
+    SCOPE_ERROR_RANGE.with(|r| *r.borrow_mut() = Some(e.range()));
     let message = e.to_string();
     // An empty body is a message this port does not print (see
     // `ScopeError`'s `Display`): the diagnostic is tag-only, and a trail

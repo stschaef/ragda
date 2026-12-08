@@ -950,7 +950,7 @@ pub fn type_error<T>(tc: &mut Tc<'_>, kind: TypeError) -> TCM<T> {
     Err(TCErr::TypeError(Box::new(
         crate::monad::base::TypeErrorData {
             call: tc.env.call.clone(),
-            range: tc.env.cold.range,
+            range: tc.error_cold_range(),
             context,
             checkpoint: tc.env.current_checkpoint,
             site: 0,

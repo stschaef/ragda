@@ -752,7 +752,11 @@ fn hcomp_branch(
         return Ok(None);
     };
     let mut r = CoverResult::leaf(sc.tel.len() as u32);
-    if let Some(cl) = hcomp_clause::create_missing_hcomp_clause(tc, f, old_sc, *x, sc)? {
+    // `createMissingHCompClause f … = setCurrentRange f $ do …`
+    // (`Coverage/Cubical.hs:919`).
+    let fr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(tc.st.terms.qname(f)));
+    let made = tc.trace_range(fr, |tc| hcomp_clause::create_missing_hcomp_clause(tc, f, old_sc, *x, sc))?;
+    if let Some(cl) = made {
         r.generated.push(cl);
     }
     Ok(Some(r))
@@ -1264,7 +1268,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                             "a blocked match with neither a blocking variable nor a blocked result",
                         ));
                     }
-                    split_on_a_variable(tc, f, sc, &on_vars)
+                    split_on_a_variable(tc, f, cs, sc, &on_vars)
                 }
 
                 // We must introduce the remaining arguments before we can
@@ -1277,7 +1281,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                                 "a match blocked on an argument that cannot be introduced",
                             ));
                         }
-                        split_on_a_variable(tc, f, sc, &on_vars)
+                        split_on_a_variable(tc, f, cs, sc, &on_vars)
                     } else {
                         Ok(Step::Retry(sc2))
                     }
@@ -1303,7 +1307,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                         None if final_split => Err(TCErr::NotImplemented(
                             "a match blocked on a path argument whose target is not a path type",
                         )),
-                        None => split_on_a_variable(tc, f, sc, &on_vars),
+                        None => split_on_a_variable(tc, f, cs, sc, &on_vars),
                     }
                 }
 
@@ -1313,7 +1317,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                 // new one "allows copattern catchalls for the sake of further
                 // splitting but they are reported as unreachable".)
                 BlockedOnResult::BlockedOnProj(true) if !final_split => {
-                    split_on_a_variable(tc, f, sc, &on_vars)
+                    split_on_a_variable(tc, f, cs, sc, &on_vars)
                 }
 
                 // All clauses have an unsplit copattern: split the *result*.
@@ -1363,7 +1367,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                             r.add_missing(sc.tel.clone(), from_split_patterns(&sc.pats));
                             Ok(Step::Leaf(r))
                         }
-                        None => split_on_a_variable(tc, f, sc, &on_vars),
+                        None => split_on_a_variable(tc, f, cs, sc, &on_vars),
                     }
                 }
             }
@@ -1378,6 +1382,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
 fn split_on_a_variable(
     tc: &mut Tc<'_>,
     f: QNameId,
+    cs: &[Clause],
     sc: &SplitClause,
     bs: &[r#match::BlockingVar],
 ) -> TCM<Step> {
@@ -1407,8 +1412,13 @@ fn split_on_a_variable(
                     // its verdict, `CannotCreateMissingClause`, a type error
                     // outside `altM1`, so never a reason to try another
                     // variable.
+                    // It runs under `createMissingHCompClause`'s
+                    // `setCurrentRange f` (`Coverage/Cubical.hs:919`).
                     if let Some(ob) = &cov.hcomp_obligation {
-                        split::discharge_hcomp_obligation(tc, sc, ob)?;
+                        let fr = crate::monad::base::CallRange::of(
+                            agda_syntax::position::HasRange::range(tc.st.terms.qname(f)),
+                        );
+                        tc.trace_range(fr, |tc| split::discharge_hcomp_obligation(tc, sc, ob))?;
                     }
                     return Ok(Step::Descend {
                         arg: cov.split_arg,
@@ -1456,16 +1466,56 @@ fn split_on_a_variable(
         // `Nothing`: a blocked unification is a pattern violation here
         // ([`split::split`]), never this reason.
         Some(TCErr::NotImplemented(why)) if why == split::CERTIFIED_UNIFICATION_STUCK => {
-            crate::rules::type_error(
+            let e = crate::rules::type_error::<()>(
                 tc,
                 crate::monad::base::TypeError::SplitError(
                     crate::monad::base::SplitError::UnificationStuck(None),
                 ),
             )
+            .unwrap_err();
+            Err(with_range_of_candidate_clauses(tc, cs, sc, e))
         }
-        Some(e) => Err(e),
+        Some(e) => Err(with_range_of_candidate_clauses(tc, cs, sc, e)),
         None => Err(TCErr::NotImplemented("no blocking variable could be split")),
     }
+}
+
+/// `withRangeOfCandidateClauses` (`Coverage.hs:357-374`, issue #3966):
+/// `splitError` raises its `SplitError` under `setCurrentRange cands`, the
+/// left-hand sides (`getRange = clauseLHSRange`) of the clauses whose match
+/// against the split clause is not `No`.
+///
+/// Here `split` hands back an error already built where it was raised, so
+/// its position is replaced by the one `typeError` would read at that
+/// `setCurrentRange`.  Only a `SplitError`, which upstream builds at this
+/// point, is moved; anything else propagated out of `split` with its own
+/// range, and keeps it.  Should matching fail, the error is left as it was.
+#[cold]
+fn with_range_of_candidate_clauses(
+    tc: &mut Tc<'_>,
+    cs: &[Clause],
+    sc: &SplitClause,
+    mut e: TCErr,
+) -> TCErr {
+    if !recoverable_split_error(&e) {
+        return e;
+    }
+    let mut cands = agda_syntax::position::Range::None;
+    for c in cs {
+        match r#match::match_clause(tc, &sc.pats, c) {
+            Ok(Match::No) => {}
+            Ok(_) => cands = cands.fuse(&c.lhs_range),
+            Err(_) => return e,
+        }
+    }
+    if let TCErr::TypeError(d) = &mut e {
+        let _ = tc.trace_range(crate::monad::base::CallRange::of(cands), |tc| {
+            d.call = tc.env.call.clone();
+            d.range = tc.error_cold_range();
+            Ok(())
+        });
+    }
+    e
 }
 
 /// Is `e` one of upstream's `SplitError`s, the `Left` that `altM1` in

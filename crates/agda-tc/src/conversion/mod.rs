@@ -282,7 +282,7 @@ pub fn conv_error(tc: &mut Tc<'_>, what: &'static str) -> TCM<()> {
     }
     Err(TCErr::TypeError(Box::new(TypeErrorData {
         call: tc.env.call.clone(),
-        range: tc.env.cold.range,
+        range: tc.error_cold_range(),
         context: crate::monad::context::ContextId::EMPTY,
         checkpoint: tc.env.current_checkpoint,
         site: 0,
@@ -311,7 +311,7 @@ pub fn conv_error(tc: &mut Tc<'_>, what: &'static str) -> TCM<()> {
 fn raise_conv(tc: &mut Tc<'_>, kind: TypeError) -> TCM<()> {
     Err(TCErr::TypeError(Box::new(TypeErrorData {
         call: tc.env.call.clone(),
-        range: tc.env.cold.range,
+        range: tc.error_cold_range(),
         context: crate::monad::context::ContextId::EMPTY,
         checkpoint: tc.env.current_checkpoint,
         site: 0,
@@ -407,7 +407,7 @@ pub fn fail_conversion(
         let ty = tc.st.terms.promote_ty(Type { sort: s0, term: t });
         return Err(TCErr::TypeError(Box::new(TypeErrorData {
             call: tc.env.call.clone(),
-            range: tc.env.cold.range,
+            range: tc.error_cold_range(),
             context: crate::monad::context::ContextId::EMPTY,
             checkpoint: tc.env.current_checkpoint,
             site: 0,
@@ -446,7 +446,7 @@ pub fn fail_conversion(
     };
     Err(TCErr::TypeError(Box::new(TypeErrorData {
         call: tc.env.call.clone(),
-        range: tc.env.cold.range,
+        range: tc.error_cold_range(),
         context: crate::monad::context::ContextId::EMPTY,
         checkpoint: tc.env.current_checkpoint,
         site,

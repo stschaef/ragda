@@ -1827,16 +1827,20 @@ impl<S: TokenSource> Parser<S> {
             Some(e) => self.expr4_tail(ru, e)?,
             None => self.expr4(ru)?,
         };
-        let body = if let Some(colon) = self.try_sym(Sym::SymColon)? {
+        // `getRange ($1,$2,$3)` (`Paren`, `HiddenArg`, `TBind`, …): the
+        // brackets and everything between them.
+        let (body, inner) = if let Some(colon) = self.try_sym(Sym::SymColon)? {
             let t = self.expr(ru)?;
-            GroupBody::Typed(e, Some(colon.start), t)
+            let inner = e.range().fuse(&colon.range()).fuse(&t.range());
+            (GroupBody::Typed(e, Some(colon.start), t), inner)
         } else {
-            GroupBody::Expr(e)
+            let inner = e.range();
+            (GroupBody::Expr(e), inner)
         };
         let close = self.group_close(kind)?;
         Ok(Group {
             kind,
-            range: open.fuse(&close),
+            range: open.fuse(&inner).fuse(&close),
             open,
             close,
             attrs,

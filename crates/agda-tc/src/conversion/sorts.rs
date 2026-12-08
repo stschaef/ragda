@@ -1340,7 +1340,7 @@ fn invalid_type_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<()> {
     let p = tc.st.terms.promote(t);
     Err(TCErr::TypeError(Box::new(TypeErrorData {
         call: tc.env.call.clone(),
-        range: tc.env.cold.range,
+        range: tc.error_cold_range(),
         context: crate::monad::context::ContextId::EMPTY,
         checkpoint: tc.env.current_checkpoint,
         site: 0,
