@@ -358,7 +358,7 @@ fn encode_response_(
             "RunningInfo",
             vec![
                 ("debugLevel", Value::Number(i64::from(*level))),
-                ("message", Value::String(msg.clone())),
+                ("message", Value::String(msg.text.clone())),
             ],
         ),
         Response::Resp_Status(s) => kind("Status", vec![("status", s.to_json())]),

@@ -77,6 +77,8 @@ pub struct FileOptions {
     /// `test/interaction/Issue5250/Issue5250.agda-lib`, which is literally
     /// `flags:` with no words, still leaves this at zero.
     pub count: usize,
+    /// `optVerbose` after the pragmas, on top of the command line's.
+    pub verbose: Vec<(Vec<String>, u32)>,
     /// **The whole record**, after the command line and then the file's
     /// pragmas, as `checkPragmaOptions` left it.
     ///
@@ -536,6 +538,7 @@ pub fn read(
     // (`agda_tc::monad::options::PragmaOptions::crash_proj_like`); a run that
     // never reaches the guarded code is unaffected, as upstream.
     out.crash_when = crate::options::crash_when_sites(&verbosity);
+    out.verbose = verbosity;
     Ok(out)
 }
 

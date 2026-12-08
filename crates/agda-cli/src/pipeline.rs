@@ -1056,6 +1056,28 @@ pub fn run(inv: &Invocation) -> Outcome {
     errs.dedup_by(|a, b| a.0.intervals() == b.0.intervals() && a.1 == b.1);
     tc_warnings.extend(error_warnings);
     let out = benign_warnings(inv, &parse_warnings, &checked, &tc_warnings, out);
+    // The main module's own report, for an interaction load that checked it
+    // to the end (`crate::warnings::settle_module_report`).
+    #[cfg(feature = "warnings")]
+    let out = match out {
+        // `alwaysReportSDoc "warning" 1`: not printed below verbosity 1 at
+        // `warning` (the test suites' `-v0`, or the module's own).
+        out @ (Outcome::Ok { .. } | Outcome::Goals(_)) if inv.ragda.interaction_load && module_verbosity_at(inv, &["warning"]) < 1 => {
+            let _ = crate::warnings::take_module_report();
+            out
+        }
+        out @ (Outcome::Ok { .. } | Outcome::Goals(_)) if inv.ragda.interaction_load => {
+            let main = agda_syntax::top_level_module_name::hash_dotted_module_name(&own_dotted(abs.as_path(), &module)).0;
+            match crate::warnings::settle_module_report(main) {
+                Ok(()) => out,
+                Err(why) => Outcome::unsupported(Stage::TypeCheck, why),
+            }
+        }
+        out => {
+            let _ = crate::warnings::take_module_report();
+            out
+        }
+    };
     with_error_warnings(out, errs.into_iter().map(|(_, t)| t).collect())
 }
 
@@ -1147,6 +1169,20 @@ fn interaction_error_warnings(
     c: &mut NoChecked,
 ) -> Option<Vec<crate::warnings::Named>> {
     match *c {}
+}
+
+/// [`crate::verbosity_at`] under the main module's own pragmas
+/// ([`crate::options::RagdaOptions::module_verbose`]).
+#[cfg(feature = "warnings")]
+fn module_verbosity_at(inv: &Invocation, key: &[&str]) -> u32 {
+    match &inv.ragda.module_verbose {
+        Some(v) => {
+            let mut i = inv.clone();
+            i.agda.pragma_options.verbose = v.clone();
+            crate::verbosity_at(&i, key)
+        }
+        None => crate::verbosity_at(inv, key),
+    }
 }
 
 /// The scope checker's error warnings after which an interaction load goes
@@ -1802,6 +1838,18 @@ fn replayed_interface(
             crate::iface::show(&crate::iface::path_for(input))
         ),
     );
+    // `loadInterfaceFile`'s `reportWarningsForModule x $ iWarnings i`
+    // (`Imports.hs:1057`).  The recorded list is every warning of the
+    // writing load, which, as a load with goals or a warned import writes no
+    // answer, are this module's own; the report keeps those of its file.
+    // `alwaysReportSDoc "warning" 1`, as for a checked module.
+    crate::warnings::set_module_own(if module_verbosity_at(inv, &["warning"]) < 1 { Vec::new() } else { report.clone() });
+    if let Err(why) = crate::warnings::settle_module_report(
+        agda_syntax::top_level_module_name::hash_dotted_module_name(&own_dotted(input, m)).0,
+    ) {
+        crate::trace(inv, &format!("import.iface: {why}"));
+        return None;
+    }
     let f = print_flags_of(importer_options);
     crate::warnings::set_interaction_warnings(crate::warnings::interaction_rendering(&report));
     REPLAYED.with(|r| {
@@ -3321,6 +3369,7 @@ fn file_options(
     inv.ragda.unhonoured.extend(opts.unhonoured);
     inv.ragda.dropped_pragma_words.extend(opts.dropped);
     inv.ragda.option_warnings.extend(opts.option_warnings);
+    inv.ragda.module_verbose = Some(crate::options::Verbosity(opts.verbose));
     Ok((inv, tc, importer))
 }
 

@@ -86,11 +86,12 @@ pub fn lispify_response_with(
 
         Response::Resp_ClearRunningInfo => clear_running_info(),
 
+        // `displayRunningInfo docTree <$> wantBufferHighlighting`.
         Response::Resp_RunningInfo(n, msg) => {
             if *n <= 1 {
-                display_running_info(msg)
+                display_running_info(msg, buffer_hl)
             } else {
-                display_verbose_info(msg)
+                display_verbose_info(&msg.text)
             }
         }
 

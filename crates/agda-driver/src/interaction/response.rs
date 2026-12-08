@@ -76,8 +76,10 @@ pub enum Response {
     Resp_DisplayInfo(DisplayInfo),
     /// `Resp_RunningInfo debugLevel message`.
     ///
-    /// Upstream the message is a `DocTree`; see the module docs.
-    Resp_RunningInfo(i32, String),
+    /// Upstream the message is a `DocTree`; here its text with the regions
+    /// that are known (`reportWarningsForModule`'s warning headers), as for
+    /// the info buffers.
+    Resp_RunningInfo(i32, agda_syntax::common::pretty::AnnText),
     Resp_ClearRunningInfo,
     /// Clear highlighting of the given kind.
     Resp_ClearHighlighting(TokenBased),

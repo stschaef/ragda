@@ -77,7 +77,7 @@ mod loaded;
 
 use agda_driver::interaction::agda_top;
 use agda_driver::interaction::interaction_top::{
-    FileLoader, LoadResult, LoadedHandle, Replayed, Session, StoredHighlighting,
+    FileLoader, LoadResult, LoadedHandle, ModuleReport, Replayed, Session, StoredHighlighting,
 };
 use crate::options::Invocation;
 use crate::pipeline::Outcome;
@@ -102,6 +102,22 @@ pub struct PipelineLoader {
     /// `iHighlighting` of the imports of the last load asked for so far, by
     /// file.
     import_info: std::collections::BTreeMap<std::path::PathBuf, Replayed>,
+    /// The main module's own warning report of the last load
+    /// ([`FileLoader::take_module_report`]).
+    module_report: Option<ModuleReport>,
+    /// `stDecodedModules`, as far as this session's loads put main modules
+    /// in it: the file and `iSourceHash` of each main module a load checked
+    /// or read without warnings that make it unusable (`getInterface`'s
+    /// `storeDecodedModule`, `Imports.hs:881`).  Such a module is answered
+    /// out of the session by the next load (`loadDecodedModule`), which
+    /// prints no report; one read from its interface file reports it
+    /// (`loadInterfaceFile`).
+    decoded: std::collections::BTreeSet<(std::path::PathBuf, u64)>,
+    /// The library warnings resolving `base`'s library paths raised
+    /// (`crate::libraries::take_library_warnings`): an `argv`-free load
+    /// reuses `base`, and upstream's `setCommandLineOptions'` reads the
+    /// library files, and raises them, again for every load.
+    base_lib_warnings: Vec<String>,
 }
 
 /// The modules the last load visited, as far as this loader knows them.
@@ -201,6 +217,12 @@ impl PipelineLoader {
             visited: Visited::NoLoad,
             last_argv: Vec::new(),
             import_info: std::collections::BTreeMap::new(),
+            module_report: None,
+            decoded: std::collections::BTreeSet::new(),
+            #[cfg(feature = "libraries")]
+            base_lib_warnings: crate::libraries::take_library_warnings(),
+            #[cfg(not(feature = "libraries"))]
+            base_lib_warnings: Vec::new(),
         }
     }
 
@@ -280,6 +302,7 @@ impl PipelineLoader {
             let _ = crate::take_running_info();
             let _ = crate::typecheck::take_highlighting();
             let _ = crate::warnings::take_interaction_warnings();
+            let _ = crate::warnings::take_module_report();
         };
         drain();
         let out = crate::pipeline::run(&inv);
@@ -348,6 +371,10 @@ impl FileLoader for PipelineLoader {
             .collect()
     }
 
+    fn take_module_report(&mut self) -> Option<ModuleReport> {
+        self.module_report.take()
+    }
+
     fn stored_highlighting(&mut self, file: &str) -> StoredHighlighting {
         let key = same_file_key(std::path::Path::new(file));
         let import_hash = match &self.visited {
@@ -389,6 +416,8 @@ impl FileLoader for PipelineLoader {
             std::mem::replace(&mut self.last_argv, argv.to_vec()),
             std::mem::take(&mut self.import_info),
         );
+        #[cfg(feature = "libraries")]
+        let _ = crate::libraries::take_library_warnings();
         // `cmd_load'`'s options ([`PipelineLoader::invocation`]).
         let mut inv = match self.invocation(argv) {
             Ok(i) => i,
@@ -402,6 +431,8 @@ impl FileLoader for PipelineLoader {
         let _ = crate::take_running_info();
         let _ = crate::typecheck::take_highlighting();
         let _ = crate::warnings::take_interaction_warnings();
+        let _ = crate::warnings::take_module_report();
+        self.module_report = None;
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_scope_error_range();
         let _ = crate::pipeline::take_scope_failure_highlighting();
@@ -410,7 +441,30 @@ impl FileLoader for PipelineLoader {
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_load_pragma_status();
 
-        match crate::pipeline::run(&inv) {
+        let outcome = crate::pipeline::run(&inv);
+        // A library file the load read raised a warning (`libToTCM`), which
+        // the load's report and buffers list and this port does not raise.
+        #[cfg(all(feature = "libraries", feature = "warnings"))]
+        {
+            use agda_driver::interaction::options::warnings::WarningName;
+            let mut lib = crate::libraries::take_library_warnings();
+            if argv.is_empty() {
+                lib.extend(self.base_lib_warnings.iter().cloned());
+            }
+            if !lib.is_empty()
+                && crate::warnings::warning_mode(&inv.agda.pragma_options).contains(WarningName::LibUnknownField)
+            {
+                let _ = crate::warnings::take_module_report();
+                return LoadResult::Undecided {
+                    detail: format!(
+                        "a library file raised a warning, which the load reports and this port does \
+                         not raise as a warning: {}",
+                        lib.join("; ")
+                    ),
+                };
+            }
+        }
+        match outcome {
             Outcome::Failed { text, .. } => {
                 if let Some(why) = load_error_not_rendered(&text) {
                     return LoadResult::Undecided { detail: why };
@@ -452,6 +506,7 @@ impl FileLoader for PipelineLoader {
             // rendering the batch success report prints
             // ([`interaction_warnings`]).
             Outcome::Goals(g) => {
+                self.module_report = crate::warnings::take_module_report().map(ModuleReport::Checked);
                 let warnings = interaction_warnings(&g.warnings);
                 // An error warning in the `———— Error ———` block is not kept
                 // for the listings that follow either.
@@ -507,6 +562,12 @@ impl FileLoader for PipelineLoader {
                         files.insert(same_file_key(p), Some(*h));
                     }
                     let main_key = same_file_key(std::path::Path::new(file));
+                    // Read from its interface file, unless the session holds
+                    // it decoded already.
+                    let report = crate::warnings::take_module_report();
+                    if self.decoded.insert((main_key.clone(), r.text_hash)) {
+                        self.module_report = report.map(ModuleReport::Loaded);
+                    }
                     files.insert(main_key, None);
                     self.visited = Visited::Files {
                         files,
@@ -535,6 +596,7 @@ impl FileLoader for PipelineLoader {
                         let _ = crate::take_running_info();
                         let _ = crate::typecheck::take_highlighting();
                         let _ = crate::warnings::take_interaction_warnings();
+                        let _ = crate::warnings::take_module_report();
                         let state = match out {
                             Outcome::Ok { .. } => crate::pipeline::take_loaded_on_success(),
                             _ => None,
@@ -565,10 +627,14 @@ impl FileLoader for PipelineLoader {
                         _ => interaction_warnings(&stdout),
                     };
                     let warned = !warnings.is_empty();
+                    self.module_report = crate::warnings::take_module_report().map(ModuleReport::Checked);
                     let highlighting = crate::typecheck::take_highlighting();
                     let files = crate::pipeline::take_load_files();
                     let visit = crate::pipeline::take_main_visit();
                     self.visited = Visited::of_load(file, files.as_ref(), visit, "the last load recorded no files");
+                    if let Visited::Files { main: Some(m), .. } = &self.visited {
+                        self.decoded.insert((m.path.clone(), m.text_hash));
+                    }
                     let give_hl = loaded::GiveHlContext::of_load(files);
                     LoadResult::Checked {
                         warnings,
@@ -591,9 +657,10 @@ impl FileLoader for PipelineLoader {
 /// benign warnings twice — once as the module finishes
 /// (`reportWarningsForModule`) and once more after
 /// `delimiter "All done; warnings encountered"` (`printAccumulatedWarnings`,
-/// `Agda.Main`).  Neither happens in an interaction load: `Cmd_metas` shows
-/// the warnings once, in the `*All Warnings*` buffer.  So the block after
-/// the delimiter is the list.
+/// `Agda.Main`).  An interaction load sends the first as running info
+/// (`crate::warnings::settle_module_report`, [`ModuleReport`]) and has no
+/// second: `Cmd_metas` shows the warnings once, in the `*All Warnings*`
+/// buffer.  So the block after the delimiter is the list.
 fn interaction_warnings(stdout: &str) -> Vec<String> {
     const DELIM: &str = "———— All done; warnings encountered";
     let body = match stdout.find(DELIM) {

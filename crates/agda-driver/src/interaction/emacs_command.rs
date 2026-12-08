@@ -81,8 +81,8 @@ pub fn clear_running_info() -> Lisp<String> {
 }
 
 /// `displayRunningInfo`.
-pub fn display_running_info(content: &str) -> Lisp<String> {
-    display_info(RUNNING_INFO_HEADER, content, true)
+pub fn display_running_info(content: &AnnText, m: Option<&ModuleToSource>) -> Lisp<String> {
+    display_info_ann(RUNNING_INFO_HEADER, content, true, m)
 }
 
 /// `displayVerboseInfo`.
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn running_info_appends() {
         assert_eq!(
-            pretty_show(&display_running_info("Checking M")),
+            pretty_show(&display_running_info(&"Checking M".into(), None)),
             r#"(agda2-info-action "*Type-checking*" "Checking M" t)"#
         );
     }
