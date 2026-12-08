@@ -1213,6 +1213,8 @@ fn check_rewrite_rule(tc: &mut Tc<'_>, q: QNameId) -> TCM<Checked> {
         rhs,
         ty,
         top: tc.st.tc_name_space,
+        // `setCurrentRange q` (`checkRewriteRule`): the name in the pragma.
+        range: tc.st.side.range(tc.env.cold.range).clone(),
     }))
 }
 

@@ -2019,6 +2019,11 @@ pub struct RewriteRule {
     /// module being checked does not (transitively) import is not used
     /// (#4343, `getFilteredGlobalRewriteRulesFor`, `Monad/Signature.hs:1126`).
     pub top: ModuleNameHash,
+    /// `getRange grName`: the name as written in the `REWRITE` pragma
+    /// (`checkRewriteRule q` keeps the scope checker's occurrence range).
+    /// Read only for `getRange (CheckConfluence rule1 rule2)`.  An imported
+    /// rule's is `noRange`: interfaces do not carry it.
+    pub range: agda_syntax::position::Range,
 }
 
 /* -------------------------------------------------------------------------- */

@@ -2048,7 +2048,10 @@ fn check_fun_def_s_(
     //   checkConfluenceOfClauses confChk name
     // ```
     if let Some(chk) = tc.st.pragma_options().confluence_check {
-        tc.in_top_context(|tc| crate::confluence::check_confluence_of_clauses(tc, chk, qid))?;
+        // `clauseQName name i` keeps `qnameModule name`, and with it the
+        // range its declaration set there.
+        let r = agda_syntax::position::HasRange::range(&name.module_name);
+        tc.in_top_context(|tc| crate::confluence::check_confluence_of_clauses(tc, chk, qid, r))?;
     }
     Ok(())
 }
