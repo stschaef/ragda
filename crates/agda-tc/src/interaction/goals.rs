@@ -1385,6 +1385,30 @@ pub fn render_unsolved_constraints(
                 // original order (`compareAtom`'s `catchConstraint`), so a
                 // `CmpEq` with the blocked side on the right is refused
                 // (oracle row `RejGoalUnsolvedConstraint`).
+                // A side `_F es` whose arguments mention another unsolved
+                // meta, parked on `_F` alone: upstream's failed `assign`
+                // blocks on the arguments' metas as well (`Fail/Issue2993`:
+                // `blocked on any(_B_164, _F_180)`), so this port's blocker
+                // is not the one `agda` prints.
+                if let crate::syntax_internal::Blocker::UnblockOnMeta(b) = &pc.unblocker {
+                    for side in [lhs.get(), rhs.get()] {
+                        let mut tc = Tc::new(st);
+                        let v = with_meta_info(&mut tc, &env, |tc| {
+                            crate::meta_vars::instantiate_full::instantiate_full(tc, side)
+                        })?;
+                        if let crate::syntax_internal::Term::MetaV(h, _) = tc.st.terms.view(v) {
+                            let mut ms = Vec::new();
+                            crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
+                            if h == *b && ms.iter().any(|m| *m != h) {
+                                return Err(ni(
+                                    "printing an unsolved comparison of a meta applied to \
+                                     unsolved metas, parked on the head meta alone (upstream \
+                                     blocks on the arguments' metas too)",
+                                ));
+                            }
+                        }
+                    }
+                }
                 let mut blocked_app = [false; 2];
                 for (k, side) in [lhs.get(), rhs.get()].into_iter().enumerate() {
                     let mut tc = Tc::new(st);
