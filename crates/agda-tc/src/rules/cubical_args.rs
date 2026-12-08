@@ -26,8 +26,8 @@
 //! returns the spine to rebuild the application from.  (Until 2026-11 this
 //! port ran the check on the finished term and kept the argument; the same
 //! "same verdict, later error" reasoning was wrong twice elsewhere,
-//! `checkPath` and `useTargetType`.)  `blockArg`'s `setCurrentRange` on the
-//! argument is not ported: the spine keeps no argument ranges here.
+//! `checkPath` and `useTargetType`.)  `blockArg`'s `setCurrentRange` is on
+//! the checked argument's `caRange`.
 //!
 //! # Deviation: comparison at a partial type
 //!
@@ -68,6 +68,7 @@ pub fn check_cubical_primitive_args(
     tc: &mut Tc<'_>,
     q: QNameId,
     es: &[Elim],
+    rs: &[agda_syntax::position::Range],
 ) -> TCM<Option<Vec<Elim>>> {
     let Some(p) = which(tc, q) else {
         return Ok(None);
@@ -90,15 +91,26 @@ pub fn check_cubical_primitive_args(
         // `typeError $ CubicalPrimitiveNotFullyApplied c`.
         return crate::rules::type_error(tc, TypeError::CubicalPrimitiveNotFullyApplied);
     }
-    let (i, v) = match p {
-        PrimitiveId::PrimComp => check_prim_comp(tc, &vs)?,
-        PrimitiveId::PrimHComp => check_prim_hcomp(tc, &vs)?,
-        PrimitiveId::PrimTrans => check_prim_trans(tc, &vs)?,
-        PrimitiveId::PrimPOr => check_por(tc, &vs)?,
-        PrimitiveId::Prim_glue => check_glue(tc, &vs)?,
-        PrimitiveId::Prim_glueU => check_glue_u(tc, &vs)?,
+    // `blockArg t (rs !!! k) …` is `setCurrentRange (getRange $ rs !!! k)`
+    // around the check: `k` is the index each `check_*` hands [`block_arg`].
+    let k = match p {
+        PrimitiveId::PrimComp | PrimitiveId::PrimHComp => 4,
+        PrimitiveId::PrimTrans => 1,
+        PrimitiveId::PrimPOr | PrimitiveId::Prim_glueU => 5,
+        PrimitiveId::Prim_glue => 7,
         _ => return Ok(None),
     };
+    let r = rs.get(k).cloned().unwrap_or(agda_syntax::position::Range::None);
+    let (i, v) = tc.trace_range(crate::monad::base::CallRange::of(r), |tc| match p {
+        PrimitiveId::PrimComp => check_prim_comp(tc, &vs),
+        PrimitiveId::PrimHComp => check_prim_hcomp(tc, &vs),
+        PrimitiveId::PrimTrans => check_prim_trans(tc, &vs),
+        PrimitiveId::PrimPOr => check_por(tc, &vs),
+        PrimitiveId::Prim_glue => check_glue(tc, &vs),
+        PrimitiveId::Prim_glueU => check_glue_u(tc, &vs),
+        _ => crate::monad::base::impossible(),
+    })?;
+    debug_assert_eq!(i, k);
     let mut es = es.to_vec();
     if let Elim::Apply(info, _) = es[i] {
         es[i] = Elim::Apply(info, v);

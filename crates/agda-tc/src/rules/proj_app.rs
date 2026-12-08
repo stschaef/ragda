@@ -133,14 +133,18 @@ fn check_known_arguments(
     let mut vs = vs;
     let mut t = t;
     for arg in args {
-        // `checkKnownArgument arg vs t`.
+        // `setCurrentRange arg $ checkKnownArgument arg vs t`: the two places
+        // below that can raise run at the argument's range.
+        let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(*arg));
         loop {
             let Some((&v, rest)) = vs.split_first() else {
                 // `typeError $ InvalidProjectionParameter arg`.
-                return crate::rules::type_error(
-                    tc,
-                    crate::monad::base::TypeError::InvalidProjectionParameter,
-                );
+                return tc.trace_range(r, |tc| {
+                    crate::rules::type_error(
+                        tc,
+                        crate::monad::base::TypeError::InvalidProjectionParameter,
+                    )
+                });
             };
             vs = rest;
             // `mustBePi t`.
@@ -166,8 +170,10 @@ fn check_known_arguments(
             t = t_next;
             if fits {
                 // `u <- checkNamedArg arg a; equalTerm a u v`.
-                let u = term::check_named_arg(tc, arg, a_ty)?;
-                crate::conversion::equal_term(tc, a_ty, u, v)?;
+                tc.trace_range(r, |tc| {
+                    let u = term::check_named_arg(tc, arg, a_ty)?;
+                    crate::conversion::equal_term(tc, a_ty, u, v)
+                })?;
                 break;
             }
         }
