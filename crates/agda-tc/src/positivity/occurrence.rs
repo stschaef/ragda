@@ -517,11 +517,18 @@ fn step_and_tail(p: &OccursPath) -> Option<(Step, &OccursPath)> {
 pub struct OccursWhere {
     pub range: Range,
     pub path: OccursPath,
+    /// Not upstream's: this port's names do not carry the range they were
+    /// written at, so an occurrence of a mutual definition `d` records which
+    /// one it is instead, counting from 1 in the traversal order of the part
+    /// of the source its path starts in (`OccGraph::count_occurrence`).  `0`
+    /// for every other edge.  Read only to recover upstream's `range` for the
+    /// highlighting of `NotStrictlyPositive`.
+    pub ordinal: u32,
 }
 
 impl OccursWhere {
     pub fn new(range: Range, path: OccursPath) -> OccursWhere {
-        OccursWhere { range, path }
+        OccursWhere { range, path, ordinal: 0 }
     }
 }
 

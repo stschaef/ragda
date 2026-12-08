@@ -81,7 +81,8 @@ use std::collections::HashMap;
 use agda_utils::SemiRing;
 use agda_utils::graph::scc;
 
-use crate::positivity::occurrence::{Edge, Node, Occurrence, OccursPath, OccursWhere};
+use crate::positivity::occurrence::{Edge, Node, Occurrence, OccursPath, OccursWhere, Step};
+use crate::syntax_internal::QNameId;
 
 /// A dense index into [`OccGraph`]'s node table.
 ///
@@ -105,6 +106,10 @@ pub struct OccGraph {
     /// Set when the traversal that built this graph met something it did not
     /// understand.  See [`Incompleteness`] and [`OccGraph::note_incomplete`].
     incomplete: Vec<Incompleteness>,
+    /// Per mutual definition `d` and part of the source (the definition and
+    /// the first step of the path under it), how many occurrences of `d` the
+    /// traversal met there.  See [`OccursWhere::ordinal`].
+    occurrence_counts: Vec<((QNameId, QNameId, Step), u32)>,
 }
 
 /// Why an [`OccGraph`] is not known to be a faithful over-approximation.
@@ -179,6 +184,30 @@ impl OccGraph {
                 self.succ[s as usize].insert(t, e);
             }
         }
+    }
+
+    /// Count one more occurrence of `d` in the part of the source `region`
+    /// names, and answer its ordinal (from 1).
+    pub fn count_occurrence(&mut self, d: QNameId, region: (QNameId, Step)) -> u32 {
+        let key = (d, region.0, region.1);
+        match self.occurrence_counts.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, n)) => {
+                *n += 1;
+                *n
+            }
+            None => {
+                self.occurrence_counts.push((key, 1));
+                1
+            }
+        }
+    }
+
+    /// How many occurrences of `d` [`OccGraph::count_occurrence`] counted in
+    /// `region`.
+    #[must_use]
+    pub fn occurrence_count(&self, d: QNameId, region: (QNameId, Step)) -> u32 {
+        let key = (d, region.0, region.1);
+        self.occurrence_counts.iter().find(|(k, _)| *k == key).map_or(0, |(_, n)| *n)
     }
 
     /// [`OccGraph::add_edge`] with no witness worth recording.

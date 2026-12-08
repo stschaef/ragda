@@ -465,6 +465,9 @@ pub fn check_data_def(
     cs: &[a::Constructor],
 ) -> TCM<()> {
     let qid = tc.st.terms.intern_qname(name.clone());
+    if let Some(rs) = tc.st.printing.def_name_ranges.as_mut() {
+        rs.insert(qid, agda_syntax::position::HasRange::range(name));
+    }
     // `CheckDataDef (getRange name) …` (`Rules/Data.hs:72`).
     let nr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(name));
     tc.trace_call_ranged(Call::CheckDataDef(qid), nr, |tc| {
@@ -1127,6 +1130,9 @@ pub fn check_constructor(
             let cq = tc.st.terms.intern_qname(ax.name.clone());
             // `getRange (CheckConstructor _ _ _ c) = getRange c` (`Monad/Base.hs:4116`).
             let cr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(con));
+            if let Some(rs) = tc.st.printing.constructor_ranges.as_mut() {
+                rs.insert(cq, agda_syntax::position::HasRange::range(con));
+            }
             tc.trace_call_ranged(Call::CheckConstructor(cq), cr, |tc| {
                 check_constructor_go(tc, d, cq, uc, gamma, tel, s, ax)
             })

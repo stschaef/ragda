@@ -38,6 +38,7 @@ pub mod analysis;
 pub mod check;
 pub mod graph;
 pub mod occurrence;
+pub mod warnings;
 
 use crate::dialect::DialectPolicy;
 use crate::syntax_internal::QNameId;

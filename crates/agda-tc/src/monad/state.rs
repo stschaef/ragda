@@ -2635,6 +2635,19 @@ pub struct PrintSites {
     /// carry.  Kept while [`PrintSites::print_opts`] is set.
     pub def_occurrences:
         Option<rustc_hash::FxHashMap<crate::syntax_internal::QNameId, Vec<agda_syntax::position::Range>>>,
+    /// The range of each data constructor's declaration (`getRange c` of
+    /// `CheckConstructor`), kept beside [`Self::def_occurrences`]: the part
+    /// of the source a `NotStrictlyPositive` occurrence `in the type of the
+    /// constructor c` was written in.
+    pub constructor_ranges:
+        Option<rustc_hash::FxHashMap<crate::syntax_internal::QNameId, agda_syntax::position::Range>>,
+    /// The range of the name a data or record type's *definition* was
+    /// written with (`data D where`), which for a type declared apart is not
+    /// the signature's that its interned name keeps: upstream's `getRange q`
+    /// of the names `checkStrictlyPositive` checks.  Kept beside
+    /// [`Self::def_occurrences`].
+    pub def_name_ranges:
+        Option<rustc_hash::FxHashMap<crate::syntax_internal::QNameId, agda_syntax::position::Range>>,
     /// The calls recorded while a block's call graph is extracted again to
     /// print its `TerminationIssue` (`rules::decl::check_termination`);
     /// `None` on every other run.
