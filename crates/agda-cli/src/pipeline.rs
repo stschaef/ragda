@@ -1579,8 +1579,16 @@ thread_local! {
     static SCOPE_ERROR_RANGE: std::cell::RefCell<Option<agda_syntax::position::Range>> = const { std::cell::RefCell::new(None) };
 }
 
+thread_local! {
+    /// [`agda_syntax::scope::monad::ScopeError::extra_error_ranges`] of the
+    /// last scope error rendered.
+    static SCOPE_ERROR_EXTRA: std::cell::RefCell<Vec<agda_syntax::position::Range>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Take (and clear) the range of the last scope error rendered.
 pub fn take_scope_error_range() -> Option<agda_syntax::position::Range> {
+    SCOPE_ERROR_EXTRA.with(|r| r.borrow_mut().clear());
     SCOPE_ERROR_RANGE.with(|r| r.borrow_mut().take())
 }
 
@@ -4426,6 +4434,21 @@ fn scope_failure_text(
                     }
                     Err(why) => log.refuse(why),
                 }
+                // `extraErrorHighlighting`: `deadcodeHighlighting` of each,
+                // `continuous`.
+                log.extra_error = SCOPE_ERROR_EXTRA
+                    .with(|r| std::mem::take(&mut *r.borrow_mut()))
+                    .into_iter()
+                    .map(|r| {
+                        use agda_syntax::common::aspect::{Aspects, OtherAspect, TokenBased};
+                        let a = Aspects {
+                            other_aspects: [OtherAspect::Deadcode].into_iter().collect(),
+                            token_based: TokenBased::NotOnlyTokenBased,
+                            ..Aspects::default()
+                        };
+                        (r.continuous(), a)
+                    })
+                    .collect();
                 crate::typecheck::request_highlighting(log);
             }
             return Ok(error);
@@ -4544,6 +4567,7 @@ fn scope_diagnostic(
 ) -> Diagnostic {
     let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
     SCOPE_ERROR_RANGE.with(|r| *r.borrow_mut() = Some(e.range()));
+    SCOPE_ERROR_EXTRA.with(|r| *r.borrow_mut() = e.extra_error_ranges());
     let message = e.to_string();
     // An empty body is a message this port does not print (see
     // `ScopeError`'s `Display`): the diagnostic is tag-only, and a trail

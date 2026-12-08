@@ -4081,16 +4081,20 @@ impl<S: TokenSource> Parser<S> {
         let kw = self.expect_kw(Keyword::KwUnquoteDecl)?;
         if let Some(d) = self.try_kw(Keyword::KwData)? {
             let x = self.id()?;
-            let cs = if let Some(c) = self.try_kw(Keyword::KwConstructor)? {
+            let (c, cs) = if let Some(c) = self.try_kw(Keyword::KwConstructor)? {
                 let xs = self.space_ids()?;
-                let _ = c;
-                xs.into_vec()
+                (Some(c), xs.into_vec())
             } else {
-                Vec::new()
+                (None, Vec::new())
             };
             let _ = self.expect_sym(Sym::SymEqual)?;
             let e = self.expr(true)?;
-            let r = fuse_ranges([self.r(kw), self.r(d), e.range()]);
+            // `getRange($1, $2, $5)`, or `getRange($1, $2, $4, $7)` with the
+            // `constructor` keyword (`Parser.y:1464-1465`).
+            let r = match c {
+                None => fuse_ranges([self.r(kw), self.r(d), e.range()]),
+                Some(c) => fuse_ranges([self.r(kw), self.r(d), self.r(c), e.range()]),
+            };
             return Ok(Declaration::UnquoteData(
                 r,
                 Box::new(UnquoteData {

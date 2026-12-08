@@ -1809,25 +1809,31 @@ impl Session {
         // were raised, before the error (the parser's were printed before the
         // running info, in `cmd_load`).
         let scope_stage = match &log {
-            None => Some(Vec::new()),
+            None => Some((Vec::new(), Vec::new())),
             Some(l) if l.scope_stage => {
                 if let Some(why) = &l.refused {
                     return Err(why.clone());
                 }
-                Some(
+                Some((
                     l.scope_warnings
                         .iter()
                         .flat_map(|w| self.unsolved_highlighting(w))
                         .collect::<Vec<Response>>(),
-                )
+                    l.extra_error.clone(),
+                ))
             }
             Some(_) => None,
         };
-        if let Some(chunks) = scope_stage {
-            if message.contains("[ClashingDefinition]") || message.contains("[ShadowedModule]") {
+        if let Some((chunks, extra)) = scope_stage {
+            // `extraErrorHighlighting e`, which the scope stage's log
+            // carries for the two errors that have any.
+            if (message.contains("[ClashingDefinition]") || message.contains("[ShadowedModule]"))
+                && extra.is_empty()
+            {
                 return Err("highlighting the extra ranges of this error is not ported".into());
             }
-            let items = match rendered_error_range(file, message)? {
+            let mut items = extra;
+            items.extend(match rendered_error_range(file, message)? {
                 // The range as raised, when it is the one the header prints
                 // (same outer bounds): its gaps are not painted.
                 Some(r) => {
@@ -1843,7 +1849,7 @@ impl Session {
                 }
                 // `errorHighlighting'` of `noRange` is empty.
                 None => Vec::new(),
-            };
+            });
             return Ok((chunks, Self::convert_builder(&items)));
         }
         // The type checker stopped on the error: an error raised outside the

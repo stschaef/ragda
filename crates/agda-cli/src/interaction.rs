@@ -781,8 +781,9 @@ pub(crate) fn jump_target(rendered: &str) -> Option<(String, u32)> {
 ///   batch run (`--interaction` aside) exits with it as an error.  And this
 ///   port's `[TerminationIssue]` is a bare tag, with the first real error
 ///   of the module possibly elsewhere (`Issue3416`).
-/// * `[ClashingDefinition]` is rendered without upstream's "Previous
-///   definition …" part (`explainWhyInScope`; `Issue8105`).
+/// * A `[ClashingDefinition]` printed without its body: the one upstream
+///   raises with a "Perhaps you meant to write" hint (#4435), which is not
+///   rendered, or one whose previous definition is not located by path.
 fn load_error_not_rendered(rendered: &str) -> Option<String> {
     const NOT_RENDERED: &[&str] = &[
         // `errorWarnings`.
@@ -828,9 +829,19 @@ fn load_error_not_rendered(rendered: &str) -> Option<String> {
         "IllegalDeclarationInDataDefinition",
         "UnknownNamesInFixityDecl",
         "UnknownNamesInPolarityPragmas",
-        // Rendered differently.
-        "ClashingDefinition",
     ];
+    let lines: Vec<&str> = rendered.lines().collect();
+    for (i, l) in lines.iter().enumerate() {
+        if l.ends_with("error: [ClashingDefinition]")
+            && !lines.get(i + 1).is_some_and(|n| n.starts_with("Multiple definitions of"))
+        {
+            return Some(
+                "the load fails with error: [ClashingDefinition], whose body (a hint, or a \
+                 previous definition not located by path) is not rendered"
+                    .to_owned(),
+            );
+        }
+    }
     // The nicifier's `unsafeDeclarationWarning`s (`Concrete/Definitions/
     // Errors.hs:282-296`) are *not* deferred under `--safe`: `niceDecls`
     // partitions them out and raises them as an error on the spot, so the

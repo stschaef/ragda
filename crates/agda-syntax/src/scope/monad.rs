@@ -496,9 +496,134 @@ pub enum ClashingWith {
     AbstractName(Box<AbstractName>),
     /// `ClashingQName`.
     QName(Box<QName>),
+    /// A clash upstream raises with a `Just suggestion` (#4435,
+    /// `scopeCheckDataOrRecSig`): its "Perhaps you meant to write" hint is
+    /// not rendered.
+    Suggested(Box<ClashingWith>),
+}
+
+/// `clashingWith y`, the words after "Multiple definitions of x.":
+///
+/// ```haskell
+/// ClashingAbstractName y ->
+///   pwords "Previous definition" ++ [explainWhyInScope $ whyInScopeDataFromAbstractName x y]
+/// ClashingQName y ->
+///   pwords "Previous definition at" ++ [prettyTCM $ nameBindingSite y]
+/// ```
+///
+/// `None` when it cannot be printed as upstream prints it.
+fn clashing_with_doc(x: &CQName, w: &ClashingWith) -> Option<Vec<crate::common::pretty::Doc>> {
+    use crate::common::pretty::{pwords, text};
+    // `prettyTCM r` of a range: `None` for one whose file is not known by
+    // its path.
+    let range = |r: &Range| -> Option<crate::common::pretty::Doc> {
+        r.file().path()?;
+        let s = r.to_string();
+        (!s.is_empty()).then(|| text(s))
+    };
+    match w {
+        ClashingWith::AbstractName(y) => {
+            let mut ds = pwords("Previous definition");
+            ds.push(explain_why_in_scope_name(x, y, &range)?);
+            Some(ds)
+        }
+        ClashingWith::QName(y) => {
+            let mut ds = pwords("Previous definition at");
+            ds.push(range(&y.name.binding_site)?);
+            Some(ds)
+        }
+        ClashingWith::Suggested(_) => None,
+    }
+}
+
+/// `explainWhyInScope (whyInScopeDataFromAbstractName x y)`
+/// (`Errors.hs:2181`): one name, no variable, no modules.
+fn explain_why_in_scope_name(
+    x: &CQName,
+    a: &AbstractName,
+    range: &dyn Fn(&Range) -> Option<crate::common::pretty::Doc>,
+) -> Option<crate::common::pretty::Doc> {
+    use crate::abstract_syntax::name::WhyInScope;
+    use crate::common::pretty::{nest, sep, text, vcat};
+    let kind = match a.kind {
+        KindOfName::ConName => "constructor",
+        KindOfName::CoConName => "coinductive constructor",
+        KindOfName::FldName => "record field",
+        KindOfName::PatternSynName => "pattern synonym",
+        KindOfName::GeneralizeName => "generalizable variable",
+        KindOfName::DisallowedGeneralizeName => "generalizable variable from let open",
+        KindOfName::MacroName => "macro name",
+        KindOfName::QuotableName => "quotable name",
+        KindOfName::DataName => "data type",
+        KindOfName::RecName => "record type",
+        KindOfName::AxiomName => "postulate",
+        KindOfName::PrimName => "primitive function",
+        KindOfName::FunName | KindOfName::OtherDefName => "defined name",
+    };
+    // `pWhy (nameBindingSite a) (anameLineage a)`, each step a line above
+    // the rest.
+    let mut lines = Vec::new();
+    let mut cur = &a.lineage;
+    loop {
+        match cur {
+            WhyInScope::Defined => {
+                lines.push(text("- its definition at").beside_sp(range(&a.name.name.binding_site)?));
+                break;
+            }
+            // `pWhy r (Opened (C.QName x) w) | isNoName x = pWhy r w`.
+            WhyInScope::Opened(CQName::QName(n), w) if n.is_no_name() => cur = w,
+            WhyInScope::Opened(m, w) | WhyInScope::Applied(m, w) => {
+                let what = if matches!(cur, WhyInScope::Opened(..)) {
+                    "- the opening of"
+                } else {
+                    "- the application of"
+                };
+                lines.push(
+                    text(what)
+                        .beside_sp(text(m.to_string()))
+                        .beside_sp(text("at"))
+                        .beside_sp(range(&m.range())?),
+                );
+                cur = w;
+            }
+        }
+    }
+    let why = vcat(lines);
+    let head = sep([
+        text("* a").beside_sp(text(kind)).beside_sp(text(a.name.to_string())),
+        nest(2, text("brought into scope by")),
+    ]);
+    Some(vcat([
+        text(format!("{x} is in scope as")),
+        nest(2, head.above(nest(2, why))),
+    ]))
 }
 
 impl ScopeError {
+    /// The ranges `extraErrorHighlighting` (`Highlighting/Generate.hs:400`)
+    /// paints as dead code:
+    ///
+    /// ```haskell
+    /// ClashingDefinition _ y _ -> return $ deadcodeHighlighting $ I.nameBindingSite $ clashingQName y
+    /// ShadowedModule x ms      -> deadcodeHighlighting . snd <$> TCM.prettyShadowedModule x ms
+    /// ```
+    ///
+    /// Empty for every other error.
+    pub fn extra_error_ranges(&self) -> Vec<Range> {
+        fn binding_site(w: &ClashingWith) -> Range {
+            match w {
+                ClashingWith::AbstractName(a) => a.name.name.binding_site.clone(),
+                ClashingWith::QName(q) => q.name.binding_site.clone(),
+                ClashingWith::Suggested(w) => binding_site(w),
+            }
+        }
+        match self {
+            ScopeError::ClashingDefinition(_, _, w) => vec![binding_site(w)],
+            ScopeError::ShadowedModule(_, p) => vec![p.range.clone()],
+            _ => Vec::new(),
+        }
+    }
+
     /// The range to report the error at.
     pub fn range(&self) -> Range {
         match self {
@@ -681,8 +806,27 @@ impl std::fmt::Display for ScopeError {
             // `Errors.hs:1443`: "Only record types have constructor names,
             // but x is a <kind>."
             ScopeError::ConstructorNameOfNonRecord(..) => Ok(()),
-            // `Errors.hs:968`: "Previous definition at …" / why in scope.
-            ScopeError::ClashingDefinition(..) => Ok(()),
+            // `Errors.hs:968`:
+            //
+            // ```haskell
+            // ClashingDefinition x y suggestion -> vcat
+            //   [ fsep $ pwords "Multiple definitions of" ++ [ pretty x <> "." ] ++ clashingWith y
+            //   , fromMaybe empty $ fmap hint suggestion
+            //   ]
+            // ```
+            //
+            // The `suggestion` (#4435) is not carried: an error that would
+            // have one ([`ClashingWith::Suggested`]) prints its header only.
+            ScopeError::ClashingDefinition(_, x, w) => match clashing_with_doc(x, w) {
+                Some(d) => {
+                    use crate::common::pretty::{fsep, pwords, render, text};
+                    let mut ds = pwords("Multiple definitions of");
+                    ds.push(text(format!("{x}.")));
+                    ds.extend(d);
+                    write!(f, "{}", render(&fsep(ds)))
+                }
+                None => Ok(()),
+            },
             ScopeError::ClashingModule(..) => Ok(()),
             // `fsep $ pwords "Duplicate definition of module" ++ [prettyTCM x
             // <> "."] ++ pwords "Previous definition of" ++ [help m] ++

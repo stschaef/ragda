@@ -136,6 +136,9 @@ pub struct HighlightLog {
     /// printed before the module is checked (`parseSource`).  Logged only by
     /// a load that stopped at [`HighlightLog::scope_stage`].
     pub parse_warnings: Vec<Vec<(Range, Aspects)>>,
+    /// `extraErrorHighlighting` of the scope error a
+    /// [`HighlightLog::scope_stage`] load stopped on.
+    pub extra_error: Vec<(Range, Aspects)>,
 }
 
 impl HighlightLog {

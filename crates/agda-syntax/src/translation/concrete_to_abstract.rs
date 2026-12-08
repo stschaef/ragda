@@ -6723,7 +6723,7 @@ fn scope_check_data_or_rec_sig(
     // `bindName'' p namekind (generalizedVarsMetadata $ generalizeTelVars ls') x x'`:
     // the definition (when the nicifier split it off, `Inserted`) rebinds the
     // same locals from this metadata (`bindGeneralizablesIfInserted`).
-    sm.bind_name_(
+    let bound = sm.bind_name_(
         access.clone(),
         kind_of_name,
         crate::abstract_syntax::name::NameMetadata {
@@ -6732,7 +6732,35 @@ fn scope_check_data_or_rec_sig(
         },
         x.clone(),
         y.clone(),
-    )?;
+    );
+    // ```haskell
+    // whenJust mErr $ \case
+    //   err@(ClashingDefinition cn an _) | qnameModule (clashingQName an) == qnameModule x' -> do
+    //     resolveName (C.QName x) >>= \case
+    //       DefinedName p ax NoSuffix | anameKind ax == AxiomName -> do
+    //         ...
+    //         typeError $ ClashingDefinition cn an (Just suggestion)
+    // ```
+    //
+    // (#4435.)  The suggestion is marked, not built: its hint is not
+    // rendered.
+    if let Err(ScopeError::ClashingDefinition(at, cn, an)) = bound {
+        use crate::scope::monad::ClashingWith;
+        let clashing_module = match &*an {
+            ClashingWith::AbstractName(a) => Some(a.name.module_name.clone()),
+            ClashingWith::QName(q) => Some(q.module_name.clone()),
+            ClashingWith::Suggested(_) => None,
+        };
+        let suggested = clashing_module.as_ref() == Some(&y.module_name)
+            && matches!(
+                sm.resolve_name(&CQName::QName(x.clone())),
+                Ok(ResolvedName::DefinedName(_, ax, crate::abstract_syntax::Suffix::NoSuffix))
+                    if ax.kind == KindOfName::AxiomName
+            );
+        let an = if suggested { Box::new(ClashingWith::Suggested(an)) } else { an };
+        return Err(ScopeError::ClashingDefinition(at, cn, an));
+    }
+    bound?;
     // # The data/record module is **not** created here
     //
     // `scopeCheckDataOrRecSig` binds only the name.  It is
