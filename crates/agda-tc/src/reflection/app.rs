@@ -54,9 +54,10 @@ enum Wrap {
     Keep,
 }
 
-fn wrap_in(head: a::Expr, e: a::Expr) -> a::Expr {
+/// `A.App (A.defaultAppInfo r) head . defaultNamedArg`.
+fn wrap_in(r: agda_syntax::position::Range, head: a::Expr, e: a::Expr) -> a::Expr {
     a::Expr::App(Box::new(expr::App {
-        info: agda_syntax::info::default_app_info_(),
+        info: agda_syntax::info::default_app_info(r),
         fun: head,
         arg: common::default_named_arg(e),
     }))
@@ -129,7 +130,9 @@ pub fn check_macro_application(
                         &mut a2.thing.thing,
                         a::Expr::Underscore(Box::default()),
                     );
-                    a2.thing.thing = wrap_in(head, e);
+                    // `A.defaultAppInfo (getRange a)`.
+                    let r = agda_syntax::position::HasRange::range(arg);
+                    a2.thing.thing = wrap_in(r, head, e);
                 }
                 macro_args.push(a2);
                 i += 1;
@@ -142,7 +145,13 @@ pub fn check_macro_application(
     }
     let other_args: Vec<NamedArg<a::Expr>> = args[i..].iter().map(|a| (*a).clone()).collect();
     let inner = a::Expr::def(x.clone()).app(macro_args);
+    // `unq = A.App (A.defaultAppInfo $ fuseRange x args) (A.Unquote A.exprNoRange) . defaultNamedArg`.
+    let r = agda_syntax::position::fuse_ranges(
+        std::iter::once(agda_syntax::position::HasRange::range(x))
+            .chain(args.iter().map(|a| agda_syntax::position::HasRange::range(*a))),
+    );
     let unq = wrap_in(
+        r,
         a::Expr::Unquote(Box::new(agda_syntax::info::expr_no_range())),
         inner,
     );

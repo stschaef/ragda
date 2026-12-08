@@ -184,7 +184,11 @@ pub fn check_iapply_confluence_(tc: &mut Tc<'_>, f: QNameId) -> TCM<()> {
     };
     crate::opacity::in_concrete_or_abstract_mode(tc, did, |tc| {
         for cl in &cls {
-            crate::error_pretty::opaque_call_ranged(tc, "CheckIApplyConfluence", crate::monad::base::CallRange::Unknown, |tc| check_iapply_confluence(tc, f, cl))?;
+            // `checkIApplyConfluence`'s `setCurrentRange (clauseLHSRange cl)`
+            // and its `CheckIApplyConfluence (getRange cl) …` call, whose
+            // range is the same (`getRange = clauseLHSRange`).
+            let r = crate::monad::base::CallRange::of(cl.lhs_range.clone());
+            crate::error_pretty::opaque_call_ranged(tc, "CheckIApplyConfluence", r, |tc| check_iapply_confluence(tc, f, cl))?;
         }
         Ok(())
     })

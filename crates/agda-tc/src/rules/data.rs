@@ -780,8 +780,9 @@ pub(crate) fn bind_parameters<R>(
     k: &mut dyn FnMut(&mut Tc<'_>, &Telescope, Type) -> TCM<R>,
 ) -> TCM<R> {
     if npars == 0 {
-        if !ps.is_empty() {
-            return type_error(tc, TypeError::UnexpectedParameter);
+        if let Some(par) = ps.first() {
+            // `setCurrentRange par $ typeError $ UnexpectedParameter par`.
+            return at_par(tc, par, TypeError::UnexpectedParameter);
         }
         return k(tc, acc, t);
     }
@@ -813,7 +814,7 @@ pub(crate) fn bind_parameters<R>(
             a::TypedBinding::TBind(_) => {
                 // The parameter types come from the data *signature*, so a
                 // type signature at the definition site is never expected.
-                return type_error(tc, TypeError::UnexpectedTypeSignatureForParameter);
+                return at_par(tc, par, TypeError::UnexpectedTypeSignatureForParameter);
             }
             // Upstream `__IMPOSSIBLE__`.
             a::TypedBinding::TLet(_) => return crate::monad::base::impossible(),
@@ -822,7 +823,7 @@ pub(crate) fn bind_parameters<R>(
     };
 
     if !common::noinline_eq_modality(&arg.info.modality, &common::default_modality()) {
-        return type_error(tc, TypeError::UnexpectedModalityAnnotationInParameter);
+        return at_par(tc, par, TypeError::UnexpectedModalityAnnotationInParameter);
     }
 
     // `insertImplicit arg (telToList tel)`, specialised to the single domain we
@@ -887,10 +888,17 @@ pub(crate) fn bind_parameters<R>(
     }
     match named {
         // `NoSuchName x`; `want` is already an `ArgName`, which is a `Symbol`.
-        Some(want) => type_error(tc, TypeError::NoParameterOfName(want)),
+        Some(want) => at_par(tc, par, TypeError::NoParameterOfName(want)),
         // `BadImplicits`: e.g. `{x}` against a visible domain.
-        None => type_error(tc, TypeError::UnexpectedParameter),
+        None => at_par(tc, par, TypeError::UnexpectedParameter),
     }
+}
+
+/// `setCurrentRange par $ typeError err`: `bindParameters` reports a bad
+/// binding at the binding.
+fn at_par<R>(tc: &mut Tc<'_>, par: &a::LamBinding, err: TypeError) -> TCM<R> {
+    let r = agda_syntax::position::HasRange::range(par);
+    tc.trace_range(crate::monad::base::CallRange::of(r), |tc| type_error(tc, err))
 }
 
 /// `takeHiddenUntil p`, as a predicate (`Implicit.hs:254-260`): does `p`
@@ -1825,7 +1833,17 @@ fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId) -> TCM<()> {
     match crate::conversion::sorts::leq_sort(tc, sa, s) {
         Err(TCErr::TypeError(_)) => {
             tc.st.rollback(mark);
+            // `traceCall (CheckConArgFitsIn con …)` sets the range only when
+            // `getRange con` is not null; a record's generated constructor
+            // (`simpleName "constructor"`) has none, and the warning is at
+            // the enclosing `CheckRecDef`'s range.
             let r = agda_syntax::position::HasRange::range(tc.st.terms.qname(con));
+            let r = match r {
+                agda_syntax::position::Range::None => {
+                    tc.env_range().unwrap_or(agda_syntax::position::Range::None)
+                }
+                r => r,
+            };
             let range = tc.st.side.intern_range(r);
             tc.st.warn(crate::monad::state::TCWarning {
                 context: None,

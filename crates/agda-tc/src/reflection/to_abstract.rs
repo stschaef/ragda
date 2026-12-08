@@ -206,9 +206,10 @@ fn mk_app(f: a::Expr, info: ArgInfo, e: a::Expr) -> a::Expr {
     }))
 }
 
-/// `mkDef`.
+/// `mkDef (killRange f)`: a reflected name carries no range (upstream kills
+/// it), so nothing checked from it reports at the name's definition.
 fn mk_def(tc: &Tc<'_>, f: QNameId) -> a::Expr {
-    let q: QName = tc.st.terms.qname(f).clone();
+    let q: QName = agda_syntax::position::KillRange::kill_range(tc.st.terms.qname(f).clone());
     // `getConstInfo f`: mode-sensitive.
     match crate::opacity::visible_defn(tc.st, &tc.env, f).as_ref() {
         Some(Defn::Constructor(_)) => {
@@ -265,7 +266,7 @@ pub fn term(tc: &mut Tc<'_>, vars: &mut Vars, t: &RTerm, d: u32) -> TCM<a::Expr>
             apply_elims(tc, vars, f, es, d)
         }
         RTerm::Con(c, es) => {
-            let q = tc.st.terms.qname(*c).clone();
+            let q = agda_syntax::position::KillRange::kill_range(tc.st.terms.qname(*c).clone());
             let f = a::Expr::Con(Box::new(a::name::AmbiguousQName::unambiguous(q)));
             apply_elims(tc, vars, f, es, d)
         }
@@ -446,7 +447,7 @@ fn pattern(
                 let q = pattern(tc, vars, &arg.x, d + 1)?;
                 out.push(common::unnamed_arg(reflected_info(&arg.info), q));
             }
-            let q = tc.st.terms.qname(*c).clone();
+            let q = agda_syntax::position::KillRange::kill_range(tc.st.terms.qname(*c).clone());
             a::Pattern::ConP(Box::new(pat::ConP {
                 info: ConPatInfo::new(common::ConOrigin::ConOCon, pat_no_range(), ConPatLazy::ConPatEager),
                 name: a::name::AmbiguousQName::unambiguous(q),
@@ -470,7 +471,7 @@ fn pattern(
         })),
         P::AbsurdP(_) => a::Pattern::AbsurdP(Box::new(pat_no_range())),
         P::ProjP(f) => {
-            let q = tc.st.terms.qname(*f).clone();
+            let q = agda_syntax::position::KillRange::kill_range(tc.st.terms.qname(*f).clone());
             a::Pattern::ProjP(Box::new(pat::ProjP {
                 info: pat_no_range(),
                 origin: common::ProjOrigin::ProjSystem,

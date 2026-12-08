@@ -1740,11 +1740,11 @@ fn do_prune(
 /// `Data.Nat.DivMod`'s `%-congˡ` — came out relevant, so `assign` could not
 /// put the irrelevant instance variable in its solution and `doPrune`'s
 /// `noConstraints` failed.
-fn in_meta_modality<R>(
+fn in_meta_modality<T>(
     tc: &mut Tc<'_>,
     x: MetaId,
-    k: impl FnOnce(&mut Tc<'_>) -> R,
-) -> R {
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+) -> TCM<T> {
     let m = tc.st.meta(x).info.modality.clone();
     // `newMetaFromOld mv ρ mA = setCurrentRange mv $ …` (`Generalize.hs:726`):
     // the fresh meta has the old one's range.
@@ -1822,16 +1822,34 @@ fn prune_unsolved_metas(
     let refuse = |what: &'static str| -> TCM<()> { Err(TCErr::NotImplemented(what)) };
     // `newMetaFromOld mv ρ mA`: a sort meta for a sort meta, a value meta of
     // type `Aρ` otherwise; the result as a term in the current context.
-    fn new_meta_from_old(tc: &mut Tc<'_>, a: Option<Type>) -> TCM<TermId> {
+    fn new_meta_from_old(tc: &mut Tc<'_>, old: MetaId, a: Option<Type>) -> TCM<TermId> {
         match a {
             None => {
                 let s = crate::meta_vars::new_sort_meta(tc)?;
                 Ok(tc.st.terms.sort_term(Tier::Scratch, s))
             }
-            // `newNamedValueMeta DontRunMetaOccursCheck` (`Generalize.hs:733`).
+            // `newNamedValueMeta DontRunMetaOccursCheck (miNameSuggestion $
+            // mvInfo mv)` (`Generalize.hs:733`): the new meta is named as
+            // the one it replaces (a goal listing prints `_T_23`, not `_23`).
             Some(a) => {
                 let (m, v) = crate::meta_vars::new_value_meta(tc, a)?;
                 crate::meta_vars::dont_run_meta_occurs_check(tc, m);
+                let name = tc.st.meta_aux(tc.st.meta(old).aux).and_then(|x| x.name_suggestion);
+                if let Some(name) = name {
+                    let mut aux = tc.st.meta_aux(tc.st.meta(m).aux).cloned().unwrap_or(MetaAux {
+                        permutation: None,
+                        name_suggestion: None,
+                    });
+                    aux.name_suggestion = Some(name);
+                    tc.st.set_meta_aux(m, aux);
+                }
+                // An inserted implicit's suggestion, which this port keeps
+                // for printing only (`rules::application::inserted_meta`).
+                if let Some(d) = tc.st.display.as_deref_mut() {
+                    if let Some(s) = d.suggestions.get(&old).copied() {
+                        d.suggestions.entry(m).or_insert(s);
+                    }
+                }
                 Ok(v)
             }
         }
@@ -2060,7 +2078,7 @@ fn prune_unsolved_metas(
             let rho = crate::substitute::strengthen_s(&mut tc.st.terms, i, SubstId::ID);
             let a = (!is_sort)
                 .then(|| crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, tt.ty));
-            let u = in_meta_modality(tc, x, |tc| new_meta_from_old(tc, a))?;
+            let u = in_meta_modality(tc, x, |tc| new_meta_from_old(tc, x, a))?;
             let y = match tc.st.terms.view(u) {
                 Term::MetaV(y, _) => y,
                 Term::Sort(s) => match tc.st.terms.view_sort(s) {
@@ -2163,8 +2181,8 @@ fn prune_unsolved_metas(
         let u = in_meta_modality(tc, x, |tc| {
             drop_cxt(tc, |tc| {
                 tc.add_context_tele(&new_cxt, |tc| match new_vars {
-                    Some((vars, _)) => tc.scoped(|e| e.vars = vars, |tc| new_meta_from_old(tc, a_rho)),
-                    None => new_meta_from_old(tc, a_rho),
+                    Some((vars, _)) => tc.scoped(|e| e.vars = vars, |tc| new_meta_from_old(tc, x, a_rho)),
+                    None => new_meta_from_old(tc, x, a_rho),
                 })
             })
         });

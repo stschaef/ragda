@@ -285,7 +285,13 @@ impl std::fmt::Display for ParseError {
                         .char_indices()
                         .nth(30)
                         .map_or(input.len(), |(i, _)| i);
-                    write!(f, "{prev_token}<ERROR>\n{}...", &input[..cut])
+                    // `sep [text $ errPrevToken ++ "<ERROR>", text $ take 30 errInput ++ "..."]`.
+                    use crate::common::pretty::{render, sep, text};
+                    let d: crate::common::pretty::Doc = sep([
+                        text(format!("{prev_token}<ERROR>")),
+                        text(format!("{}...", &input[..cut])),
+                    ]);
+                    write!(f, "{}", render(&d))
                 }
             }
             ParseError::OverlappingTokensError { range } => {

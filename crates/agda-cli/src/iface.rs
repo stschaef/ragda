@@ -484,21 +484,42 @@ fn binary_identity() -> u64 {
 
 /// The directory this run keeps interfaces in, or `None` if it has none.
 ///
-/// `$RAGDA_IFACE_DIR` if set, else `_build` beside the source file. Upstream
-/// picks the project root's `_build/<version>/agda`; we have no library reader
-/// and therefore no project root, so the source's own directory is the closest
-/// honest equivalent, and the environment variable exists so a benchmark can
-/// keep the cache off a read-only or shared tree.
+/// `$RAGDA_IFACE_DIR` if set and not empty, else `toIFile`'s choice: `_build` in the
+/// project root (`findProjectRoot` of the source's directory, the directory
+/// of the `.agda-lib` governing it), or, for a source in no project, `_build`
+/// beside the source.  Upstream's `_build/<version>/agda` becomes
+/// `_build/ragda-<format>`, and the file names in it are keyed by the source's
+/// absolute path ([`driver::interface_path`]), so the sources of a whole
+/// project share the one directory.  The environment variable exists so a
+/// benchmark can keep the cache off a read-only or shared tree.
 ///
 /// The `<version>` component is [`driver::interface_path`]'s job and is the
 /// container's `FORMAT_ID`, so a format bump moves the whole directory instead
 /// of leaving a generation of files to be individually rejected.
 #[must_use]
 pub fn cache_root(source: &Path) -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("RAGDA_IFACE_DIR") {
+    if let Some(d) = std::env::var_os("RAGDA_IFACE_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(d));
     }
-    Some(source.parent()?.join("_build"))
+    let dir = source.parent()?;
+    Some(project_root(dir).unwrap_or_else(|| dir.to_path_buf()).join("_build"))
+}
+
+/// `findProjectRoot dir`, or `None` for no project, or a library file that
+/// cannot be read (which the load reports itself; the interface then stays
+/// beside the source).
+#[cfg(feature = "libraries")]
+fn project_root(dir: &Path) -> Option<PathBuf> {
+    crate::libraries::with_lib_cache(|cache| {
+        agda_driver::interaction::library::find_project_root(dir, cache)
+    })
+    .ok()
+    .flatten()
+}
+
+#[cfg(not(feature = "libraries"))]
+fn project_root(_dir: &Path) -> Option<PathBuf> {
+    None
 }
 
 /// The images an interaction session keeps in memory, by the path each would
@@ -574,7 +595,7 @@ fn cone_is_current(
     module_name: &agda_syntax::concrete::name::QName,
     recorded: &[(String, Hash)],
     unresolved: &[String],
-) -> Result<Vec<(String, PathBuf)>, String> {
+) -> Result<Vec<(String, PathBuf, u64)>, String> {
     let mut paths = Vec::with_capacity(recorded.len());
     let resolver = crate::imports::FileImports::new(&inv.agda.include_paths, input, module_name);
     // The other half of `crate::imports::Imported::source_hash`: a cone
@@ -599,10 +620,11 @@ fn cone_is_current(
             &p,
             c,
         ));
-        if agda_utils::hash::combine_word(hash_text(&text), flags) != *want {
+        let text_hash = hash_text(&text);
+        if agda_utils::hash::combine_word(text_hash, flags) != *want {
             return Err(format!("{name} has changed"));
         }
-        paths.push((name.clone(), p));
+        paths.push((name.clone(), p, text_hash));
     }
     // The other half, and the one that is easy to forget: a module that
     // *failed* to load is also part of what the file was checked against. The
@@ -701,8 +723,9 @@ pub struct Loaded {
     pub highlighting: Option<Vec<u8>>,
     /// The `WARNING_REPORT` section ([`Records::answer_report`]), if any.
     pub report: Option<Vec<u8>>,
-    /// Each module of the recorded cone with the file it resolves to now.
-    pub cone_paths: Vec<(String, PathBuf)>,
+    /// Each module of the recorded cone with the file it resolves to now,
+    /// and `hashText` of that file's text as read.
+    pub cone_paths: Vec<(String, PathBuf, u64)>,
 }
 
 /// Try to answer for this file out of its interface.

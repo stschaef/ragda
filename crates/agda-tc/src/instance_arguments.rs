@@ -1833,7 +1833,24 @@ fn find_instance_at(
                 })
                 .collect();
             let a = tc.st.terms.promote_ty(t);
-            crate::rules::type_error(tc, TypeError::InstanceNoCandidate(a, names))
+            // ```haskell
+            // -- #3676: Sort the candidates based on the size of the range for the errors and
+            // --        set the range of the full error to the range of the most precise candidate
+            // --        error.
+            // let sortedErrs = List.sortBy (compare `on` precision) errs
+            //       where precision (_, err) = maybe infinity iLength $ rangeToInterval $ getRange err
+            // setCurrentRange (take' 1 $ map' snd sortedErrs) $ typeError $ InstanceNoCandidate …
+            // ```
+            let ranges: Vec<agda_syntax::position::Range> =
+                errs.iter().map(|(_, e)| tc_err_range(tc, e)).collect();
+            let best = ranges
+                .iter()
+                .min_by_key(|r| r.to_interval().map_or(u32::MAX, |i| i.length()))
+                .cloned()
+                .unwrap_or(agda_syntax::position::Range::None);
+            tc.trace_range(crate::monad::base::CallRange::of(best), |tc| {
+                crate::rules::type_error(tc, TypeError::InstanceNoCandidate(a, names))
+            })
         }
         1 => {
             // The unique survivor, re-run above: solve.
@@ -1934,6 +1951,23 @@ enum YesNo {
 /// futile and exponential.  That is `None` here too: the caller re-parks
 /// the candidates unrefined.
 type Checked = (Vec<(Candidate, TCErr)>, Vec<(Candidate, TermId)>);
+
+/// `getRange err` of a candidate's error: a type error's `envRange` where it
+/// was raised (its own range when set, else its call chain's), `noRange`
+/// for anything else or a chain whose range this port does not compute.
+fn tc_err_range(tc: &Tc<'_>, e: &TCErr) -> agda_syntax::position::Range {
+    match e {
+        TCErr::TypeError(d) => {
+            let own = tc.st.side.range(d.range);
+            if !matches!(own, agda_syntax::position::Range::None) {
+                return own.clone();
+            }
+            crate::monad::base::call_chain_range(tc.st, d.call.as_deref())
+                .unwrap_or(agda_syntax::position::Range::None)
+        }
+        _ => agda_syntax::position::Range::None,
+    }
+}
 
 fn check_candidates(
     tc: &mut Tc<'_>,

@@ -950,7 +950,7 @@ pub fn type_error<T>(tc: &mut Tc<'_>, kind: TypeError) -> TCM<T> {
     Err(TCErr::TypeError(Box::new(
         crate::monad::base::TypeErrorData {
             call: tc.env.call.clone(),
-            range: tc.env.cold.range,
+            range: tc.error_cold_range(),
             context,
             checkpoint: tc.env.current_checkpoint,
             site: 0,
@@ -1026,7 +1026,11 @@ pub fn expand_pattern_synonyms(
     };
     match r {
         Ok(ps) => Ok(ps),
-        Err(e) => pat_syn_error(tc, e),
+        // `A.PatternSynP i x as -> setCurrentRange i $ do …`
+        // (`TypeChecking/Patterns/Abstract.hs:69`).
+        Err((r, e)) => {
+            tc.trace_range(crate::monad::base::CallRange::of(r), |tc| pat_syn_error(tc, e))
+        }
     }
 }
 

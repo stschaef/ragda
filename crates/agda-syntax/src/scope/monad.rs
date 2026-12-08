@@ -133,11 +133,16 @@ pub enum ScopeError {
     /// `AmbiguousModule`.
     AmbiguousModule(CQName, List1<ModuleName>),
     /// `ConstructorNameOfNonRecord`.
-    ConstructorNameOfNonRecord(Box<ResolvedName>),
-    /// `ClashingDefinition`.
-    ClashingDefinition(CQName, Box<ClashingWith>),
+    ///
+    /// The range is the name looked up: `resolveName'` raises it under
+    /// `setCurrentRange x`.
+    ConstructorNameOfNonRecord(Range, Box<ResolvedName>),
+    /// `ClashingDefinition`, and the range it is reported at: upstream's
+    /// `typeError` reads `envRange`, which [`ScopeM::error_range`] mirrors.
+    ClashingDefinition(Range, CQName, Box<ClashingWith>),
     /// `ClashingModule`.
-    ClashingModule(ModuleName, ModuleName),
+    /// The range is `envRange` at the `typeError` ([`ScopeM::error_range`]).
+    ClashingModule(Range, ModuleName, ModuleName),
     /// `ShadowedModule x ms`, with what `prettyShadowedModule` reads off the
     /// scope at the raise point (see [`ShadowedPrevious`]).
     ShadowedModule(CName, Box<ShadowedPrevious>),
@@ -155,7 +160,9 @@ pub enum ScopeError {
     MissingDataOrRecSignature(Range, bool, CName),
     /// `CopatternHeadNotProjection x`: the head of a copattern resolves, but
     /// not to a field (`ConcreteToAbstract.hs:3777`).
-    CopatternHeadNotProjection(CQName),
+    ///
+    /// The range is `envRange`: the left-hand side (`ScopeCheckLHS`).
+    CopatternHeadNotProjection(Range, CQName),
     /// `DeclarationsAfterTopLevelModule`.
     DeclarationsAfterTopLevelModule(Range),
     /// `IllegalDeclarationBeforeTopLevelModule`.
@@ -197,7 +204,9 @@ pub enum ScopeError {
     /// see whether the two occurrences are provably equal.  The four places
     /// `ConcreteToAbstract` checks are a binder's pattern, a `let` pattern
     /// binding, a pattern synonym, and a `with`/`rewrite` pattern.
-    RepeatedVariablesInPattern(List1<CName>),
+    ///
+    /// The range is upstream's `envRange` at the `typeError`.
+    RepeatedVariablesInPattern(Range, List1<CName>),
     /// `NotAllowedInDotPatterns`.
     NotAllowedInDotPatterns(Range, NotAllowedInDotPatterns),
     /// `InvalidPattern`: this concrete pattern is not a pattern at all.
@@ -240,7 +249,8 @@ pub enum ScopeError {
     PatternSynonymArgumentShadows(ConstructorOrPatternSynonym, CName, List1<AbstractName>),
     /// `UnboundVariablesInPatternSynonym`: the right-hand side binds a
     /// variable that is not one of the parameters.
-    UnboundVariablesInPatternSynonym(List1<Name>),
+    /// The range is the `envRange` it is raised in: the declaration.
+    UnboundVariablesInPatternSynonym(Range, List1<Name>),
     /// `expandPatternSynonyms` failed while scope-checking a pattern synonym
     /// definition (`ConcreteToAbstract.hs:2239`): one of
     /// `BadArgumentsToPatternSynonym`, `TooFewArgumentsToPatternSynonym` or
@@ -249,9 +259,12 @@ pub enum ScopeError {
     PatternSynonymExpansion(Range, crate::abstract_syntax::pattern_synonyms::PatSynError),
 
     /// `DuplicateConstructors`: two constructors of one data type share a name.
-    DuplicateConstructors(List1<CName>),
+    /// The range is `setCurrentRange bad`: every occurrence of a
+    /// duplicated name.
+    DuplicateConstructors(Range, List1<CName>),
     /// `DuplicateFields`: two fields of one record share a name.
-    DuplicateFields(List1<CName>),
+    /// The range is `setCurrentRange bad`, as for `DuplicateConstructors`.
+    DuplicateFields(Range, List1<CName>),
     /// `PrivateRecordField`: `private` in front of a `field`.
     PrivateRecordField(Range),
     /// `NotValidBeforeField`: a declaration in a record before its last
@@ -449,6 +462,33 @@ pub struct ShadowedPrevious {
     pub data_or_record: Option<crate::scope::base::DataOrRecordModule>,
 }
 
+/// One entry of [`ScopeM::unresolved_imports`]: the module an `import` named
+/// and the range `scopeCheckImport r` ran under (`setCurrentRange r`,
+/// `ConcreteToAbstract.hs:2606`).  That `r` is upstream's `envRange` when
+/// `findFile` or `checkModuleName` raise `FileNotFound`,
+/// `AmbiguousTopLevelModuleName`, `ModuleNameUnexpected`, …: the whole
+/// statement (`getRange (doOpen, kwR, m, asClause, dir)`), or `import M`
+/// alone for an import with module arguments (`impStm`, `:2131`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnresolvedImport {
+    /// `M`, as written.
+    pub name: CQName,
+    /// The range of the import statement.
+    pub range: Range,
+}
+
+impl std::fmt::Display for UnresolvedImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.name.fmt(f)
+    }
+}
+
+impl HasRange for UnresolvedImport {
+    fn range(&self) -> Range {
+        self.range.clone()
+    }
+}
+
 /// What a `ClashingDefinition` clashed with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClashingWith {
@@ -467,11 +507,12 @@ impl ScopeError {
             | ScopeError::InvalidPun(_, q)
             | ScopeError::AmbiguousName(q, _)
             | ScopeError::AmbiguousModule(q, _)
-            | ScopeError::CopatternHeadNotProjection(q)
-            | ScopeError::ClashingDefinition(q, _) => q.range(),
+            => q.range(),
+            ScopeError::CopatternHeadNotProjection(r, _) => r.clone(),
+            ScopeError::ClashingDefinition(r, _, _) => r.clone(),
             ScopeError::ShadowedModule(x, _) => x.range(),
-            ScopeError::ConstructorNameOfNonRecord(_) => Range::None,
-            ScopeError::ClashingModule(m, _) => m.range(),
+            ScopeError::ConstructorNameOfNonRecord(r, _) => r.clone(),
+            ScopeError::ClashingModule(r, _, _) => r.clone(),
             ScopeError::NeedOptionCopatterns(r)
             | ScopeError::QualifiedLocalModule(r)
             | ScopeError::MissingTypeSignature(r)
@@ -506,20 +547,26 @@ impl ScopeError {
             | ScopeError::CannotQuote(r, _)
             | ScopeError::NoBindingForBuiltin(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
-            // `setCurrentRange bad`: upstream reports the whole run of
-            // offending names, so the range is their union.
-            ScopeError::RepeatedVariablesInPattern(xs)
-            | ScopeError::DuplicateConstructors(xs)
-            | ScopeError::DuplicateFields(xs) => {
-                xs.iter().fold(Range::None, |r, x| r.fuse(&x.range()))
-            }
-            ScopeError::UnboundVariablesInPatternSynonym(xs) => {
-                xs.iter().fold(Range::None, |r, x| r.fuse(&x.range()))
-            }
+            ScopeError::RepeatedVariablesInPattern(r, _)
+            | ScopeError::DuplicateConstructors(r, _)
+            | ScopeError::DuplicateFields(r, _)
+            | ScopeError::UnboundVariablesInPatternSynonym(r, _) => r.clone(),
             ScopeError::UnusedVariableInPatternSynonym(x)
             | ScopeError::IllegalInstanceVariableInPatternSynonym(x)
             | ScopeError::PatternSynonymArgumentShadows(_, x, _) => x.range(),
-            ScopeError::FixityError(_) | ScopeError::NicifierError(_) => Range::None,
+            // `instance MonadFixityError ScopeM`: `setCurrentRange
+            // (theNameRange f2)` of the first clash, and `setCurrentRange
+            // (getRange x)` of the first name.
+            ScopeError::FixityError(e) => match &**e {
+                crate::concrete::fixity::FixityError::MultipleFixityDecls(ds) => {
+                    ds.head().1[1].name_range.clone()
+                }
+                crate::concrete::fixity::FixityError::MultiplePolarityPragmas(xs) => {
+                    xs.head().range()
+                }
+            },
+            // `getRange (DeclarationException _ err) = getRange err`.
+            ScopeError::NicifierError(e) => e.exception.range(),
         }
     }
 
@@ -534,8 +581,8 @@ impl ScopeError {
             },
             ScopeError::AmbiguousName(..) => "AmbiguousName",
             ScopeError::AmbiguousModule(..) => "AmbiguousModule",
-            ScopeError::CopatternHeadNotProjection(_) => "CopatternHeadNotProjection",
-            ScopeError::ConstructorNameOfNonRecord(_) => "ConstructorNameOfNonRecord",
+            ScopeError::CopatternHeadNotProjection(..) => "CopatternHeadNotProjection",
+            ScopeError::ConstructorNameOfNonRecord(..) => "ConstructorNameOfNonRecord",
             ScopeError::ClashingDefinition(..) => "ClashingDefinition",
             ScopeError::ClashingModule(..) => "ClashingModule",
             ScopeError::ShadowedModule(..) => "ShadowedModule",
@@ -553,7 +600,7 @@ impl ScopeError {
             ScopeError::NicifierError(_) => "NicifierError",
             ScopeError::OperatorError(..) => "OperatorError",
             ScopeError::BadImportDirective(..) => "BadImportDirective",
-            ScopeError::RepeatedVariablesInPattern(_) => "RepeatedVariablesInPattern",
+            ScopeError::RepeatedVariablesInPattern(..) => "RepeatedVariablesInPattern",
             ScopeError::NotAllowedInDotPatterns(_, w) => w.error_name(),
             ScopeError::InvalidPattern(..) => "InvalidPattern",
             ScopeError::InvalidDottedExpression(_) => "InvalidDottedExpression",
@@ -581,10 +628,10 @@ impl ScopeError {
                     "PatternSynonymArgumentShadows.PatternSynonym"
                 }
             },
-            ScopeError::UnboundVariablesInPatternSynonym(_) => "UnboundVariablesInPatternSynonym",
+            ScopeError::UnboundVariablesInPatternSynonym(..) => "UnboundVariablesInPatternSynonym",
             ScopeError::PatternSynonymExpansion(_, e) => e.error_name(),
-            ScopeError::DuplicateConstructors(_) => "DuplicateConstructors",
-            ScopeError::DuplicateFields(_) => "DuplicateFields",
+            ScopeError::DuplicateConstructors(..) => "DuplicateConstructors",
+            ScopeError::DuplicateFields(..) => "DuplicateFields",
             ScopeError::PrivateRecordField(_) => "PrivateRecordField",
             ScopeError::NotValidBeforeField(_) => "NotValidBeforeField",
             ScopeError::DefinitionInDifferentModule(..) => "DefinitionInDifferentModule",
@@ -620,7 +667,7 @@ impl std::fmt::Display for ScopeError {
             ScopeError::NoSuchModule(_) => Ok(()),
             // `Errors.hs:1014-1018`.
             ScopeError::InvalidPun(k, x) => write!(f, "A pun must not use the {k} {x}"),
-            ScopeError::CopatternHeadNotProjection(x) => write!(
+            ScopeError::CopatternHeadNotProjection(_, x) => write!(
                 f,
                 "Head of copattern needs to be a projection, but {x} isn't one"
             ),
@@ -633,7 +680,7 @@ impl std::fmt::Display for ScopeError {
             ScopeError::AmbiguousModule(..) => Ok(()),
             // `Errors.hs:1443`: "Only record types have constructor names,
             // but x is a <kind>."
-            ScopeError::ConstructorNameOfNonRecord(_) => Ok(()),
+            ScopeError::ConstructorNameOfNonRecord(..) => Ok(()),
             // `Errors.hs:968`: "Previous definition at …" / why in scope.
             ScopeError::ClashingDefinition(..) => Ok(()),
             ScopeError::ClashingModule(..) => Ok(()),
@@ -700,7 +747,7 @@ impl std::fmt::Display for ScopeError {
             // operators of the grammar; not rendered here.
             ScopeError::OperatorError(..) => Ok(()),
             ScopeError::BadImportDirective(..) => Ok(()),
-            ScopeError::RepeatedVariablesInPattern(xs) => {
+            ScopeError::RepeatedVariablesInPattern(_, xs) => {
                 write!(f, "Repeated variables in pattern: {}", Spaced(xs))
             }
             ScopeError::NotAllowedInDotPatterns(_, w) => {
@@ -746,15 +793,15 @@ impl std::fmt::Display for ScopeError {
                 "Pattern synonym variable {x} shadows {k} defined at: {}",
                 ys.head().name.name.binding_site
             ),
-            ScopeError::UnboundVariablesInPatternSynonym(xs) => {
+            ScopeError::UnboundVariablesInPatternSynonym(_, xs) => {
                 write!(f, "Unbound variables in pattern synonym: {}", Spaced(xs))
             }
             ScopeError::PatternSynonymExpansion(_, e) => write!(f, "{e}"),
-            ScopeError::DuplicateConstructors(xs) => {
+            ScopeError::DuplicateConstructors(_, xs) => {
                 let s = if xs.len() == 1 { "constructor" } else { "constructors" };
                 write!(f, "Duplicate {s} in datatype: {}", Spaced(xs))
             }
-            ScopeError::DuplicateFields(xs) => {
+            ScopeError::DuplicateFields(_, xs) => {
                 let s = if xs.len() == 1 { "field" } else { "fields" };
                 write!(f, "Duplicate {s} in record: {}", Spaced(xs))
             }
@@ -1091,6 +1138,13 @@ pub trait ImportResolver {
     /// any frame of its own carry it (`Imports.hs:1374`).  A resolver that
     /// loads nothing ignores it.
     fn note_import_call(&mut self, _call: Option<String>) {}
+
+    /// `envRange` the next `resolve_import` is asked under:
+    /// `scopeCheckImport r`'s `setCurrentRange r`.  An error the import
+    /// raises at the importer (`CyclicModuleDependency`, `InfectiveImport`,
+    /// `SolvedButOpenHoles`) is reported there.  A resolver that loads
+    /// nothing ignores it.
+    fn note_import_range(&mut self, _r: Range) {}
 }
 
 /// What [`ImportResolver::resolve_import`] hands back.
@@ -1188,7 +1242,7 @@ pub struct ScopeM<'a> {
     /// scope-only sweep has no library path, so the names are recorded and the
     /// module is treated as empty; a real driver's resolver never returns
     /// `None` and this stays empty.
-    pub unresolved_imports: Vec<CQName>,
+    pub unresolved_imports: Vec<UnresolvedImport>,
     /// What each import's `Map.unionWith mergeScope` left in `scope.modules`
     /// for a module, and every imported scope merged into that entry since:
     /// `(result, inputs)`.  An import's map carries every module its own
@@ -1275,6 +1329,11 @@ pub struct ScopeM<'a> {
     /// It is a *counter and not a flag* only so that the entry and exit are
     /// obviously balanced; nothing reads the magnitude.
     pub unrecorded_frames: u32,
+    /// [`ScopeM::unrecorded_frames`] when `env.range` was last set (by a
+    /// declaration's bracket or a [`ScopeM::with_range`]).  While no
+    /// expression frame has been entered since, `env.range` is upstream's
+    /// `envRange` exactly; see [`ScopeM::error_range`].
+    pub range_set_at: u32,
     /// The innermost `ScopeCheckExpr` frame an error came up through, when
     /// it was an identifier (`toAbstractIdent`, `ConcreteToAbstract.hs:771`):
     /// the error, the identifier, and the identifier's range (upstream's
@@ -1542,6 +1601,7 @@ impl<'a> ScopeM<'a> {
             error_call: None,
             current_call: None,
             unrecorded_frames: 0,
+            range_set_at: 0,
             expr_error_frame: None,
             expected_module_name: None,
             user_warnings: BTreeMap::new(),
@@ -1773,7 +1833,11 @@ impl<'a> ScopeM<'a> {
 
     /// `addGeneralizable`: note a `variable` used here, or say why it cannot
     /// be generalised.
-    pub fn add_generalizable(&mut self, d: &AbstractName) -> ScopeResult<()> {
+    ///
+    /// `at` is upstream's `envRange` at the call, which the errors are
+    /// reported at: for an identifier in an expression that is the
+    /// identifier itself (its `ScopeCheckExpr` frame).
+    pub fn add_generalizable(&mut self, d: &AbstractName, at: Range) -> ScopeResult<()> {
         match d.kind {
             KindOfName::GeneralizeName => match &mut self.generalized_vars {
                 // `Set.union`, left-biased: an already-recorded occurrence
@@ -1784,13 +1848,13 @@ impl<'a> ScopeM<'a> {
                     Ok(())
                 }
                 None => Err(ScopeError::GeneralizeNotSupportedHere(
-                    d.name.range(),
+                    at,
                     Box::new(d.name.clone()),
                 )),
             },
             KindOfName::DisallowedGeneralizeName => {
                 Err(ScopeError::GeneralizedVarInLetOpenedModule(
-                    d.name.range(),
+                    at,
                     Box::new(d.name.clone()),
                 ))
             }
@@ -1830,14 +1894,36 @@ impl<'a> ScopeM<'a> {
         self.warnings.push(w);
     }
 
+    /// `envRange`, where upstream's `typeError` reports an error that carries
+    /// no range of its own: the innermost `setCurrentRange`, or the range of
+    /// the innermost `traceCall (ScopeCheckDeclaration d)`.
+    ///
+    /// `fallback` is used outside every such bracket, and inside an
+    /// expression entered since the range was set.  Upstream's `traceCall
+    /// (ScopeCheckExpr e)` sets `envRange` to `e`'s range on every expression
+    /// node, and this port does not keep those frames (see
+    /// [`ScopeM::unrecorded_frames`]), so there the declaration's range would
+    /// name an outer call; the caller's own range is the nearer
+    /// approximation.  A `setCurrentRange` inside an expression
+    /// ([`ScopeM::with_range`]) makes `envRange` known again.
+    pub fn error_range(&self, fallback: &Range) -> Range {
+        if self.env.range.is_none() || self.unrecorded_frames > self.range_set_at {
+            fallback.clone()
+        } else {
+            self.env.range.clone()
+        }
+    }
+
     /// `setCurrentRange`.
     pub fn with_range<A>(&mut self, r: Range, k: impl FnOnce(&mut Self) -> A) -> A {
         if r.is_none() {
             return k(self);
         }
         let saved = std::mem::replace(&mut self.env.range, r);
+        let saved_at = std::mem::replace(&mut self.range_set_at, self.unrecorded_frames);
         let a = k(self);
         self.env.range = saved;
+        self.range_set_at = saved_at;
         a
     }
 
@@ -2238,7 +2324,7 @@ impl<'a> ScopeM<'a> {
             ),
             Err(crate::scope::base::NameResolutionError::ConstrOfNonRecord(q, r)) => match r {
                 ResolvedName::UnknownName => Err(self.not_in_scope(q)),
-                r => Err(ScopeError::ConstructorNameOfNonRecord(Box::new(r))),
+                r => Err(ScopeError::ConstructorNameOfNonRecord(x.range(), Box::new(r))),
             },
         }
     }
@@ -2528,8 +2614,9 @@ impl<'a> ScopeM<'a> {
             lineage: WhyInScope::Defined,
             metadata: meta,
         };
+        let at = self.error_range(&x.range());
         let clash = |w: ClashingWith| {
-            ScopeError::ClashingDefinition(CQName::QName(x.clone()), Box::new(w))
+            ScopeError::ClashingDefinition(at.clone(), CQName::QName(x.clone()), Box::new(w))
         };
         let ambiguous = |f: fn(KindOfName) -> bool, ds: &List1<AbstractName>| {
             if f(kind) && ds.iter().all(|d| f(d.kind)) {
@@ -2616,8 +2703,9 @@ impl<'a> ScopeM<'a> {
         let r = self.resolve_name(&CQName::QName(c.clone()))?;
         let fc = self.concrete_fixity(c);
         let c2 = self.with_current_module(m.clone(), |sm| sm.fresh_abstract_qname(fc, c.clone()));
+        let at = self.error_range(&c.range());
         let clash = |w: ClashingWith| {
-            ScopeError::ClashingDefinition(CQName::QName(c.clone()), Box::new(w))
+            ScopeError::ClashingDefinition(at.clone(), CQName::QName(c.clone()), Box::new(w))
         };
         if !c.is_no_name() {
             match &r {
@@ -2754,10 +2842,20 @@ impl<'a> ScopeM<'a> {
         for p in problems {
             match p {
                 // Fatal.
-                ImportDirectiveProblem::RepeatedNamesInImportDirective(_)
-                | ImportDirectiveProblem::DuplicateImports(_) => {
+                // `setCurrentRange yss $ typeError $
+                // RepeatedNamesInImportDirective yss` (`Scope/Monad.hs:859`):
+                // every occurrence of every repeated name.
+                ImportDirectiveProblem::RepeatedNamesInImportDirective(ref yss) => {
+                    let r = crate::position::fuse_ranges(
+                        yss.iter().flat_map(|ys| ys.iter().map(HasRange::range)),
+                    );
+                    return Err(ScopeError::BadImportDirective(r, Box::new(p)));
+                }
+                // `typeError $ DuplicateImports m dup` (`Scope/Monad.hs:921`),
+                // at `envRange`: the `open` or `import` statement.
+                ImportDirectiveProblem::DuplicateImports(_) => {
                     return Err(ScopeError::BadImportDirective(
-                        m.range(),
+                        self.error_range(&m.range()),
                         Box::new(p),
                     ))
                 }
@@ -2939,6 +3037,7 @@ impl<'a> ScopeM<'a> {
                 || ks.iter().all(|k| *k == KindOfName::PatternSynName);
             if !benign {
                 return Err(ScopeError::ClashingDefinition(
+                    self.error_range(&x.range()),
                     CQName::QName(x.clone()),
                     Box::new(ClashingWith::AbstractName(Box::new(qs.head().clone()))),
                 ));
@@ -2949,6 +3048,7 @@ impl<'a> ScopeM<'a> {
                 let v: Vec<&AbstractModule> = ms.iter().collect();
                 let n = v.len();
                 return Err(ScopeError::ClashingModule(
+                    self.error_range(&v[n - 2].name.range()),
                     v[n - 2].name.clone(),
                     v[n - 1].name.clone(),
                 ));
@@ -3602,25 +3702,54 @@ fn edit_distance(a: &[char], b: &[char]) -> usize {
 /// ```
 ///
 /// `inscope` is in `Map.keys` order, i.e. sorted.
-fn did_you_mean(inscope: &[CName], x: &CName) -> Option<String> {
+fn did_you_mean(inscope: &[CName], x: &CName) -> Option<crate::common::pretty::Doc> {
     let mut sorted: Vec<&CName> = inscope.iter().collect();
     sorted.sort();
-    did_you_mean_strs(
+    did_you_mean_doc(did_you_mean_candidates(
         sorted.into_iter().map(|y| {
             let s = y.to_string();
             (s.clone(), s)
         }),
         &x.to_string(),
-    )
+    ))
+}
+
+/// `didYouMean`'s document:
+///
+/// ```haskell
+/// sep [ "did you mean"
+///     , nest 2 (vcat $ punctuate " or" $ map (\ y -> text $ "'" ++ y ++ "'") ys) <> "?" ]
+/// ```
+fn did_you_mean_doc(ys: Vec<String>) -> Option<crate::common::pretty::Doc> {
+    use crate::common::pretty::{nest, punctuate, sep, text, vcat};
+    if ys.is_empty() {
+        return None;
+    }
+    let alts = vcat(punctuate(text(" or"), ys.into_iter().map(|y| text(format!("'{y}'")))));
+    Some(sep([text("did you mean"), nest(2, alts.beside(text("?")))]))
 }
 
 /// [`did_you_mean`] over already-rendered candidates, in the order given:
 /// each is `(prettyShow (C.unqualify y), prettyShow y)`, and `x` is
 /// `prettyShow (canon x)`.
+#[cfg(test)]
 fn did_you_mean_strs(
     inscope: impl Iterator<Item = (String, String)>,
     x: &str,
 ) -> Option<String> {
+    let ys = did_you_mean_candidates(inscope, x);
+    if ys.is_empty() {
+        return None;
+    }
+    let ys: Vec<String> = ys.into_iter().map(|y| format!("'{y}'")).collect();
+    Some(format!("did you mean {}?", ys.join(" or ")))
+}
+
+/// [`did_you_mean`]'s candidate list, `ys`, unquoted.
+fn did_you_mean_candidates(
+    inscope: impl Iterator<Item = (String, String)>,
+    x: &str,
+) -> Vec<String> {
     let strip = |s: &str| -> Vec<char> {
         s.chars()
             .filter(|&c| c != '_')
@@ -3629,15 +3758,10 @@ fn did_you_mean_strs(
     };
     let a = strip(x);
     let max = a.len() / 3;
-    let ys: Vec<String> = inscope
+    inscope
         .filter(|(u, _)| edit_distance(&a, &strip(u)) <= max)
-        .map(|(_, y)| format!("'{y}'"))
-        .collect();
-    if ys.is_empty() {
-        return None;
-    }
-    // `sep ["did you mean", nest 2 (vcat $ punctuate " or" ys) <> "?"]`
-    Some(format!("did you mean {}?", ys.join(" or ")))
+        .map(|(_, y)| y)
+        .collect()
 }
 
 /// `prettyWarning (NotInScopeW x)` (`Pretty/Warning.hs:673-689`):
@@ -3676,29 +3800,34 @@ impl ScopeM<'_> {
 }
 
 pub fn not_in_scope_message(sm: &ScopeM<'_>, x: &CQName) -> String {
+    use crate::common::pretty::{fsep, nest, parens, pwords, render, text, vcat};
     let s = x.to_string();
     let inscope = sm.scope.concrete_names_in_scope();
-    let mut sugg: Vec<String> = Vec::new();
+    let mut sugg: Vec<crate::common::pretty::Doc> = Vec::new();
     if s.contains(':') {
-        sugg.push("did you forget space around the ':'?".to_owned());
+        sugg.push(text("did you forget space around the ':'?"));
     }
     if s.contains("->") {
-        sugg.push("did you forget space around the '->'?".to_owned());
+        sugg.push(text("did you forget space around the '->'?"));
     }
     let unqualified = x.unqualify().to_string();
-    if let Some(d) = did_you_mean_strs(
+    if let Some(d) = did_you_mean_doc(did_you_mean_candidates(
         inscope
             .iter()
             .map(|y| (y.unqualify().to_string(), y.to_string())),
         &unqualified,
-    ) {
+    )) {
         sugg.push(d);
     }
-    let mut out = format!("Not in scope:\n  {s} at {}", x.range());
-    if !sugg.is_empty() {
-        out.push_str(&format!(" ({})", sugg.join("\n")));
-    }
-    out
+    // `par [] = empty; par [d] = parens d; par ds = parens $ vcat ds`.
+    let par = match sugg.len() {
+        0 => crate::common::pretty::empty(),
+        1 => parens(sugg.pop().expect("one")),
+        _ => parens(vcat(sugg)),
+    };
+    // `prettyNotInScopeNames True suggestion [x]`.
+    let name = fsep([text(&s), text("at").beside_sp(text(x.range().to_string())), nest(2, par)]);
+    render(&vcat([fsep(pwords("Not in scope:")), nest(2, name)]))
 }
 
 /// `prettyWarning (ModuleDoesntExport m names modules xs)`
@@ -3721,21 +3850,23 @@ fn module_doesnt_export_message(
     modules_in_scope: Vec<CName>,
     missing: Vec<crate::concrete::ImportedName>,
 ) -> String {
-    use crate::common::ImportedName as I;
-    let mut out = format!("The module {m} doesn't export the following:");
+    use crate::common::pretty::{fsep, nest, parens, pwords, render, text, vcat};
+    let mut head = pwords("The module");
+    head.push(text(m.to_string()));
+    head.extend(pwords("doesn't export the following:"));
+    let mut out = vec![fsep(head)];
     let (ys, ms): (Vec<_>, Vec<_>) =
-        missing.into_iter().partition(|x| matches!(x, I::ImportedName(_)));
+        missing.into_iter().partition(|x| matches!(x, crate::common::ImportedName::ImportedName(_)));
     for (xs, inscope) in [(ys, &names_in_scope), (ms, &modules_in_scope)] {
-        for x in xs {
+        // `prettyNotInScopeNames False suggestion xs`.
+        let lines = xs.into_iter().map(|x| {
             let n = crate::common::from_imported_name(x.clone());
-            out.push_str("\n  ");
-            out.push_str(&pretty_imported_name(&x));
-            if let Some(s) = did_you_mean(inscope, &n) {
-                out.push_str(&format!(" ({s})"));
-            }
-        }
+            let sugg = did_you_mean(inscope, &n).map_or_else(crate::common::pretty::empty, parens);
+            fsep([text(pretty_imported_name(&x)), sugg])
+        });
+        out.push(nest(2, vcat(lines)));
     }
-    out
+    render(&vcat(out))
 }
 
 #[cfg(test)]

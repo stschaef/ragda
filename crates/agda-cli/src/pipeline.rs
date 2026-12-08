@@ -193,6 +193,30 @@ pub fn take_load_files() -> Option<LoadFiles> {
     LOAD_FILES.with(|c| c.borrow_mut().take())
 }
 
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+thread_local! {
+    /// The main module of the last interaction load that set [`LOAD_FILES`]:
+    /// `hashText` of its source as read (`iSourceHash`), and the
+    /// `iHighlighting` [`load_syntax_info`] computed for its interface, when
+    /// it did; and the file and `hashText` of each import of the load.  `run`
+    /// clears it on entry.
+    static MAIN_VISIT: std::cell::RefCell<Option<MainVisit>> = const { std::cell::RefCell::new(None) };
+}
+
+/// [`MAIN_VISIT`]'s contents.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+pub struct MainVisit {
+    pub text_hash: u64,
+    pub info: Option<agda_driver::interaction::highlighting::precise::HighlightingInfo>,
+    pub imports: Vec<(agda_utils::AbsolutePath, u64)>,
+}
+
+/// Take what [`MAIN_VISIT`] holds.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+pub fn take_main_visit() -> Option<MainVisit> {
+    MAIN_VISIT.with(|c| c.borrow_mut().take())
+}
+
 /// Take what [`LOADED_ON_SUCCESS`] holds.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 pub fn take_loaded_on_success() -> Option<LoadedState> {
@@ -511,6 +535,8 @@ pub fn run(inv: &Invocation) -> Outcome {
     LOADED_ON_SUCCESS.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     LOAD_FILES.with(|x| *x.borrow_mut() = None);
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    MAIN_VISIT.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     let _ = crate::typecheck::take_highlighting();
     #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
@@ -903,7 +929,10 @@ pub fn run(inv: &Invocation) -> Outcome {
             // [`scope_check`] has already put its own fatal warnings in
             // front of `text`; the parser's precede those.
             #[cfg(feature = "scope")]
-            let text = with_fatal_warnings(inv, &parse_warnings, text);
+            let text = match scope_failure_text(inv, &parse_warnings, text) {
+                Ok(t) => t,
+                Err(why) => return Outcome::unsupported(Stage::ScopeCheck, why),
+            };
             return Outcome::Failed {
                 text,
                 error: AgdaError::TCMError,
@@ -1282,6 +1311,11 @@ fn interface_records(
     if inv.ragda.interaction_load && inv.ragda.interaction_highlighting {
         if let Some(info) = load_syntax_info(inv, input, tc, acc) {
             records.highlighting = info.encode();
+            MAIN_VISIT.with(|x| {
+                if let Some(v) = x.borrow_mut().as_mut() {
+                    v.info = Some(info);
+                }
+            });
             records.answer_report = crate::warnings::encode_report(&acc.all);
         }
     }
@@ -1478,7 +1512,66 @@ fn benign_warnings(
     }
     let imports = IMPORT_BLOCKS.with(|b| std::mem::take(&mut *b.borrow_mut()));
     let reported = REPORTED_BLOCKS.with(|b| std::mem::take(&mut *b.borrow_mut()));
+    // An interaction load that failed shows its warnings in the error
+    // buffer, under the error (`prettyInfoError`), not before it on stdout.
+    if inv.ragda.interaction_load {
+        if let Outcome::Failed { text, error } = out {
+            match crate::warnings::interaction_error_warnings(
+                &inv.agda.pragma_options,
+                parse,
+                &c.warnings,
+                tc,
+                &imports,
+                &reported,
+            ) {
+                Ok(ws) => INTERACTION_ERROR_WARNINGS.with(|w| *w.borrow_mut() = ws),
+                Err(why) => return Outcome::unsupported(Stage::TypeCheck, why),
+            }
+            return Outcome::Failed { text, error };
+        }
+    }
     crate::warnings::on_success_with_imports(&inv.agda.pragma_options, parse, &c.warnings, tc, &imports, &reported, out)
+}
+
+thread_local! {
+    /// The main file's `(optShowImplicit, optShowIrrelevant)`, once its
+    /// pragma options are read.
+    static LOAD_PRAGMA_STATUS: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Take (and clear) the main file's show flags (see [`LOAD_PRAGMA_STATUS`]).
+pub fn take_load_pragma_status() -> Option<(bool, bool)> {
+    LOAD_PRAGMA_STATUS.with(|p| p.take())
+}
+
+thread_local! {
+    /// The scope checker's warnings when it stopped on an error, for
+    /// [`scope_failure_text`].
+    static SCOPE_FAILURE_WARNINGS: std::cell::RefCell<Option<Vec<agda_syntax::scope::monad::ScopeWarning>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    /// The range of the last scope error rendered ([`scope_diagnostic`]),
+    /// with its intervals, for the interaction load's error highlighting.
+    static SCOPE_ERROR_RANGE: std::cell::RefCell<Option<agda_syntax::position::Range>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Take (and clear) the range of the last scope error rendered.
+pub fn take_scope_error_range() -> Option<agda_syntax::position::Range> {
+    SCOPE_ERROR_RANGE.with(|r| r.borrow_mut().take())
+}
+
+thread_local! {
+    /// The warnings of the last interaction load that failed, for its error
+    /// buffer: [`crate::warnings::interaction_error_warnings`].
+    static INTERACTION_ERROR_WARNINGS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Take (and clear) the warnings the last failed interaction load listed
+/// with its error.
+pub fn take_interaction_error_warnings() -> Option<String> {
+    INTERACTION_ERROR_WARNINGS.with(|w| w.borrow_mut().take())
 }
 
 #[cfg(not(feature = "scope"))]
@@ -1551,6 +1644,11 @@ pub struct ReplayedLoad {
     pub show: (bool, bool),
     /// The load warned (`*All Warnings*` is not empty).
     pub warned: bool,
+    /// `hashText` of the module's source as read (`iSourceHash`).
+    pub text_hash: u64,
+    /// The file of each module of its cone, with `hashText` of its text as
+    /// read.
+    pub import_hashes: Vec<(std::path::PathBuf, u64)>,
 }
 
 #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
@@ -1623,7 +1721,7 @@ fn replayed_interface(
         inferred: false,
     };
     let mut module_paths = vec![(tlm(&m.name.to_string()), agda_utils::AbsolutePath::new(input).ok()?)];
-    for (name, p) in &loaded.cone_paths {
+    for (name, p, _) in &loaded.cone_paths {
         if let Ok(a) = agda_utils::AbsolutePath::new(p) {
             module_paths.push((tlm(name), a));
         }
@@ -1649,6 +1747,8 @@ fn replayed_interface(
             module_paths,
             show: (f.show_implicit, f.show_irrelevant),
             warned: !report.is_empty(),
+            text_hash: agda_utils::hash::hash_text(source),
+            import_hashes: loaded.cone_paths.iter().map(|(_, p, h)| (p.clone(), *h)).collect(),
         })
     });
     Some(Outcome::Ok { stdout: String::new() })
@@ -1783,7 +1883,7 @@ fn unloadable_imports(inv: &Invocation, c: &Checked) -> Option<Outcome> {
     ) {
         return Some(Outcome::failed(d));
     }
-    unloadable_imports_(&c.import_failures, &c.unresolved_imports)
+    unloadable_imports_(&c.import_failures, &c.import_failure_ranges, &c.unresolved_imports)
 }
 
 /// The error upstream's import chase stops at, when this build can tell
@@ -1817,7 +1917,7 @@ fn first_import_error(
     inv: &Invocation,
     failures: &[(String, String)],
     failure_at: &[usize],
-    unresolved: &[agda_syntax::concrete::QName],
+    unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     scope_errors: &std::collections::HashMap<String, crate::imports::ImportScopeError>,
     cone: &crate::imports::EarlyCone,
 ) -> Option<Diagnostic> {
@@ -1851,7 +1951,7 @@ fn first_import_error(
     _inv: &Invocation,
     _failures: &[(String, String)],
     _failure_at: &[usize],
-    _unresolved: &[agda_syntax::concrete::QName],
+    _unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     _scope_errors: &std::collections::HashMap<String, crate::imports::ImportScopeError>,
     _cone: &crate::imports::EarlyCone,
 ) -> Option<Diagnostic> {
@@ -1867,7 +1967,8 @@ fn first_import_error(
 #[cfg(feature = "scope")]
 fn unloadable_imports_(
     import_failures: &[(String, String)],
-    unresolved_imports: &[agda_syntax::concrete::QName],
+    failure_ranges: &[agda_syntax::position::Range],
+    unresolved_imports: &[agda_syntax::scope::monad::UnresolvedImport],
 ) -> Option<Outcome> {
     let own: Vec<String> = unresolved_imports.iter().map(|q| q.to_string()).collect();
     // `importPrimitives` probes for `Agda.Primitive` on every file and
@@ -1879,6 +1980,14 @@ fn unloadable_imports_(
         .filter(|(n, _)| n != "Agda.Primitive" || own.iter().any(|o| o == n))
         .collect();
     let (name, why) = blamed.first()?;
+    // The range the loader recorded for it, where it knows upstream's
+    // (`FileImports::failure_ranges`).
+    let recorded = import_failures
+        .iter()
+        .position(|f| std::ptr::eq(f, blamed[0]))
+        .and_then(|i| failure_ranges.get(i))
+        .and_then(|r| report::src_range(r))
+        .map(Location::Range);
 
     // Agda points at the `import` statement.  We can only do that for an
     // import this file made itself; a transitive one has no range here, and
@@ -1910,7 +2019,7 @@ fn unloadable_imports_(
             ),
         ))),
         "cyclic import" => Some(Outcome::failed(Diagnostic::new(
-            at,
+            recorded.unwrap_or(at),
             "CyclicModuleDependency",
             format!("Cyclic module dependency: {name}"),
         ))),
@@ -2045,6 +2154,10 @@ struct Asking<'r> {
 impl agda_syntax::scope::monad::ImportResolver for Asking<'_> {
     fn note_import_call(&mut self, call: Option<String>) {
         agda_syntax::scope::monad::ImportResolver::note_import_call(self.inner, call);
+    }
+
+    fn note_import_range(&mut self, r: agda_syntax::position::Range) {
+        agda_syntax::scope::monad::ImportResolver::note_import_range(self.inner, r);
     }
 
     fn resolve_import(
@@ -2352,6 +2465,13 @@ fn typecheck(
             }
         }
         LOAD_FILES.with(|x| *x.borrow_mut() = Some((top.clone(), file_modules.clone())));
+        MAIN_VISIT.with(|x| {
+            *x.borrow_mut() = Some(MainVisit {
+                text_hash: agda_utils::hash::hash_text(source),
+                info: None,
+                imports: c.imported.iter().filter_map(|i| Some((i.path?, i.text_hash))).collect(),
+            })
+        });
         if inv.ragda.interaction_highlighting {
             let log = agda_tc::interaction::highlighting::HighlightLog {
                 top: Some(top),
@@ -3252,7 +3372,7 @@ pub struct Checked {
     pub warnings: Vec<agda_syntax::scope::monad::ScopeWarning>,
     /// Modules an `import` named that the resolver could not find.  Non-empty
     /// means this scope check was done against an incomplete scope.
-    pub unresolved_imports: Vec<agda_syntax::concrete::name::QName>,
+    pub unresolved_imports: Vec<agda_syntax::scope::monad::UnresolvedImport>,
     /// `stInteractionPoints`: the range of every `?` the scope checker met,
     /// indexed by `InteractionId`.
     ///
@@ -3269,6 +3389,8 @@ pub struct Checked {
     pub import_failures: Vec<(String, String)>,
     /// [`crate::imports::FileImports::failure_at`], one per `import_failures`.
     pub import_failure_at: Vec<usize>,
+    /// [`crate::imports::FileImports::failure_ranges`], one per `import_failures`.
+    pub import_failure_ranges: Vec<agda_syntax::position::Range>,
     /// [`crate::imports::FileImports::scope_errors`].
     pub import_scope_errors: std::collections::HashMap<String, crate::imports::ImportScopeError>,
     /// Every module that *did* load, in dependency order, with its abstract
@@ -3570,6 +3692,13 @@ fn scope_check(
 ) -> Result<Checked, Scoped> {
     use agda_syntax::scope::monad::{ScopeError, ScopeM};
     use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+    // The file's own `--show-implicit`/`--show-irrelevant`, set before
+    // anything is checked: a failed interaction load's status shows them.
+    #[cfg(feature = "typecheck")]
+    if inv.ragda.interaction_load && REPLAY.with(|r| r.borrow().is_none()) {
+        let f = print_flags_of(&importer_options);
+        LOAD_PRAGMA_STATUS.with(|p| p.set(Some((f.show_implicit, f.show_irrelevant))));
+    }
 
     // `certifying`, not `new`: the resolver has to be able to read each module
     // it loads under that module's own `{-# OPTIONS #-}` and to compare them
@@ -3837,6 +3966,7 @@ fn scope_check(
     let asked = std::mem::take(&mut asking.asked);
     let failures = std::mem::take(&mut imports.failures);
     let failure_at = std::mem::take(&mut imports.failure_at);
+    let failure_ranges = std::mem::take(&mut imports.failure_ranges);
     let import_scope_errors = std::mem::take(&mut imports.scope_errors);
     let imported = imports.take_imported();
 
@@ -3912,6 +4042,7 @@ fn scope_check(
             print_flags,
             may_write_imports,
             import_failure_at: failure_at,
+            import_failure_ranges: failure_ranges,
             import_scope_errors,
             cone: imports.take_cone(),
         }),
@@ -3922,13 +4053,12 @@ fn scope_check(
             Err(Scoped::Rendered(import_error.map(|d| d.to_string()).unwrap_or_default()))
         }
         // Not a gap in the port: this file really is ill-scoped.
-        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
-            with_fatal_warnings(
-                inv,
-                &warnings,
-                scope_diagnostic(&e, error_call.as_ref()).to_string(),
-            ),
-        )),
+        // The warnings raised before it are the caller's to print, with the
+        // parser's ([`scope_failure_text`]).
+        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
+            SCOPE_FAILURE_WARNINGS.with(|w| *w.borrow_mut() = Some(warnings.clone()));
+            Err(Scoped::Rendered(scope_diagnostic(&e, error_call.as_ref()).to_string()))
+        }
         Err(ScopeError::Unsupported(_, what)) => Err(Scoped::Incomplete(format!(
             "{what} (agda_syntax::translation::concrete_to_abstract)"
         ))),
@@ -3948,7 +4078,7 @@ fn scope_check(
                 crate::imports::OVERLAPPING_PROJECTS,
             ]
             .contains(&why.as_str())
-        }) => match unloadable_imports_(&blameable, &unresolved) {
+        }) => match unloadable_imports_(&blameable, &[], &unresolved) {
             Some(Outcome::Failed { text, .. }) => Err(Scoped::Rendered(text)),
             _ => Err(Scoped::Incomplete(format!(
                 "{}, but only because {}: an import that could not be loaded is \
@@ -4211,6 +4341,60 @@ pub(crate) fn root_name_module(input: &std::path::Path) -> String {
 /// by [`fatal_warnings`] on the success path, which is where they were being
 /// handled before and where they can also see [`Checked`].
 #[cfg(feature = "scope")]
+/// The text a run that stopped on a scope error prints: `runTCMPrettyErrors`
+/// (`Main.hs:461`) prints `getAllWarningsOfTCErr` before the error, every
+/// warning accumulated up to it (benign ones too) in `Ord TCWarning` order;
+/// an interaction load lists them under the error instead
+/// ([`INTERACTION_ERROR_WARNINGS`]).  `parse` are the parser's, raised before
+/// scope checking began; the scope checker's are the ones [`scope_check`]
+/// left in [`SCOPE_FAILURE_WARNINGS`] with the error.
+///
+/// An import that warned contributes its warnings to the same set, and they
+/// are not merged here: a batch run then prints the fatal ones alone, as
+/// before, and an interaction load is not answered.
+#[cfg(feature = "scope")]
+fn scope_failure_text(
+    inv: &Invocation,
+    parse: &[agda_syntax::scope::monad::ScopeWarning],
+    error: String,
+) -> Result<String, String> {
+    let scope = SCOPE_FAILURE_WARNINGS.with(|w| w.borrow_mut().take()).unwrap_or_default();
+    let imports_warned = IMPORT_BLOCKS.with(|b| b.borrow().iter().any(|m| !m.is_empty()))
+        || REPORTED_BLOCKS.with(|b| !b.borrow().is_empty());
+    #[cfg(feature = "warnings")]
+    if !imports_warned {
+        let opts = &inv.agda.pragma_options;
+        let mut ws = crate::warnings::module_report(opts, parse, &scope, &[], None);
+        for n in crate::warnings::fatal(parse, opts).into_iter().chain(crate::warnings::fatal(&scope, opts)) {
+            ws.push(crate::warnings::ReportEntry {
+                key: crate::warnings::file_key(&n.range),
+                range: n.range.clone(),
+                text: crate::warnings::render(&n),
+                name: n.name.to_owned(),
+            });
+        }
+        ws.sort_by(|a, b| crate::warnings::cmp_keyed(&a.keyed(), &b.keyed()));
+        ws.dedup_by(|a, b| crate::warnings::cmp_keyed(&a.keyed(), &b.keyed()) == std::cmp::Ordering::Equal);
+        if inv.ragda.interaction_load {
+            let joined = (!ws.is_empty()).then(|| crate::warnings::join_blocks(&ws));
+            INTERACTION_ERROR_WARNINGS.with(|w| *w.borrow_mut() = joined);
+            return Ok(error);
+        }
+        if ws.is_empty() {
+            return Ok(error);
+        }
+        return Ok(format!("{}\n\n{error}", crate::warnings::join_blocks(&ws)));
+    }
+    let text = with_fatal_warnings(inv, &scope, error);
+    let text = with_fatal_warnings(inv, parse, text);
+    if inv.ragda.interaction_load && imports_warned {
+        return Err("the load stopped on a scope error after an import warned; the error buffer lists \
+                    the import's warnings with it, which are not gathered here"
+            .to_owned());
+    }
+    Ok(text)
+}
+
 fn with_fatal_warnings(
     inv: &Invocation,
     warnings: &[agda_syntax::scope::monad::ScopeWarning],
@@ -4235,7 +4419,7 @@ fn with_fatal_warnings(
 /// transitive failure falls back to the resolver's own list.
 #[cfg(feature = "scope")]
 fn why_unresolved(
-    unresolved: &[agda_syntax::concrete::name::QName],
+    unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     failures: &[(String, String)],
 ) -> String {
     let named = |name: String| match failures.iter().find(|(n, _)| *n == name) {
@@ -4277,7 +4461,7 @@ fn why_unresolved(
 #[cfg(feature = "scope")]
 fn blames_the_port(
     e: &agda_syntax::scope::monad::ScopeError,
-    unresolved: &[agda_syntax::concrete::name::QName],
+    unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     failures: &[(String, String)],
 ) -> bool {
     use agda_syntax::scope::monad::ScopeError;
@@ -4309,6 +4493,7 @@ fn scope_diagnostic(
     call: Option<&agda_syntax::scope::monad::ScopeCall>,
 ) -> Diagnostic {
     let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
+    SCOPE_ERROR_RANGE.with(|r| *r.borrow_mut() = Some(e.range()));
     let message = e.to_string();
     // An empty body is a message this port does not print (see
     // `ScopeError`'s `Display`): the diagnostic is tag-only, and a trail
@@ -5030,8 +5215,12 @@ mod tests {
     fn an_unresolved_import_does_not_excuse_an_unrelated_error() {
         use agda_syntax::concrete::name::{simple_name, QName as CQName};
         use agda_syntax::scope::monad::ScopeError;
-        let unresolved = vec![CQName::QName(simple_name("Whatever"))];
+        let unresolved = vec![agda_syntax::scope::monad::UnresolvedImport {
+            name: CQName::QName(simple_name("Whatever")),
+            range: agda_syntax::position::Range::None,
+        }];
         let clash = ScopeError::ClashingModule(
+            agda_syntax::position::Range::None,
             agda_syntax::abstract_syntax::name::ModuleName::none(),
             agda_syntax::abstract_syntax::name::ModuleName::none(),
         );

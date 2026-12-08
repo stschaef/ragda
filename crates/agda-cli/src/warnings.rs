@@ -1195,6 +1195,46 @@ pub fn interaction_rendering(all: &[ReportEntry]) -> String {
     all.iter().map(|e| e.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
+/// The warnings an interaction load that failed lists with its error:
+/// `prettyInfoError`'s `getAllWarningsOfTCErr`, every warning of the load
+/// (`getAllWarnings AllWarnings`, in `Ord TCWarning` order) but the
+/// unsolved ones, rendered as the accumulated block renders them.  `None`:
+/// there are none.
+#[cfg(feature = "warnings")]
+pub fn interaction_error_warnings(
+    opts: &crate::options::PragmaOptions,
+    parse: &[ScopeWarning],
+    warns: &[ScopeWarning],
+    tc: &[Named],
+    imports: &[Vec<ReportEntry>],
+    reported: &[ReportEntry],
+) -> Result<Option<String>, String> {
+    let Accumulated { all, .. } = accumulate(opts, parse, warns, tc, imports, reported);
+    // The accumulated block holds the warnings proper; the error warnings
+    // the checker recorded and went on from (`TerminationIssue`, …) are in
+    // `stTCWarnings` too, rendered as the goal listing's error block renders
+    // them.
+    let mut ws: Vec<ReportEntry> = all;
+    for n in tc.iter().filter(|n| severity(n.name) == Severity::Error) {
+        if matches!(n.name, "UnsolvedMetaVariables" | "UnsolvedInteractionMetas" | "UnsolvedConstraints") {
+            continue;
+        }
+        if n.message.is_empty() {
+            return Err(format!(
+                "the load recorded the error warning {} and then failed; its body, which the \
+                 error buffer lists under the error, is not rendered",
+                n.name
+            ));
+        }
+        ws.push(ReportEntry { key: file_key(&n.range), range: n.range.clone(), text: render(n), name: n.name.to_owned() });
+    }
+    ws.retain(|e| !matches!(e.name.as_str(), "UnsolvedMetaVariables" | "UnsolvedInteractionMetas" | "UnsolvedConstraints"));
+    // `Set TCWarning`: `Ord TCWarning` order, one entry each.
+    ws.sort_by(|a, b| cmp_keyed(&a.keyed(), &b.keyed()));
+    ws.dedup_by(|a, b| cmp_keyed(&a.keyed(), &b.keyed()) == std::cmp::Ordering::Equal);
+    Ok((!ws.is_empty()).then(|| join_blocks(&ws)))
+}
+
 /// Set [`ALL_WARNINGS_INTERACTION`], as a replayed load does.
 pub fn set_interaction_warnings(s: String) {
     ALL_WARNINGS_INTERACTION.with(|c| *c.borrow_mut() = Some(s));

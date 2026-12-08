@@ -1755,3 +1755,37 @@ fn no_flat_split_is_ambiguous_on_the_command_line() {
         "stdout={stdout:?} stderr={stderr:?}"
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Error locations                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// An error raised with no range of its own is located by the call it was
+/// raised under (`envRange`), as `agda` locates it: a metavariable solution
+/// whose sort check fails (`CheckMetaSolution`) and one that cannot depend on
+/// a variable.  Positions are agda 2.9.0's.
+#[test]
+fn an_error_with_no_range_of_its_own_is_located_by_its_call() {
+    let cases = [
+        (
+            "MetaDep.agda",
+            "module MetaDep where\npostulate A : Set\ndata _≡_ {X : Set} (x : X) : X → Set where refl : x ≡ x\n\
+             test : A → _\ntest x = refl {x = x}\n",
+            "MetaDep.agda:5.10-22: error: [MetaCannotDependOn]",
+        ),
+        (
+            "MetaSort.agda",
+            "module MetaSort where\npostulate A : Set\ndata _≡_ {X : Set} (x : X) : X → Set where refl : x ≡ x\n\
+             test : (x : A) → x ≡ x\ntest = λ x → refl {X = _} {x = x}\npick : {B : Set} → (A → B) → Set\n\
+             pick f = A\ntest2 : Set\ntest2 = pick (λ x → x ≡ x)\n",
+            "MetaSort.agda:9.9-13: error: [UnequalTypes]",
+        ),
+    ];
+    for (name, text, header) in cases {
+        let f = scratch_file(name, text);
+        let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+        assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+        let want = format!("{}/{header}", f.parent().unwrap().display());
+        assert!(stdout.lines().any(|l| l == want), "want {want:?} in {stdout:?}");
+    }
+}

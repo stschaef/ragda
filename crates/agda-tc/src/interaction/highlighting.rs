@@ -123,6 +123,11 @@ pub struct HighlightLog {
     pub error_range: Option<Range>,
     /// How many [`log_warning`] events were logged (enabled or not).
     pub warnings_logged: usize,
+    /// Where in [`HighlightLog::events`] the current top-level declaration's
+    /// final checks (`mutualChecks`) began, if they have: upstream's
+    /// `checkDecl` runs `highlight_` *before* them, so the declaration's
+    /// highlighting goes there ([`highlight_before_final_checks`]).
+    pub final_checks_at: Option<usize>,
 }
 
 impl HighlightLog {
@@ -141,6 +146,48 @@ fn log_mut<'a>(tc: &'a mut Tc<'_>) -> Option<&'a mut HighlightLog> {
         .as_deref_mut()
         .and_then(|d| d.highlight.as_deref_mut())
         .filter(|h| h.active)
+}
+
+/// Start a top-level declaration's [`HighlightLog::final_checks_at`]:
+/// returns the enclosing declaration's mark, for
+/// [`highlight_before_final_checks`] to restore.
+pub fn begin_declaration(tc: &mut Tc<'_>) -> Option<usize> {
+    log_mut(tc).and_then(|l| l.final_checks_at.take())
+}
+
+/// `mutualChecks` begins: mark where, unless an earlier block of the same
+/// top-level declaration already did.
+pub fn mark_final_checks(tc: &mut Tc<'_>) {
+    if let Some(l) = log_mut(tc) {
+        if l.final_checks_at.is_none() {
+            l.final_checks_at = Some(l.events.len());
+        }
+    }
+}
+
+/// End a top-level declaration begun with [`begin_declaration`]: when `d`
+/// checked, its `highlight_`, placed before whatever its final checks
+/// logged (`whenNothingM … highlight_ …; whenJust finalChecks …`,
+/// `Rules/Decl.hs:222-244`); and the enclosing declaration's mark back.
+pub fn highlight_before_final_checks(
+    tc: &mut Tc<'_>,
+    d: Option<&Declaration>,
+    saved: Option<usize>,
+) {
+    let at = log_mut(tc).and_then(|l| l.final_checks_at.take());
+    if let Some(d) = d {
+        let n = log_mut(tc).map_or(0, |l| l.events.len());
+        highlight_(tc, HighlightModuleContents::DontHighlightModuleContents, d);
+        if let (Some(l), Some(at)) = (log_mut(tc), at) {
+            if at < n && n <= l.events.len() {
+                let new: Vec<HlEvent> = l.events.drain(n..).collect();
+                l.events.splice(at..at, new);
+            }
+        }
+    }
+    if let Some(l) = log_mut(tc) {
+        l.final_checks_at = saved;
+    }
 }
 
 /// Is highlighting being logged?

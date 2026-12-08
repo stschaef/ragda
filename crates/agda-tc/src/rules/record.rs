@@ -1033,7 +1033,12 @@ fn check_field_telescope(
 
     let mut tel = Tele::empty();
     let mut names = Vec::with_capacity(fields.len());
-    go(tc, &binders, fields, &mut tel, &mut names)?;
+    // `isType_ contel`: `traceCall (IsType_ contel)`, at `getRange contel`.
+    let r = agda_syntax::position::HasRange::range(contel);
+    let cr = crate::monad::base::CallRange::of(r.clone());
+    tc.with_display_range_only(&r, |tc| {
+        tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| go(tc, &binders, fields, &mut tel, &mut names))
+    })?;
     Ok((tel, names))
 }
 

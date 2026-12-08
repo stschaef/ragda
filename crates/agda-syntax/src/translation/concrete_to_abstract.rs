@@ -654,7 +654,7 @@ fn maybe_old_qname(
             sm.raise_warnings_on_usage(&d.name);
             // `addGeneralizable d`: take note of a `variable` used here, or
             // explain why it cannot be generalised.
-            sm.add_generalizable(&d)?;
+            sm.add_generalizable(&d, d.name.range())?;
             Some(name_to_expr(&d, suffix))
         }
         // `ambiguous f ds = do raiseWarningsOnUsageIfUnambiguous ds; …`: a
@@ -901,8 +901,10 @@ fn retrieve_data_or_rec_name(
         DataOrRec::Data => KindOfName::DataName,
         DataOrRec::Record => KindOfName::RecName,
     };
+    let at = sm.error_range(&x.range());
     let clash = |ax: AbstractName| {
         ScopeError::ClashingDefinition(
+            at.clone(),
             CQName::QName(x.clone()),
             Box::new(crate::scope::monad::ClashingWith::AbstractName(Box::new(ax))),
         )
@@ -976,8 +978,10 @@ fn lives_in_current_module(sm: &mut ScopeM<'_>, x: &QName) -> ScopeResult<()> {
     if x.module_name == sm.current_module() {
         Ok(())
     } else {
+        // `typeError $ DefinitionInDifferentModule x`, at `envRange`: the
+        // definition being checked.
         Err(ScopeError::DefinitionInDifferentModule(
-            x.range(),
+            sm.error_range(&x.range()),
             Box::new(x.clone()),
         ))
     }
@@ -1797,14 +1801,16 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
         // The qualifier is resolved **before** the block is desugared, in
         // upstream's order: `M.do` with no module `M` in scope is a
         // `NotInScope` for `M`, not a complaint about `M._>>=_`.
-        c::Expr::DoBlock(_kw, b) => {
+        c::Expr::DoBlock(_, b) => {
             let c::DoBlock { name, stmts } = *b;
             let m = match &name {
                 None => None,
                 Some(q) => Some(old_module_name(sm, q)?),
             };
             let e =
-                crate::translation::do_notation::desugar_do_notation(sm, name.as_ref(), stmts)?;
+                crate::translation::do_notation::desugar_do_notation(
+                    sm, &range, name.as_ref(), stmts,
+                )?;
             let e = to_abstract_ctx(sm, Precedence::TopCtx, e)?;
             Ok(match m {
                 None => e,
@@ -1862,10 +1868,13 @@ fn scope_check_extended_lam(
 
     let mut clauses = Vec::new();
     for cl in cs {
-        let mut ps = vec![c::Pattern::IdentP(
+        // `killRange (IdentP True $ C.QName cname)`: the head carries no
+        // range, so the clause's left-hand side is the range of the
+        // patterns the user wrote.
+        let mut ps = vec![crate::position::KillRange::kill_range(c::Pattern::IdentP(
             true,
             Box::new(CQName::QName(cname.clone())),
-        )];
+        ))];
         ps.extend(cl.lhs.into_vec());
         let p = c::raw_app_p(List1::from_vec(ps).expect("at least the head"));
         clauses.push(crate::concrete::definitions::types::Clause {
@@ -2504,7 +2513,10 @@ fn to_abstract_op_app(
     // `LeftOperandCtx`, the holes in between in `InsideOperandCtx`, and the hole
     // right of the last `IdPart` in `RightOperandCtx`.
     let n_parts = parts.len();
-    let mut out: Vec<(ParenPreference, NamedArg<a::Expr>)> = Vec::with_capacity(es.len());
+    // Each argument with the range `toAbsOpArg` gives its `Ranged`: the
+    // concrete argument's (`toAbstractOpArg`), brackets included, or
+    // `noRange` for a section's inserted variable.
+    let mut out: Vec<(ParenPreference, NamedArg<a::Expr>, Range)> = Vec::with_capacity(es.len());
     let mut es = es.into_iter();
     for (i, part) in parts.into_iter().enumerate() {
         let is_last = i + 1 == n_parts;
@@ -2523,17 +2535,21 @@ fn to_abstract_op_app(
         };
         let info = e.info;
         let name = e.thing.name;
-        let x = match e.thing.thing {
-            OpArg::Inserted(x) => x,
-            OpArg::Concrete(x) => to_abstract_op_arg(sm, ctx, x)?,
+        let (x, xr) = match e.thing.thing {
+            OpArg::Inserted(x) => (x, Range::None),
+            OpArg::Concrete(x) => {
+                let xr = x.range();
+                (to_abstract_op_arg(sm, ctx, x)?, xr)
+            }
         };
-        out.push((pref, Arg::new(info, Named::new(name, x))));
+        out.push((pref, Arg::new(info, Named::new(name, x)), xr));
     }
 
     let mut e = f;
-    for (pref, arg) in out {
+    for (pref, arg, xr) in out {
         let origin = crate::common::LensOrigin::get_origin(&arg);
-        let r = crate::position::fuse_range(&e, &arg);
+        // `r = fuseRange e argR`, `argR` the `Ranged` argument.
+        let r = e.range().fuse(&xr);
         let mut info = default_app_info(r);
         info.origin = origin;
         info.parens = pref;
@@ -2801,14 +2817,16 @@ fn to_abstract_pattern_c_rest(
         // keeps a `ParenP` around a lone identifier, so the unwrapping is
         // explicit.  It can only ever *accept* more, and only the shape
         // upstream's own test file pins.
+        // Each `CannotQuote` below is a plain `typeError`, so at `envRange`:
+        // the left-hand side's `ScopeCheckLHS` frame.
         c::Pattern::AppP(app) if matches!(paren_free(&app.fun), c::Pattern::QuoteP(_)) => {
             use crate::abstract_syntax::{CannotQuote, QuotedName};
             let visible = app.arg.info.hiding == Hiding::NotHidden;
             let c::Pattern::IdentP(_, x) = paren_free(&app.arg.thing.thing) else {
-                return Err(ScopeError::CannotQuote(range, CannotQuote::Pattern));
+                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Pattern));
             };
             if !visible {
-                return Err(ScopeError::CannotQuote(range, CannotQuote::Hidden));
+                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Hidden));
             }
             let x = x.clone();
             // `toAbstract (OldQName x Nothing)` — not `pat_name`: upstream
@@ -2823,10 +2841,10 @@ fn to_abstract_pattern_c_rest(
                     literal: crate::literal::Literal::LitQName(Box::new(q.clone())),
                 }))),
                 QuotedName::Ambiguous => {
-                    Err(ScopeError::CannotQuote(range, CannotQuote::Ambiguous))
+                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Ambiguous))
                 }
                 QuotedName::NotAName => {
-                    Err(ScopeError::CannotQuote(range, CannotQuote::Expression))
+                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Expression))
                 }
             }
         }
@@ -2871,7 +2889,10 @@ fn to_abstract_pattern_c_rest(
                         })),
                         None => {
                             let p0 = p0.unwrap_or_else(|| unreachable!("a DotP head"));
-                            return Err(ScopeError::InvalidPattern(range, Box::new(p0)));
+                            // `failure = typeError $ InvalidPattern p0`, at
+                            // `envRange`.
+                            let at = sm.error_range(&range);
+                            return Err(ScopeError::InvalidPattern(at, Box::new(p0)));
                         }
                     }
                 }
@@ -3062,7 +3083,7 @@ fn to_abstract_pattern_c_rest(
         // in a pattern with nothing applied to it.  The *applied* case is the
         // guarded `AppP` arm above, which never falls through to here.
         c::Pattern::QuoteP(r) => Err(ScopeError::CannotQuote(
-            r,
+            sm.error_range(&r),
             crate::abstract_syntax::CannotQuote::Nothing,
         )),
         c::Pattern::EllipsisP(_r, Some(p)) => to_abstract_pattern_c(sm, *p),
@@ -3085,21 +3106,37 @@ fn to_abstract_pattern_c_rest(
 /// * `toAbsPat` in `instance ToAbstract C.RewriteEqn` — a `with`/`rewrite`
 ///   pattern.
 ///
+/// Upstream reports at the ambient `envRange`, which `at` is when the
+/// caller knows it: the `setCurrentRange p0` of a `let` pattern binding, or
+/// the pattern synonym's declaration.
+///
 /// # Deviation
 ///
-/// Upstream reports at the ambient `envRange`, which is the whole binder or
-/// declaration; this reports at the repeated names themselves, which is
-/// strictly more precise and is what upstream does for the sibling errors
-/// `DuplicateFields` and `DuplicateConstructors`.
-fn check_pattern_linearity<E>(p: &a::Pattern<E>) -> ScopeResult<()>
+/// With `at = None` (a binder's pattern, a `rewrite` pattern) the ambient
+/// range is upstream's innermost `ScopeCheckExpr` frame, which this port
+/// does not keep; the error is reported at the repeated names themselves.
+fn check_pattern_linearity<E>(p: &a::Pattern<E>, at: Option<Range>) -> ScopeResult<()>
 where
     a::Pattern<E>: crate::abstract_syntax::pattern::APatternLike,
 {
     let dups = crate::abstract_syntax::pattern::check_pattern_linearity(p);
     match List1::from_vec(dups) {
         None => Ok(()),
-        Some(xs) => Err(ScopeError::RepeatedVariablesInPattern(xs)),
+        Some(xs) => {
+            let r = at.unwrap_or_else(|| xs.iter().fold(Range::None, |r, x| r.fuse(&x.range())));
+            Err(ScopeError::RepeatedVariablesInPattern(r, xs))
+        }
     }
+}
+
+/// `getRange (filter (`elem` dups) xs)`: the range of every occurrence in
+/// `xs` of a name in `dups`.
+fn range_of_occurrences(xs: &[CName], dups: &List1<CName>) -> Range {
+    crate::position::fuse_ranges(
+        xs.iter()
+            .filter(|x| dups.iter().any(|d| d == *x))
+            .map(HasRange::range),
+    )
 }
 
 /// Strip `(..)` from a concrete pattern.
@@ -3465,7 +3502,7 @@ fn pat_name(
             // it did not resolve as a constructor, so it is not a pattern.
             CQName::Qual(..) => {
                 return Err(ScopeError::InvalidPattern(
-                    x.range(),
+                    sm.error_range(&x.range()),
                     Box::new(c::Pattern::IdentP(true, Box::new(x.clone()))),
                 ));
             }
@@ -3584,22 +3621,31 @@ fn to_abstract_clause(
             })
         };
         let saved = frame.map(|f| sm.current_call.replace(f));
+        // The same `traceCall` sets `envRange` to `getRange lhs`, the
+        // left-hand side as written, until the dot patterns are expanded.
+        let lhs_pat_range = cl.lhs.original_pattern.range();
+        let saved_range = (!lhs_pat_range.is_none())
+            .then(|| std::mem::replace(&mut sm.env.range, lhs_pat_range));
         let core = to_abstract_lhs_core(sm, core);
         if let Some(saved) = saved {
             sm.current_call = saved;
         }
+        let core = core.and_then(|core_c| {
+            // Phase two: now that the whole left-hand side has been seen, the
+            // dot patterns can be translated against its variables.
+            debug_assert!(
+                lhs_core_head(&core_c).is_some_and(|f| f == top),
+                "the left-hand side must define the name the nicifier grouped it under"
+            );
+            // Now that every pattern variable of the left-hand side has been
+            // seen, bind them all simultaneously.
+            sm.bind_vars_to_bind();
+            expand_dots_lhs_core(sm, core_c)
+        });
+        if let Some(r) = saved_range {
+            sm.env.range = r;
+        }
         let core = core?;
-        // Phase two: now that the whole left-hand side has been seen, the
-        // dot patterns can be translated against its variables.
-        let core_c = core;
-        debug_assert!(
-            lhs_core_head(&core_c).is_some_and(|f| f == top),
-            "the left-hand side must define the name the nicifier grouped it under"
-        );
-        // Now that every pattern variable of the left-hand side has been
-        // seen, bind them all simultaneously.
-        sm.bind_vars_to_bind();
-        let core = expand_dots_lhs_core(sm, core_c)?;
         let vars1 = sm.local_vars();
 
         let mut eqns = Vec::new();
@@ -3764,7 +3810,7 @@ fn to_abstract_pattern_binding(sm: &mut ScopeM<'_>, p: c::Pattern) -> ScopeResul
     let p = parse_pattern(&sm.scope, p)
         .map_err(|e| ScopeError::OperatorError(r, Box::new(e.error), None))?;
     let p = to_abstract_pattern_c(sm, p)?;
-    check_pattern_linearity(&p)?;
+    check_pattern_linearity(&p, None)?;
     sm.bind_vars_to_bind();
     expand_dots(sm, p)
 }
@@ -3861,7 +3907,8 @@ fn abstract_rhs(
         if !matches!(rhs, c::RHS::AbsurdRHS) {
             // `toAbstract (RightHandSide [] (_:_) _ (C.RHS _) _) = typeError
             // BothWithAndRHS` (`ConcreteToAbstract.hs:3605`, issue #7760).
-            return Err(ScopeError::BothWithAndRHS(z.thing.range()));
+            // No range of its own: `envRange`, the enclosing declaration.
+            return Err(ScopeError::BothWithAndRHS(sm.error_range(&z.thing.range())));
         }
         let ((nes, vars_new), where_decls) = where_to_abstract(sm, wh, |sm| {
             let mut es = Vec::new();
@@ -4003,8 +4050,9 @@ fn to_abstract_lhs_core(
             //  (foldl C.AppP (C.IdentP True d) ps1)` (`ConcreteToAbstract.hs:3773`),
             // before the destructor is resolved.
             if !p.pats_left.is_empty() {
+                // At `envRange`, the left-hand side's `ScopeCheckLHS` frame.
                 return Err(ScopeError::IllformedProjectionPatternConcrete(
-                    p.destructor.range(),
+                    sm.error_range(&p.destructor.range()),
                 ));
             }
             let ds = match sm.resolve_name(&p.destructor)? {
@@ -4012,7 +4060,10 @@ fn to_abstract_lhs_core(
                 ResolvedName::UnknownName => {
                     return Err(sm.not_in_scope(p.destructor.clone()))
                 }
-                _ => return Err(ScopeError::CopatternHeadNotProjection(p.destructor.clone())),
+                _ => {
+                    let at = sm.error_range(&p.destructor.range());
+                    return Err(ScopeError::CopatternHeadNotProjection(at, p.destructor.clone()));
+                }
             };
             let focus_info = p.focus.info;
             let focus_name = p.focus.thing.name;
@@ -4078,10 +4129,14 @@ fn where_to_abstract<A>(
     inner: impl FnOnce(&mut ScopeM<'_>) -> ScopeResult<A>,
 ) -> ScopeResult<(A, a::WhereDeclarations)> {
     let kind = w.kind();
-    let (r, name, access, ds) = match w {
+    // `whereToAbstract (getRange wh) wh`: the range of the whole block, the
+    // `where` keyword through the last declaration.  It is the where-module's
+    // `A.Section` range, and so part of the clause's.
+    let wr = w.range();
+    let (name, access, ds) = match w {
         c::WhereClause::NoWhere => return Ok((inner(sm)?, a::no_where_decls())),
-        c::WhereClause::AnyWhere(r, ds) if ds.is_empty() => {
-            sm.warn(ScopeWarning::Useless(r, "EmptyWhere"));
+        c::WhereClause::AnyWhere(_, ds) if ds.is_empty() => {
+            sm.warn(ScopeWarning::Useless(wr, "EmptyWhere"));
             return Ok((inner(sm)?, a::no_where_decls()));
         }
         // An unnamed `where` is private and anonymous.
@@ -4097,8 +4152,7 @@ fn where_to_abstract<A>(
         // (`ConcreteToAbstract.hs:3402-3411`).  The block is wrapped, not just
         // the module bound privately: `fixitiesAndPolarities` reads the
         // private names off the `Private` block.
-        c::WhereClause::AnyWhere(r, ds) => (
-            r,
+        c::WhereClause::AnyWhere(_, ds) => (
             None,
             crate::common::private_access_inserted(),
             vec![c::Declaration::Private(
@@ -4107,18 +4161,18 @@ fn where_to_abstract<A>(
                 ds,
             )],
         ),
-        c::WhereClause::SomeWhere(r, sw) if sw.decls.is_empty() => {
-            sm.warn(ScopeWarning::Useless(r, "EmptyWhere"));
+        c::WhereClause::SomeWhere(_, sw) if sw.decls.is_empty() => {
+            sm.warn(ScopeWarning::Useless(wr, "EmptyWhere"));
             return Ok((inner(sm)?, a::no_where_decls()));
         }
         // A named `where` does *not* default to private.
-        c::WhereClause::SomeWhere(r, sw) => {
+        c::WhereClause::SomeWhere(_, sw) => {
             let sw = *sw;
-            (r, Some(sw.name), sw.access, sw.decls.to_vec())
+            (Some(sw.name), sw.access, sw.decls.to_vec())
         }
     };
     let saved_where = std::mem::replace(&mut sm.env.checking_where, kind);
-    let res = where_to_abstract1(sm, r, name, access, ds, inner);
+    let res = where_to_abstract1(sm, wr, name, access, ds, inner);
     sm.env.checking_where = saved_where;
     res
 }
@@ -4426,7 +4480,13 @@ fn record_where_names(sm: &mut ScopeM<'_>, ds: &[a::LetBinding]) -> ScopeResult<
 }
 
 /// `scopeCheckLetDef`.
-fn scope_check_let_def(sm: &mut ScopeM<'_>, wh: LetDefOrigin, mut d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+/// `scopeCheckLetDef wh d = setCurrentRange d do …` (`ConcreteToAbstract.hs:1696`).
+fn scope_check_let_def(sm: &mut ScopeM<'_>, wh: LetDefOrigin, d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+    let r = nice_range(&d);
+    sm.with_range(r, |sm| scope_check_let_def_(sm, wh, d))
+}
+
+fn scope_check_let_def_(sm: &mut ScopeM<'_>, wh: LetDefOrigin, mut d: ND) -> ScopeResult<Vec<a::LetBinding>> {
     // `checkLetDefInfo` (agent: do/let/ext-lam).  Upstream calls it from two
     // arms; it is called here once, for every declaration, *before* the
     // dispatch, because a shape that reaches an arm which forgot the call is a
@@ -4605,8 +4665,9 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, wh: LetDefOrigin, mut d: ND) -> Scop
         // A mutual block of any other shape (`let x : A; y : B; x = …; y =
         // …`) is upstream's `_ -> notAValidLetBinding Nothing`
         // (`ConcreteToAbstract.hs:1821`): its only `NiceMutual` arm is the
-        // signature/definition pair above.
-        ND::NiceMutual(r, _) => Err(ScopeError::NotAValidLetBinding(r.range(), None)),
+        // signature/definition pair above.  Raised under `setCurrentRange d`,
+        // the block's `fuseRange kwr ds`.
+        d @ ND::NiceMutual(..) => Err(ScopeError::NotAValidLetBinding(nice_range(&d), None)),
 
         // --- pattern let (agent: do/let/ext-lam; not the import path) ------
         //
@@ -4984,9 +5045,11 @@ fn let_to_abstract(
     .map_err(|e| ScopeError::OperatorError(p_range.clone(), Box::new(e.error), None))?;
     let (x, args) = match core {
         c::LHSCore::LHSHead(h) => (h.def_name.unqualify(), h.pats),
+        // Raised outside `parseLHS`'s `setCurrentRange p`: at `envRange`,
+        // `scopeCheckLetDef`'s `setCurrentRange d`.
         c::LHSCore::LHSProj(_) => {
             return Err(not_a_valid_let_binding(
-                p_range,
+                sm.error_range(&p_range),
                 Some(NotAValidLetBinding::CopatternsNotAllowed),
             ));
         }
@@ -5073,7 +5136,9 @@ fn scope_check_let_fun_clause(
                     Some(NotAValidLetBinding::NotAValidLetPattern),
                 ));
             }
-            check_pattern_linearity(&p)?;
+            // `setCurrentRange p0 $ do … checkPatternLinearity p …`
+            // (`ConcreteToAbstract.hs:1761-1765`).
+            check_pattern_linearity(&p, Some(p0_range.clone()))?;
             sm.bind_vars_to_bind();
             let p = expand_dots(sm, p)?;
             Ok(vec![a::LetBinding::LetPatBind(Box::new(
@@ -5515,7 +5580,19 @@ fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declara
     if let Some(a) = d.nice_has_abstract() {
         sm.env.abstract_mode = a == IsAbstract::AbstractDef;
     }
+    // `traceCall`'s other half: `envRange` becomes the call's range,
+    // `getRange (ScopeCheckDeclaration d) = getRange d`, when that is not
+    // empty.  It is what a `typeError` raised inside the declaration without
+    // a range of its own is reported at.
+    let saved_range = sm.env.range.clone();
+    let saved_range_at = std::mem::replace(&mut sm.range_set_at, 0);
+    let dr = d.range();
+    if !dr.is_none() {
+        sm.env.range = dr;
+    }
     let r = to_abstract_decl_(sm, d);
+    sm.env.range = saved_range;
+    sm.range_set_at = saved_range_at;
     sm.env.abstract_mode = saved_abstract;
     sm.current_call = saved_call;
     match r {
@@ -5709,6 +5786,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
 
         // See [`mutual_termination_check`] just below `to_abstract_decl`.
         ND::NiceMutual(kwr, m) => {
+            let range = m.decls.iter().fold(kwr.range(), |acc, d| acc.fuse(&d.range()));
             let mut ds = Vec::new();
             for d in m.decls {
                 if let Some(d) = to_abstract_decl(sm, d)? {
@@ -5735,7 +5813,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                         termination_check: mutual_termination_check(m.term_check),
                         coverage_check: m.cov_check,
                         positivity_check: m.pos_check,
-                        range: kwr.range(),
+                        range,
                     },
                     decls,
                 }))],
@@ -5809,7 +5887,8 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 sm.current_call = saved;
             }
             let CQName::QName(name) = m.name.clone() else {
-                return Err(ScopeError::QualifiedLocalModule(m.name.range()));
+                // `typeError QualifiedLocalModule`, at `envRange`: the module declaration.
+                return Err(ScopeError::QualifiedLocalModule(sm.error_range(&m.name.range())));
             };
             let m = *m;
             let (access, erased, tel, decls) = (m.access, m.erased, m.telescope, m.decls);
@@ -5869,7 +5948,9 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 c::Declaration::FunClause(f) => f.lhs.range(),
                 d => d.range(),
             };
-            Err(ScopeError::MissingTypeSignature(r))
+            // `typeError $ MissingTypeSignature $ MissingFunctionSignature
+            // lhs`: no range of its own, so at `envRange`, the declaration's.
+            Err(ScopeError::MissingTypeSignature(sm.error_range(&r)))
         }
 
         ND::NiceOpaque(kwr, o) => {
@@ -6020,7 +6101,10 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         ND::NicePatternSyn(_r, ps) => {
             let ps = *ps;
             let (params, pat) = sm.with_local_vars(|sm| {
-                let pr = ps.pattern.range();
+                // Every `typeError` below is raised with no range of its
+                // own, so at `envRange`: the declaration's, from
+                // `traceCall (ScopeCheckDeclaration d)`.
+                let pr = sm.error_range(&ps.pattern.range());
                 // `parsePatternSyn =<< expandPunsOpt p`
                 // (`ConcreteToAbstract.hs:2221-2222`).
                 let p = expand_puns_opt(sm, ps.pattern);
@@ -6030,7 +6114,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 if crate::abstract_syntax::pattern::contains_as_pattern(&p) {
                     return Err(ScopeError::AsPatternInPatternSynonym(pr.clone()));
                 }
-                check_pattern_linearity(&p)?;
+                check_pattern_linearity(&p, Some(pr.clone()))?;
                 sm.bind_vars_to_bind();
                 let p = expand_dots(sm, p)?;
                 let p = crate::abstract_syntax::pattern::no_dot_or_eq_pattern(
@@ -6090,7 +6174,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                     .filter(|y| !params.iter().any(|w| w.thing.un_bind() == y))
                     .collect();
                 if let Some(xs) = List1::from_vec(unbound) {
-                    return Err(ScopeError::UnboundVariablesInPatternSynonym(xs));
+                    return Err(ScopeError::UnboundVariablesInPatternSynonym(pr.clone(), xs));
                 }
                 Ok((params, p))
             })?;
@@ -6505,21 +6589,24 @@ enum DataOrRec {
 /// traversal.  `LamBinding'` uses its type parameter only in `DomainFull`, so
 /// `traverse` would skip every `DomainFree` binder and miss the illegal
 /// patterns among them (issue #4402).
-fn ensure_no_let_stms(ps: &[c::LamBinding]) -> ScopeResult<()> {
-    fn no_pattern(b: &c::Binder) -> ScopeResult<()> {
+///
+/// Both errors are `typeError`s with no range of their own, so they are
+/// reported at `envRange`: the signature being checked.
+fn ensure_no_let_stms(sm: &ScopeM<'_>, ps: &[c::LamBinding]) -> ScopeResult<()> {
+    let no_pattern = |b: &c::Binder| -> ScopeResult<()> {
         match &b.pattern {
             // `IllegalPatternInTelescope` (`ConcreteToAbstract.hs:1411`).
-            Some(p) => Err(ScopeError::IllegalPatternInTelescope(p.range())),
+            Some(p) => Err(ScopeError::IllegalPatternInTelescope(sm.error_range(&p.range()))),
             None => Ok(()),
         }
-    }
+    };
     for p in ps {
         match p {
             c::LamBinding::DomainFree(x) => no_pattern(&x.thing.thing)?,
             c::LamBinding::DomainFull(t) => match &**t {
                 // `IllegalLetInTelescope` (`ConcreteToAbstract.hs:1415`).
                 c::TypedBinding::TLet(r, _) => {
-                    return Err(ScopeError::IllegalLetInTelescope(r.clone()))
+                    return Err(ScopeError::IllegalLetInTelescope(sm.error_range(r)))
                 }
                 c::TypedBinding::TBind(_, b) => {
                     for x in b.binders.iter() {
@@ -6543,7 +6630,7 @@ fn scope_check_data_or_rec_sig(
     ls: c::Parameters,
     t: c::Expr,
 ) -> ScopeResult<a::Declaration> {
-    ensure_no_let_stms(&ls)?;
+    ensure_no_let_stms(sm, &ls)?;
     // `scopeCheckDataOrRecSig` (`ConcreteToAbstract.hs:2327-2341`):
     //
     // ```haskell
@@ -6700,13 +6787,20 @@ fn scope_check_data_def(
     // `checkConstructors`: reject duplicates *before* binding any of them, so
     // that the diagnostic names the datatype rather than reporting whichever
     // pair `bindName` happened to see as a `ClashingDefinition`.
-    if let Some(dups) = List1::from_vec(duplicates(def.constructors.iter().filter_map(|d| {
-        match d {
+    let cs: Vec<CName> = def
+        .constructors
+        .iter()
+        .filter_map(|d| match d {
             ND::Axiom(_, ax) => Some(ax.name.clone()),
             _ => None,
-        }
-    }))) {
-        return Err(ScopeError::DuplicateConstructors(dups));
+        })
+        .collect();
+    if let Some(dups) = List1::from_vec(duplicates(cs.iter().cloned())) {
+        // `let bad = filter (`elem` dups) cs in setCurrentRange bad`
+        // (`ConcreteToAbstract.hs:2422-2423`): every occurrence, the first
+        // one included.
+        let bad = range_of_occurrences(&cs, &dups);
+        return Err(ScopeError::DuplicateConstructors(bad, dups));
     }
 
     // Constructors are bound both in the data module and in the parent scope.
@@ -7082,8 +7176,11 @@ fn scope_check_rec_def(
             .collect::<Vec<_>>(),
         _ => Vec::new(),
     });
-    if let Some(dups) = List1::from_vec(duplicates(field_names)) {
-        return Err(ScopeError::DuplicateFields(dups));
+    let field_names: Vec<CName> = field_names.collect();
+    if let Some(dups) = List1::from_vec(duplicates(field_names.iter().cloned())) {
+        // `setCurrentRange bad` (`ConcreteToAbstract.hs:2507-2509`).
+        let bad = range_of_occurrences(&field_names, &dups);
+        return Err(ScopeError::DuplicateFields(bad, dups));
     }
     // `bindModule p x m` — "make it a proper module", after the duplicate
     // check, exactly where `ConcreteToAbstract.hs:2511` has it.
@@ -7690,7 +7787,8 @@ fn check_module_macro_(
     // arguments of `module R' {ℓ} = R (r ℓ)` mentioning a variable the
     // abstract syntax no longer bound anywhere.
     let (atel, aargs) = sm.with_local_vars(|sm| {
-        let arg_range = fuse_all(&args);
+        // Raised under `traceCall (ScopeCheckDeclaration d)`: at the declaration.
+        let arg_range = sm.call_range();
         let args = crate::concrete::operators::parse_arguments(
             &sm.scope,
             c::Expr::Ident(Box::new(old_c.clone())),
@@ -8139,12 +8237,28 @@ fn scope_check_import_at(
     let r = imp.name.range();
     let as_clause_full = import_as_clause(&imp.as_or_args);
     let as_clause = as_clause_full.as_ref().map(|a| a.name.clone());
+    // `minfoRange = r`, the range of the whole declaration:
+    // `getRange (doOpen, kwR, m, asClause, dir)` (`ConcreteToAbstract.hs:2082-2116`).
+    let info_range = {
+        let mut ir = imp.open.range().fuse(&imp.kw.range()).fuse(&imp.name.range());
+        if let Some(a) = &as_clause_full {
+            ir = ir.fuse(&a.range).fuse(&a.name.range());
+        }
+        ir.fuse(&dir_range)
+    };
     let call = sm.current_call.as_ref().map(|c| c.to_string());
     sm.imports.note_import_call(call);
+    let at = stmt_range.clone().unwrap_or_else(|| sm.call_range());
+    sm.imports.note_import_range(at);
     let Some(loaded) = sm.imports.resolve_import(&imp.name)? else {
         // No resolver (a single-file check): record the name and treat the
-        // module as empty, so that the rest of the file still checks.
-        sm.unresolved_imports.push(imp.name.clone());
+        // module as empty, so that the rest of the file still checks.  The
+        // range is `scopeCheckImport`'s `setCurrentRange r`, which is where
+        // upstream's `findFile` reports a module it cannot load.
+        sm.unresolved_imports.push(crate::scope::monad::UnresolvedImport {
+            name: imp.name.clone(),
+            range: stmt_range.clone().unwrap_or_else(|| info_range.clone()),
+        });
         return Ok(Vec::new());
     };
     // `mergeInterface`: `stPatternSynImports %= Map.union patsyns`.
@@ -8290,17 +8404,8 @@ fn scope_check_import_at(
     };
     // `adir`, from whichever of the two branches applied the directive.
     let abs_dir = sm.take_abstract_directive();
-    // `minfoRange = r`, the range of the whole declaration:
-    // `getRange (doOpen, kwR, m, asClause, dir)` (`ConcreteToAbstract.hs:2082-2116`).
     // `minfoAsName`/`minfoAsTo` and `m `withRangesOfQ` x` are read by the
     // highlighter (`Highlighting.FromAbstract`) and by nothing else here.
-    let info_range = {
-        let mut ir = imp.open.range().fuse(&imp.kw.range()).fuse(&imp.name.range());
-        if let Some(a) = &as_clause_full {
-            ir = ir.fuse(&a.range).fuse(&a.name.range());
-        }
-        ir.fuse(&dir_range)
-    };
     let (the_as_symbol, the_as_name) = match &as_clause_full {
         Some(a) if !a.name.is_no_name() => (a.range.clone(), Some(a.name.clone())),
         _ => (Range::None, None),
@@ -9236,7 +9341,9 @@ fn scope_check_pragma(
         let q = sm.resolve_name(qx)?;
         match &q {
             ResolvedName::DefinedName(_, d, crate::abstract_syntax::Suffix::NoSuffix) => {
-                sm.add_generalizable(d)?;
+                // No `setCurrentRange` here: the pragma's declaration.
+                let at = sm.error_range(&d.name.range());
+                sm.add_generalizable(d, at)?;
             }
             // `resolveQName`'s `UnknownName -> notInScopeError x`.
             ResolvedName::UnknownName => return Err(sm.not_in_scope(qx.as_ref().clone())),
@@ -9266,8 +9373,11 @@ fn scope_check_pragma(
             | ResolvedName::PatternSynResName(xs) = &q
             {
                 if let [y, zs @ ..] = xs.tail() {
+                    // At `envRange`, the pragma: `AmbiguousName` reports at
+                    // its name's range, so the name carries that range.
+                    let at = sm.error_range(&qx.range());
                     return Err(ScopeError::AmbiguousName(
-                        qx.as_ref().clone(),
+                        qx.as_ref().clone().set_range(at),
                         Box::new(crate::scope::base::AmbiguousNameReason::AmbiguousDeclName(
                             crate::scope::base::List2::new(xs.head().clone(), y.clone(), zs.to_vec()),
                         )),
@@ -10181,7 +10291,7 @@ mod tests {
         ))
         .expect_err("RepeatedVariablesInPattern");
         assert!(
-            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            matches!(e, ScopeError::RepeatedVariablesInPattern(..)),
             "got {e:?}"
         );
         // The linear version is still accepted.
@@ -10203,7 +10313,7 @@ mod tests {
         ))
         .expect_err("RepeatedVariablesInPattern");
         assert!(
-            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            matches!(e, ScopeError::RepeatedVariablesInPattern(..)),
             "got {e:?}"
         );
         check(&format!(
@@ -10221,7 +10331,7 @@ mod tests {
         let e = check(&format!("{PAIR}pattern two x x = pair x x\n"))
             .expect_err("RepeatedVariablesInPattern");
         assert!(
-            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            matches!(e, ScopeError::RepeatedVariablesInPattern(..)),
             "got {e:?}"
         );
     }
@@ -10265,7 +10375,7 @@ mod tests {
         let e = check(&format!("{PAIR}pattern two x = pair x y\n"))
             .expect_err("UnboundVariablesInPatternSynonym");
         assert!(
-            matches!(e, ScopeError::UnboundVariablesInPatternSynonym(_)),
+            matches!(e, ScopeError::UnboundVariablesInPatternSynonym(..)),
             "got {e:?}"
         );
     }
@@ -10277,7 +10387,7 @@ mod tests {
         // Upstream reports the repeated `x` first, before it ever looks at
         // the parameters.
         assert!(
-            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            matches!(e, ScopeError::RepeatedVariablesInPattern(..)),
             "got {e:?}"
         );
         let e = check(&format!("{PAIR}pattern two x y = pair x zero\n"))
@@ -10430,7 +10540,7 @@ mod tests {
         )
         .expect_err("DuplicateConstructors");
         assert!(
-            matches!(e, ScopeError::DuplicateConstructors(_)),
+            matches!(e, ScopeError::DuplicateConstructors(..)),
             "got {e:?}"
         );
     }
@@ -10446,7 +10556,7 @@ mod tests {
              \x20   F : Set\n",
         )
         .expect_err("DuplicateFields");
-        assert!(matches!(e, ScopeError::DuplicateFields(_)), "got {e:?}");
+        assert!(matches!(e, ScopeError::DuplicateFields(..)), "got {e:?}");
     }
 
     #[test]

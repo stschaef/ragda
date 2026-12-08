@@ -412,11 +412,24 @@ pub fn mk_name(ctx: &mut dyn ParseCtx, i: Interval, s: &str) -> ParseResult<Name
 /// gives us an empty list of parts.
 pub fn mk_qname(ctx: &mut dyn ParseCtx, ss: &[(Interval, Symbol)]) -> ParseResult<QName> {
     let (last, init) = ss.split_last().expect("mkQName: empty list of name parts");
+    if init.is_empty() {
+        let x1 = mk_name_(ctx, true, last.0, last.1.as_str())?;
+        return Ok(QName::QName(x1));
+    }
+    // A qualified name is one token, and an invalid part of it is reported
+    // at that token's start (`test/Fail/AnonymousRecConstrParse1`,
+    // `Invalid-name-part2`, `Issue4132`), not at the lookahead as an
+    // unqualified one is.
+    let at = ss[0].0.start;
+    let part = |ctx: &mut dyn ParseCtx, constructor: bool, i: Interval, s: &str| {
+        let r = Range::interval(ctx.src_file(), i);
+        mk_valid_name(constructor, r, s).or_else(|msg| parse_error_at(ctx, Some(at), msg))
+    };
     let mut xs0 = Vec::with_capacity(init.len());
     for (i, s) in init {
-        xs0.push(mk_name(ctx, *i, s.as_str())?);
+        xs0.push(part(ctx, false, *i, s.as_str())?);
     }
-    let x1 = mk_name_(ctx, true, last.0, last.1.as_str())?;
+    let x1 = part(ctx, true, last.0, last.1.as_str())?;
     let mut q = QName::QName(x1);
     for x in xs0.into_iter().rev() {
         q = QName::Qual(x, std::sync::Arc::new(q));
