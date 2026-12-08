@@ -468,6 +468,9 @@ pub fn check_data_def(
     if let Some(rs) = tc.st.printing.def_name_ranges.as_mut() {
         rs.insert(qid, agda_syntax::position::HasRange::range(name));
     }
+    if pc == PositivityCheck::NoPositivityCheck {
+        tc.st.printing.no_positivity_check.insert(qid);
+    }
     // `CheckDataDef (getRange name) …` (`Rules/Data.hs:72`).
     let nr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(name));
     tc.trace_call_ranged(Call::CheckDataDef(qid), nr, |tc| {

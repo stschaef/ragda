@@ -2334,7 +2334,10 @@ fn check_positivity(
         let Some(is_record) = data_or_record(tc, q) else {
             continue;
         };
-        let verdict = positivity::decide_positivity(&graph, policy, q);
+        // `pc == nopc`: the type's own pragma (`dataTypeOrRec`'s `pc`,
+        // issue #3355), beside the block's.
+        let qpolicy = policy.with_check(!tc.st.printing.no_positivity_check.contains(&q));
+        let verdict = positivity::decide_positivity(&graph, qpolicy, q);
         // Record which of the two the verdict actually was, because `set_mutual`
         // above cannot tell them apart: it runs whether or not the check was
         // cancelled, exactly as upstream's does, so `mutual.is_some()` is not

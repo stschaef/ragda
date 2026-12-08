@@ -2590,6 +2590,15 @@ pub struct MetaSite {
 /// checking.  The scope itself is [`TCState::whole_scope`].
 #[derive(Default)]
 pub struct PrintSites {
+    /// The data and record types defined under `{-# NO_POSITIVITY_CHECK #-}`
+    /// (`dataPositivityCheck`/`recPositivityCheck`, issue #3355): the
+    /// positivity check skips their strict-positivity test whatever the
+    /// enclosing mutual block says, as `checkStrictlyPositive` reads the
+    /// pragma from the definition as well as from the block
+    /// (`Positivity.hs:180-183`).  Not a printing site; kept here because it
+    /// is set as a definition is checked and read by its block's final
+    /// checks, and needs no undo (names are not reused).
+    pub no_positivity_check: rustc_hash::FxHashSet<crate::syntax_internal::QNameId>,
     /// The modules a parameterless module application copied from, over the
     /// whole cone: `applySection`'s `when (null ptel) $ addDisplayForms y`
     /// would have given every copy a display form back to these, and display
