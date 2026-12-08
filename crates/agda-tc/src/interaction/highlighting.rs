@@ -614,6 +614,17 @@ fn defn_to_name_kind(tc: &Tc<'_>, d: &Defn) -> NameKind {
         Defn::Constructor(c) => {
             NameKind::Constructor(tc.st.terms.con_head(c.src_con).inductive)
         }
+        // `SIZEUNIV` is a `FunctionDefn` upstream (`bindBuiltinNoDef`'s
+        // `def fun | b == builtinSizeUniv`), which this port carries as a
+        // primitive reducing to the sort (`rules::builtin`).
+        Defn::Primitive(p)
+            if p.name.as_str() == {
+                use agda_syntax::builtin::IsBuiltin;
+                agda_syntax::builtin::BuiltinId::BuiltinSizeUniv.get_builtin_id()
+            } =>
+        {
+            NameKind::Function
+        }
         Defn::Primitive(_) => NameKind::Primitive,
         Defn::AbstractDefn(_) => NameKind::Function,
     }
