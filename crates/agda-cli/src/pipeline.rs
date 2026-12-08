@@ -3962,10 +3962,6 @@ fn scope_check(
     // under.  Taken before `sm` goes, and meaningful only on the `Err` arm
     // below — a scope check that succeeded leaves it `None`.
     let error_call = sm.error_call.take();
-    // The error escaped an expression's `traceCall (ScopeCheckExpr e)`
-    // frame, which this port does not record (`to_abstract_expr`): the
-    // diagnostic then prints no trail where upstream prints that frame.
-    let trail_unrecorded = error_call.is_none() && sm.unrecorded_frames > 0;
     // What an interface of this module needs for its `SCOPE` section, taken
     // while `sm` still holds it; only when an interface will be written.
     let surface_inputs = writes_ifaces.then(|| {
@@ -4080,15 +4076,6 @@ fn scope_check(
         // Not a gap in the port: this file really is ill-scoped.
         // The warnings raised before it are the caller's to print, with the
         // parser's ([`scope_failure_text`]).
-        // An interaction load shows the error as it is: one missing its
-        // frame is not answered.
-        Err(e) if inv.ragda.interaction_load && trail_unrecorded && !blames_the_port(&e, &unresolved, &blameable) => {
-            Err(Scoped::Incomplete(
-                "the scope error was raised under an expression's `when scope checking` frame, \
-                 which is not recorded"
-                    .to_owned(),
-            ))
-        }
         Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
             SCOPE_FAILURE_WARNINGS.with(|w| *w.borrow_mut() = Some(warnings.clone()));
             Err(Scoped::Rendered(scope_diagnostic(&e, error_call.as_ref()).to_string()))
