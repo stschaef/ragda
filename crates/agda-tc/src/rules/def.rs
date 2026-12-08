@@ -3696,7 +3696,11 @@ fn infer_expr_for_with(
     // `WithOnFreeVariable`.
     if let Term::Var(i, es) = tc.st.terms.view(v) {
         if tc.st.terms.elims(Tier::of(v.raw()), es).is_empty() && (i as usize) >= n_local {
-            return type_error(tc, crate::monad::base::TypeError::WithOnFreeVariable);
+            // Raised inside `traceCall (InferExpr e)`: at the with-expression.
+            let r = agda_syntax::position::HasRange::range(e);
+            return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                type_error(tc, crate::monad::base::TypeError::WithOnFreeVariable)
+            });
         }
     }
 

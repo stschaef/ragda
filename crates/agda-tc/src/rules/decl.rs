@@ -2588,7 +2588,13 @@ fn unguarded_record(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
             _ => None,
         });
     match eta {
-        Some(EtaEquality::Inferred(true)) => type_error(tc, TypeError::UnguardedEtaRecord(q)),
+        // `EtaFromOption -> setCurrentRange q $ typeError $ UnguardedEtaRecord q`.
+        Some(EtaEquality::Inferred(true)) => {
+            let r = agda_syntax::position::HasRange::range(tc.st.terms.qname(q));
+            tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                type_error(tc, TypeError::UnguardedEtaRecord(q))
+            })
+        }
         // `EtaFromDirective -> setCurrentRange q $ warning $ UnguardedEtaRecordW q`,
         // printed by `Pretty/Warning.hs:206-209`.
         Some(EtaEquality::Specified(true)) => {
@@ -2623,7 +2629,11 @@ fn check_induction(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
     if declared {
         return Ok(());
     }
-    type_error(tc, TypeError::RecursiveRecordNeedsInductivity(q))
+    // `setCurrentRange (nameBindingSite q) $ warning $ RecursiveRecordNeedsInductivity q`.
+    let r = agda_syntax::abstract_syntax::name::HasNameBindingSite::name_binding_site(tc.st.terms.qname(q));
+    tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+        type_error(tc, TypeError::RecursiveRecordNeedsInductivity(q))
+    })
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2993,12 +3003,18 @@ fn check_axiom_(
     // refused (the kept-tactic half needs record parameters' `domTactic`
     // threaded through `Rules/Record.hs`, which is not ported).
     if let Some(g) = tel {
-        let tac_at = g.telescope.iter().position(|b| {
-            matches!(b, a::TypedBinding::TBind(t) if !t.info.tactic.is_empty())
+        let tac_at = g.telescope.iter().enumerate().find_map(|(i, b)| match b {
+            a::TypedBinding::TBind(t) => t.info.tactic.the_tactic_attribute().map(|tac| (i, tac)),
+            _ => None,
         });
-        if let Some(i) = tac_at {
+        if let Some((i, tac)) = tac_at {
             if i == 0 && g.vars.is_empty() && kind == KindOfName::DataName {
-                return crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed);
+                // `checkTacticAttribute (LamNotPi ModTelData) (Ranged r e) =
+                // setCurrentRange r $ typeError TacticAttributeNotAllowed`.
+                let r = tac.range.clone();
+                return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                    crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed)
+                });
             }
             // A record signature's telescope is `LamNotPi ModTelNotData`:
             // the tactic is checked and kept, which is what the `Pi` below
@@ -3803,6 +3819,39 @@ pub fn check_section(
     ds: &[a::Declaration],
 ) -> TCM<()> {
     let m = tc.st.side.intern_module(name.clone());
+    // `tr = applyUnless (null tel) $ applyWhenJust mm $ \ m ->
+    //    traceCallCPS $ CheckModuleParameters m tel`: the telescope is checked
+    // under the call, at the telescope's range; the continuation gets the
+    // call and range the section was entered with back.
+    let body = |tc: &mut Tc<'_>| check_decls(tc, ds);
+    if gtel.telescope.is_empty() {
+        return check_section_(tc, m, gtel, &body);
+    }
+    let r = agda_syntax::position::fuse_ranges(
+        gtel.telescope.iter().map(agda_syntax::position::HasRange::range),
+    );
+    let outer = tc.env.call.clone();
+    crate::error_pretty::opaque_call_ranged(
+        tc,
+        "CheckModuleParameters",
+        crate::monad::base::CallRange::of(r),
+        |tc| {
+            check_section_(tc, m, gtel, &|tc: &mut Tc<'_>| {
+                let inner = std::mem::replace(&mut tc.env.call, outer.clone());
+                let res = body(tc);
+                tc.env.call = inner;
+                res
+            })
+        },
+    )
+}
+
+fn check_section_(
+    tc: &mut Tc<'_>,
+    m: crate::monad::base::ModuleId,
+    gtel: &a::GeneralizeTelescope,
+    ds: &dyn Fn(&mut Tc<'_>) -> TCM<()>,
+) -> TCM<()> {
     // `checkGeneralizeTelescope ModTelNotData (Just m) gtel $ \ _ tel' -> do
     //    addSection m; withCurrentModule m cont` with generalisable variables:
     // `generalizeTelescope` checks the telescope with the variables as metas,
@@ -3812,7 +3861,7 @@ pub fn check_section(
     if !gtel.vars.is_empty() {
         return crate::generalize::generalize_telescope(tc, gtel, true, |tc, _gen_vars, _ptel| {
             add_section(tc, m)?;
-            with_current_module(tc, m, |tc| check_decls(tc, ds))
+            with_current_module(tc, m, ds)
         });
     }
     // `checkGeneralizeTelescope ModTelNotData (Just m) gtel $ \ _ tel' -> do
@@ -3823,7 +3872,7 @@ pub fn check_section(
     check_section_telescope(tc, &gtel.telescope, |tc| {
         add_section(tc, m)?;
         // `withCurrentModule m cont`.
-        with_current_module(tc, m, |tc| check_decls(tc, ds))
+        with_current_module(tc, m, ds)
     })
 }
 
@@ -3967,7 +4016,17 @@ fn ensure_no_named_where_in_refined_context(
     tc: &mut Tc<'_>,
     m: &a::name::ModuleName,
 ) -> TCM<()> {
-    let _ = m;
+    // `traceCall (CheckNamedWhere m)`: `getRange m`.
+    let r = agda_syntax::position::HasRange::range(m);
+    crate::error_pretty::opaque_call_ranged(
+        tc,
+        "CheckNamedWhere",
+        crate::monad::base::CallRange::of(r),
+        ensure_no_named_where_in_refined_context_,
+    )
+}
+
+fn ensure_no_named_where_in_refined_context_(tc: &mut Tc<'_>) -> TCM<()> {
     let Some(cur) = tc.env.cold.current_module else {
         return Ok(());
     };

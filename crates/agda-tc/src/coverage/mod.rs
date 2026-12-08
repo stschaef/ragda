@@ -1150,7 +1150,9 @@ fn infer_missing_clause(
             crate::rules::VarEntry::Bound { name: None, modality },
         ));
     }
-    let rhs = tc.scoped(|env| env.vars = vars, |tc| tc.add_context_tele(&tel, |tc| {
+    // `inferMissingClause f … = setCurrentRange f $ do …`.
+    let fr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(tc.st.terms.qname(f)));
+    let rhs = tc.trace_range(fr, |tc| tc.scoped(|env| env.vars = vars, |tc| tc.add_context_tele(&tel, |tc| {
         // `locallyTC eCheckpoints (const cps) $ checkpoint IdS`.
         let fresh = tc.st.new_checkpoint(cps, crate::substitute::id_s());
         tc.scoped(|e| e.current_checkpoint = fresh, |tc| match dom.tactic {
@@ -1162,7 +1164,7 @@ fn infer_missing_clause(
             }
             None => Ok(crate::meta_vars::new_instance_meta(tc, t)?.1),
         })
-    }))?;
+    })))?;
     let info = tc.st.terms.arg_info(dom.info).clone();
     Ok(Clause {
         lhs_range: agda_syntax::position::Range::None,

@@ -1984,8 +1984,12 @@ pub fn check_lambda(
             // "Consume @tac@" (`Rules/Term.hs:548-553`, issue #6783): a
             // user-supplied tactic on a lambda binder is an error, not
             // dropped.
-            if !tb.info.tactic.is_empty() {
-                return crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed);
+            if let Some(tac) = tb.info.tactic.the_tactic_attribute() {
+                // `setCurrentRange r $ typeError TacticAttributeNotAllowed`.
+                let r = tac.range.clone();
+                return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                    crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed)
+                });
             }
             // ```haskell
             // checkLambda cmp b@(A.TBind r tac xps0 typ) body target = do
@@ -2138,9 +2142,11 @@ fn check_path(
     ty: Type,
 ) -> TCM<TermId> {
     if xp.thing.thing.pattern.is_some() {
-        // Upstream raises at `setCurrentRange xp`; the error is raised at
-        // the current range here (the tag is the same).
-        return crate::rules::type_error(tc, crate::monad::base::TypeError::PatternInPathLambda);
+        // `setCurrentRange xp $ typeError PatternInPathLambda`.
+        let r = agda_syntax::position::HasRange::range(xp);
+        return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+            crate::rules::type_error(tc, crate::monad::base::TypeError::PatternInPathLambda)
+        });
     }
     let crate::monad::builtin::PathView::PathType {
         sort: s,
@@ -2207,18 +2213,21 @@ fn check_path(
     // endpoint `_b i0` first, which nothing can solve
     // (`Cubical.ZCohomology.GroupStructure`, `rCancelₖ`).
     let pid = crate::constraints::new_problem(tc, |tc| {
-        // The endpoint errors are reported at the body (error rendering
-        // only).
-        crate::error_pretty::set_range_call(
-            tc,
-            || agda_syntax::position::HasRange::range(body),
-            |tc| {
-                let b0 = btyp(tc, i0);
-                crate::conversion::equal_term(tc, b0, lhs_v, lhs)?;
-                let b1 = btyp(tc, i1);
-                crate::conversion::equal_term(tc, b1, rhs_v, rhs)
-            },
-        )
+        // `setCurrentRange body`: the endpoint errors are reported at the
+        // body.
+        let br = agda_syntax::position::HasRange::range(body);
+        tc.trace_range(crate::monad::base::CallRange::of(br.clone()), |tc| {
+            crate::error_pretty::set_range_call(
+                tc,
+                || br,
+                |tc| {
+                    let b0 = btyp(tc, i0);
+                    crate::conversion::equal_term(tc, b0, lhs_v, lhs)?;
+                    let b1 = btyp(tc, i1);
+                    crate::conversion::equal_term(tc, b1, rhs_v, rhs)
+                },
+            )
+        })
     })?;
     // The blocked meta is made under `eRange = noRange`.
     tc.scoped(

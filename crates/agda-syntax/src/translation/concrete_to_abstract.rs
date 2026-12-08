@@ -1862,10 +1862,13 @@ fn scope_check_extended_lam(
 
     let mut clauses = Vec::new();
     for cl in cs {
-        let mut ps = vec![c::Pattern::IdentP(
+        // `killRange (IdentP True $ C.QName cname)`: the head carries no
+        // range, so the clause's left-hand side is the range of the
+        // patterns the user wrote.
+        let mut ps = vec![crate::position::KillRange::kill_range(c::Pattern::IdentP(
             true,
             Box::new(CQName::QName(cname.clone())),
-        )];
+        ))];
         ps.extend(cl.lhs.into_vec());
         let p = c::raw_app_p(List1::from_vec(ps).expect("at least the head"));
         clauses.push(crate::concrete::definitions::types::Clause {
@@ -2504,7 +2507,10 @@ fn to_abstract_op_app(
     // `LeftOperandCtx`, the holes in between in `InsideOperandCtx`, and the hole
     // right of the last `IdPart` in `RightOperandCtx`.
     let n_parts = parts.len();
-    let mut out: Vec<(ParenPreference, NamedArg<a::Expr>)> = Vec::with_capacity(es.len());
+    // Each argument with the range `toAbsOpArg` gives its `Ranged`: the
+    // concrete argument's (`toAbstractOpArg`), brackets included, or
+    // `noRange` for a section's inserted variable.
+    let mut out: Vec<(ParenPreference, NamedArg<a::Expr>, Range)> = Vec::with_capacity(es.len());
     let mut es = es.into_iter();
     for (i, part) in parts.into_iter().enumerate() {
         let is_last = i + 1 == n_parts;
@@ -2523,17 +2529,21 @@ fn to_abstract_op_app(
         };
         let info = e.info;
         let name = e.thing.name;
-        let x = match e.thing.thing {
-            OpArg::Inserted(x) => x,
-            OpArg::Concrete(x) => to_abstract_op_arg(sm, ctx, x)?,
+        let (x, xr) = match e.thing.thing {
+            OpArg::Inserted(x) => (x, Range::None),
+            OpArg::Concrete(x) => {
+                let xr = x.range();
+                (to_abstract_op_arg(sm, ctx, x)?, xr)
+            }
         };
-        out.push((pref, Arg::new(info, Named::new(name, x))));
+        out.push((pref, Arg::new(info, Named::new(name, x)), xr));
     }
 
     let mut e = f;
-    for (pref, arg) in out {
+    for (pref, arg, xr) in out {
         let origin = crate::common::LensOrigin::get_origin(&arg);
-        let r = crate::position::fuse_range(&e, &arg);
+        // `r = fuseRange e argR`, `argR` the `Ranged` argument.
+        let r = e.range().fuse(&xr);
         let mut info = default_app_info(r);
         info.origin = origin;
         info.parens = pref;
@@ -4078,10 +4088,14 @@ fn where_to_abstract<A>(
     inner: impl FnOnce(&mut ScopeM<'_>) -> ScopeResult<A>,
 ) -> ScopeResult<(A, a::WhereDeclarations)> {
     let kind = w.kind();
-    let (r, name, access, ds) = match w {
+    // `whereToAbstract (getRange wh) wh`: the range of the whole block, the
+    // `where` keyword through the last declaration.  It is the where-module's
+    // `A.Section` range, and so part of the clause's.
+    let wr = w.range();
+    let (name, access, ds) = match w {
         c::WhereClause::NoWhere => return Ok((inner(sm)?, a::no_where_decls())),
-        c::WhereClause::AnyWhere(r, ds) if ds.is_empty() => {
-            sm.warn(ScopeWarning::Useless(r, "EmptyWhere"));
+        c::WhereClause::AnyWhere(_, ds) if ds.is_empty() => {
+            sm.warn(ScopeWarning::Useless(wr, "EmptyWhere"));
             return Ok((inner(sm)?, a::no_where_decls()));
         }
         // An unnamed `where` is private and anonymous.
@@ -4097,8 +4111,7 @@ fn where_to_abstract<A>(
         // (`ConcreteToAbstract.hs:3402-3411`).  The block is wrapped, not just
         // the module bound privately: `fixitiesAndPolarities` reads the
         // private names off the `Private` block.
-        c::WhereClause::AnyWhere(r, ds) => (
-            r,
+        c::WhereClause::AnyWhere(_, ds) => (
             None,
             crate::common::private_access_inserted(),
             vec![c::Declaration::Private(
@@ -4107,18 +4120,18 @@ fn where_to_abstract<A>(
                 ds,
             )],
         ),
-        c::WhereClause::SomeWhere(r, sw) if sw.decls.is_empty() => {
-            sm.warn(ScopeWarning::Useless(r, "EmptyWhere"));
+        c::WhereClause::SomeWhere(_, sw) if sw.decls.is_empty() => {
+            sm.warn(ScopeWarning::Useless(wr, "EmptyWhere"));
             return Ok((inner(sm)?, a::no_where_decls()));
         }
         // A named `where` does *not* default to private.
-        c::WhereClause::SomeWhere(r, sw) => {
+        c::WhereClause::SomeWhere(_, sw) => {
             let sw = *sw;
-            (r, Some(sw.name), sw.access, sw.decls.to_vec())
+            (Some(sw.name), sw.access, sw.decls.to_vec())
         }
     };
     let saved_where = std::mem::replace(&mut sm.env.checking_where, kind);
-    let res = where_to_abstract1(sm, r, name, access, ds, inner);
+    let res = where_to_abstract1(sm, wr, name, access, ds, inner);
     sm.env.checking_where = saved_where;
     res
 }
@@ -6021,7 +6034,9 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         ND::NicePatternSyn(_r, ps) => {
             let ps = *ps;
             let (params, pat) = sm.with_local_vars(|sm| {
-                let pr = ps.pattern.range();
+                // The errors below are raised under `traceCall (ScopeCheckDeclaration d)`
+                // (no `ScopeCheckExpr` inside): at the whole declaration.
+                let pr = sm.call_range();
                 // `parsePatternSyn =<< expandPunsOpt p`
                 // (`ConcreteToAbstract.hs:2221-2222`).
                 let p = expand_puns_opt(sm, ps.pattern);
@@ -7691,7 +7706,8 @@ fn check_module_macro_(
     // arguments of `module R' {ℓ} = R (r ℓ)` mentioning a variable the
     // abstract syntax no longer bound anywhere.
     let (atel, aargs) = sm.with_local_vars(|sm| {
-        let arg_range = fuse_all(&args);
+        // Raised under `traceCall (ScopeCheckDeclaration d)`: at the declaration.
+        let arg_range = sm.call_range();
         let args = crate::concrete::operators::parse_arguments(
             &sm.scope,
             c::Expr::Ident(Box::new(old_c.clone())),

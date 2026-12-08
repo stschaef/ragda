@@ -1572,6 +1572,20 @@ pub fn unquote_tactic(tc: &mut Tc<'_>, tac: TermId, hole: TermId, goal: Type) ->
             crate::syntax_internal::Blocker::UnblockOnMeta(m)
         }
     });
+    // ```haskell
+    // r <- case Set.toList $ allBlockingMetas blocker' of
+    //       x : _ -> getRange <$> lookupLocalMeta' x
+    //       []    -> return noRange
+    // setCurrentRange r $ addConstraint blocker' (UnquoteTactic tac hole goal)
+    // ```
+    // The constraint, and an error its rerun raises, is at the range of the
+    // (least) meta it waits for.
+    let mut ms = Vec::new();
+    blocker.blocking_metas(&mut ms);
+    let r = match ms.into_iter().min_by_key(|m| m.id) {
+        Some(x) => tc.call_range_of(tc.st.meta(x).info.range),
+        None => crate::monad::base::CallRange::Inherit,
+    };
     let c = crate::monad::state::Constraint::UnquoteTactic {
         tac: tc.st.terms.promote(tac),
         hole: tc.st.terms.promote(hole),
@@ -1580,7 +1594,7 @@ pub fn unquote_tactic(tc: &mut Tc<'_>, tac: TermId, hole: TermId, goal: Type) ->
         scope: tc.st.saved_scope(),
         cold: crate::monad::state::SavedCold(tc.env.cold.clone()),
     };
-    crate::constraints::add_constraint(tc, blocker, c)
+    tc.trace_range(r, |tc| crate::constraints::add_constraint(tc, blocker, c))
 }
 
 /// `unquoteM tacA hole holeType`.
