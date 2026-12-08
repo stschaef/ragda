@@ -461,11 +461,23 @@ fn failure_blocked(tc: &mut Tc<'_>, q: QNameId, b: &Blocker) -> TCM<Checked> {
     let mut ds = Vec::new();
     b.blocking_defs(&mut ds);
     ds.dedup();
+    // `prettyTCM m` of a `MetaId`: `NamedMeta`, numbered as the goal
+    // buffers number it (`interaction::goals`).
+    let meta_base = tc.st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let meta_name = |tc: &Tc<'_>, m: agda_syntax::common::MetaId| {
+        let mv = tc.st.meta(m);
+        let suggestion = tc.st.meta_aux(mv.aux).and_then(|a| a.name_suggestion);
+        let suggestion = match tc.st.display.as_deref() {
+            Some(d) => d.suggestion(suggestion, m),
+            None => suggestion,
+        };
+        crate::interaction::abs_to_con::named_meta(suggestion, m.id.saturating_sub(meta_base))
+    };
     let (name, what, items): (&'static str, String, Vec<String>) = if !ms.is_empty() {
         (
             "RewriteContainsUnsolvedMetaVariables",
             format!("it contains the unsolved meta {}:", if ms.len() == 1 { "variable" } else { "variables" }),
-            ms.iter().map(|m| format!("_{}", m.id)).collect(),
+            ms.iter().map(|m| meta_name(tc, *m)).collect(),
         )
     } else if !ps.is_empty() {
         (
@@ -484,7 +496,19 @@ fn failure_blocked(tc: &mut Tc<'_>, q: QNameId, b: &Blocker) -> TCM<Checked> {
         return Ok(Checked::Undecided("failureBlocked on an empty blocker (__IMPOSSIBLE__)"));
     };
     let n = in_scope_name(tc, name, q).unwrap_or_else(|| tc.st.terms.qname(q).to_string());
-    let msg = format!("{n}  is not a legal rewrite rule, since {what}\n  {}", items.join(" "));
+    // ```haskell
+    // (fsep . concat) [ illegalSince q, pwords "it contains the unsolved meta"
+    //                 , [ pluralS ms "variable" <> colon ] ]
+    //   <?> fsep (fmap prettyTCM $ Set1.toList ms)
+    // ```
+    // (`Pretty/Warning.hs:497-519`), with `illegalSince q = [ prettyTCM q, "" ]
+    // ++ pwords "is not a legal rewrite rule, since"`: the empty word is the
+    // double space.
+    use agda_syntax::common::pretty::{fsep, pwords, render, text};
+    let mut ws = vec![text(n), text("")];
+    ws.extend(pwords("is not a legal rewrite rule, since"));
+    ws.extend(pwords(&what));
+    let msg = render(&fsep(ws).hang_2(fsep(items.into_iter().map(text))));
     illegal(tc, name, msg)
 }
 
@@ -1069,7 +1093,10 @@ fn check_rewrite_rule(tc: &mut Tc<'_>, q: QNameId) -> TCM<Checked> {
         pf.elims(tc, DefSing::Never, DefSing::Never, head_ty, hd, &es_lhs)
     })? {
         Ok(ps) => ps,
-        Err(why) if std::ptr::eq(why, PF_BLOCKED) => match pf.blocker.take() {
+        // By value, not by address: a `const` is inlined at each use, and
+        // whether two uses share one address is up to the optimiser (they
+        // did in a release build and did not in a debug one).
+        Err(why) if why == PF_BLOCKED => match pf.blocker.take() {
             Some(b) => return failure_blocked(tc, q, &b),
             None => return Ok(Checked::Undecided(why)),
         },

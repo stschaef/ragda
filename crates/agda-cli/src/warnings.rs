@@ -1305,6 +1305,23 @@ pub fn interaction_error_warnings(
     Ok((!ws.is_empty()).then(|| interaction_rendering(&ws)))
 }
 
+thread_local! {
+    /// Set by a batch run rejected for the error warnings its check recorded
+    /// and went on from (`NonFatalErrors`), rather than for an error that
+    /// stopped it: the two print the warnings around the error differently.
+    static NON_FATAL_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Mark the current batch run's rejection as `NonFatalErrors`.
+pub fn mark_non_fatal_failure() {
+    NON_FATAL_FAILURE.with(|c| c.set(true));
+}
+
+/// Take (and clear) [`mark_non_fatal_failure`]'s mark.
+pub fn take_non_fatal_failure() -> bool {
+    NON_FATAL_FAILURE.with(|c| c.replace(false))
+}
+
 /// Set [`ALL_WARNINGS_INTERACTION`], as a replayed load does.
 pub fn set_interaction_warnings(s: String) {
     ALL_WARNINGS_INTERACTION.with(|c| *c.borrow_mut() = Some(s));
@@ -1343,6 +1360,22 @@ pub fn on_success_with_imports(
         #[cfg(all(feature = "scope", feature = "typecheck", feature = "pragma-options"))]
         if crate::chase::is_worker() {
             return crate::pipeline::Outcome::Failed { text, error };
+        }
+        // `raiseNonFatalErrors` (`Imports.hs:907`): the module was checked to
+        // the end, so its own `reportWarningsForModule` ran (`Imports.hs:1374`,
+        // the benign warnings only) and nothing else precedes the error:
+        // `getAllWarningsOfTCErr` is empty for `NonFatalErrors`.
+        if take_non_fatal_failure() {
+            let own: Vec<ReportEntry> =
+                own.into_iter().filter(|e| severity(&e.name) == Severity::Warning).collect();
+            let mut reports: Vec<&[ReportEntry]> = imports.iter().map(Vec::as_slice).collect();
+            reports.push(&own);
+            let lead: String = reports
+                .iter()
+                .filter(|m| !m.is_empty())
+                .map(|m| format!("\n{}\n", join_blocks(m)))
+                .collect();
+            return crate::pipeline::Outcome::Failed { text: format!("{lead}{text}"), error };
         }
         if all.is_empty() {
             return crate::pipeline::Outcome::Failed { text, error };

@@ -2722,6 +2722,7 @@ fn verdict_with(
             if let Some((name, range, message)) = audit::recorded_error_warning(st) {
                 match mode {
                     AuditMode::Batch => {
+                        crate::warnings::mark_non_fatal_failure();
                         return Verdict::Error {
                             name,
                             message: audit::non_fatal_errors_message(st, message),
@@ -2845,6 +2846,11 @@ fn verdict_with(
                     audit::unsolved_tag(st, audit::live_constraint_ranges(st))
                         .or_else(|| audit::instance_tie_tag(st, &[]))
                 {
+                    // The unsolved warnings are error warnings: upstream
+                    // rejects with `NonFatalErrors` at the end of the module.
+                    if mode == AuditMode::Batch {
+                        crate::warnings::mark_non_fatal_failure();
+                    }
                     return Verdict::Error { name, message: String::new(), range };
                 }
             }
