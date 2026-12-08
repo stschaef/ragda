@@ -134,6 +134,24 @@ thread_local! {
     static LIB_CACHE: std::cell::RefCell<LibCache> = std::cell::RefCell::new(LibCache::new());
 }
 
+thread_local! {
+    /// The library warnings (`libToTCM`'s `warnings $ fmap LibraryWarning
+    /// warns`, `TypeChecking/Monad/Options.hs:131`) the library files read
+    /// since the last [`take_library_warnings`] raised, rendered.  This port
+    /// does not raise them as warnings; an interaction load that met one
+    /// refuses rather than print its buffers without it.
+    static LIB_WARNINGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn note_library_warnings(ws: &[agda_driver::interaction::library::base::LibWarning]) {
+    LIB_WARNINGS.with(|l| l.borrow_mut().extend(ws.iter().map(ToString::to_string)));
+}
+
+/// Take (and clear) the library warnings noted since the last call.
+pub fn take_library_warnings() -> Vec<String> {
+    LIB_WARNINGS.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
 /// Run `f` with the load's library cache.  Not re-entrant: `f` must not
 /// call back into this (the library readers it is for do not).
 pub fn with_lib_cache<R>(f: impl FnOnce(&mut LibCache) -> R) -> R {
@@ -157,7 +175,8 @@ impl Drop for LibCacheScope {
 /// absolute against the library file's directory, or `None` when there is no
 /// library ("No library found to build").
 pub fn project_library_includes(cwd: &Path) -> Result<Option<Vec<PathBuf>>, String> {
-    let (libs, _warnings) = with_lib_cache(|cache| get_agda_lib_file(cwd, cache)).map_err(|e| render(&e))?;
+    let (libs, warnings) = with_lib_cache(|cache| get_agda_lib_file(cwd, cache)).map_err(|e| render(&e))?;
+    note_library_warnings(&warnings);
     let Some(lib) = libs.first() else { return Ok(None) };
     let dir = lib.file.parent().map_or_else(|| cwd.to_path_buf(), Path::to_path_buf);
     let dir = if dir.is_absolute() { dir } else { cwd.join(dir) };
@@ -234,16 +253,18 @@ pub fn set_library_paths_at(cwd: &Path, inv: &mut Invocation) -> Result<(), Stri
 fn set_library_paths_with(cwd: &Path, inv: &mut Invocation, cache: &mut LibCache) -> Result<(), String> {
     // `addDefaultLibraries root o`.
     if inv.agda.libraries.is_empty() {
-        let (libs, incs) = get_default_libraries(cwd, inv.agda.default_libs, cache)
+        let (libs, incs, warnings) = get_default_libraries(cwd, inv.agda.default_libs, cache)
             .map_err(|e| render(&e))?;
+        note_library_warnings(&warnings);
         prepend(&mut inv.agda.include_paths, incs);
         inv.agda.libraries = libs.iter().map(lib_name_to_string).collect();
     }
 
     // `setLibraryIncludes o`.
     let override_file: Option<&Path> = inv.agda.override_libraries_file.as_deref();
-    let (installed, _warnings) =
+    let (installed, warnings) =
         get_installed_libraries(override_file, cache).map_err(|e| render(&e))?;
+    note_library_warnings(&warnings);
     let names: Vec<LibName> = inv
         .agda
         .libraries
@@ -312,7 +333,8 @@ pub fn library_options(
     if !root.is_dir() {
         return Ok(Vec::new());
     }
-    let (libs, _warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
+    let (libs, warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
+    note_library_warnings(&warnings);
     Ok(libs
         .into_iter()
         .map(|l| l.pragmas)
@@ -353,7 +375,8 @@ pub fn library_too_far_down(
     if !root.is_dir() {
         return Ok(None);
     }
-    let (libs, _warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
+    let (libs, warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
+    note_library_warnings(&warnings);
     // `lib ^. libAbove < size m - 1`, with `size m >= 1`.
     let limit = name_size.saturating_sub(1);
     Ok(libs.into_iter().find(|l| (l.above as usize) < limit).map(|l| {

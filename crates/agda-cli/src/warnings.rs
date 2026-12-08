@@ -1210,6 +1210,69 @@ pub fn take_interaction_warnings() -> Option<String> {
     ALL_WARNINGS_INTERACTION.with(|c| c.borrow_mut().take())
 }
 
+thread_local! {
+    /// The main module's own warnings, as the last run that checked it to
+    /// the end reported them for its batch output: what
+    /// [`settle_module_report`] picks `reportWarningsForModule`'s warnings
+    /// from.
+    static MODULE_OWN: std::cell::RefCell<Option<Vec<ReportEntry>>> = const { std::cell::RefCell::new(None) };
+    /// The main module's own `reportWarningsForModule` message
+    /// (`createInterface`'s `withMsgs`, `Imports.hs:1371-1375`), `Some`
+    /// only when it has a warning to print.  Taken by the interaction
+    /// loader, which sends it as running info.
+    static MODULE_REPORT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Record the main module's own warnings for [`settle_module_report`].
+pub fn set_module_own(own: Vec<ReportEntry>) {
+    MODULE_OWN.with(|c| *c.borrow_mut() = Some(own));
+}
+
+/// `reportWarningsForModule x ws` (`Imports.hs:1104`) for the main module,
+/// whose [`file_key`] is `main`, out of what [`set_module_own`] recorded:
+///
+/// ```haskell
+/// unlessNull (filter ((Strict.Just (Just x) ==) . fmap rangeFileName . tcWarningOrigin) ws) \ ws ->
+///   alwaysReportSDoc "warning" 1 $ P.vcat $ concatMap (\ w -> [ "", P.prettyTCM w ]) ws
+/// ```
+///
+/// `ws` is `classifyWarnings`' `tcWarnings`, the benign warnings, of which
+/// only those whose range lies in the module itself; each is printed after
+/// an empty line.  Nothing is printed when none is left.
+///
+/// A warning that has a range but no file this port can name cannot be
+/// told in or out of the module: `Err`, and the load refuses rather than
+/// print a report that may lack it.
+pub fn settle_module_report(main: u64) -> Result<(), String> {
+    let own = MODULE_OWN.with(|c| c.borrow_mut().take()).unwrap_or_default();
+    let mut ws: Vec<&ReportEntry> = Vec::new();
+    for e in own.iter().filter(|e| severity(&e.name) == Severity::Warning) {
+        match e.key {
+            Some(k) if k == main => ws.push(e),
+            Some(_) => {}
+            // `tcWarningOrigin` of a range-less warning is `Strict.Nothing`.
+            None if e.range.intervals().is_empty() => {}
+            None => {
+                return Err(format!(
+                    "the module's warning {} has a range whose file is not known here, so its \
+                     report (reportWarningsForModule) cannot tell whether it is the module's",
+                    e.name
+                ))
+            }
+        }
+    }
+    let msg = (!ws.is_empty()).then(|| ws.iter().map(|e| format!("\n{}", e.text)).collect::<Vec<_>>().join("\n"));
+    MODULE_REPORT.with(|c| *c.borrow_mut() = msg);
+    Ok(())
+}
+
+/// Take (and clear) [`MODULE_REPORT`], and anything [`set_module_own`]
+/// left unsettled.
+pub fn take_module_report() -> Option<String> {
+    MODULE_OWN.with(|c| c.borrow_mut().take());
+    MODULE_REPORT.with(|c| c.borrow_mut().take())
+}
+
 #[cfg(feature = "warnings")]
 pub fn on_success(
     opts: &crate::options::PragmaOptions,
@@ -1405,6 +1468,9 @@ pub fn on_success_with_imports(
         let lead = if firsts.is_empty() { String::new() } else { format!("\n{}\n", firsts.join("\n\n")) };
         return crate::pipeline::Outcome::Failed { text: format!("{lead}{}\n\n{text}", join_blocks(&all)), error };
     }
+    // The module was checked to the end: its own report, which an
+    // interaction load sends as running info.
+    set_module_own(own.clone());
     if all.is_empty() {
         return crate::pipeline::Outcome::Ok { stdout };
     }

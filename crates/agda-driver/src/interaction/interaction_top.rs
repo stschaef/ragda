@@ -276,6 +276,14 @@ pub trait FileLoader {
         Vec::new()
     }
 
+    /// The main module's own `reportWarningsForModule` message of the last
+    /// [`FileLoader::load`] (`Imports.hs:1104`), if it printed one: `vcat`
+    /// of an empty line and the warning before each of its benign warnings.
+    /// A loader that prints none answers `None`.
+    fn take_module_report(&mut self) -> Option<ModuleReport> {
+        None
+    }
+
     /// `Cmd_load_highlighting_info`'s lookup for `file`, a file that exists:
     /// `getVisitedModule` of the module the file holds, then the
     /// `iSourceHash` comparison against the file as it is now.
@@ -286,6 +294,32 @@ pub trait FileLoader {
     fn stored_highlighting(&mut self, _file: &str) -> StoredHighlighting {
         StoredHighlighting::Unknown("this loader does not record the modules a load visits".to_owned())
     }
+}
+
+/// [`FileLoader::take_module_report`]'s answer: where upstream prints the
+/// main module's report, which decides where it goes among the load's
+/// responses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModuleReport {
+    /// `createInterface`'s `withMsgs` finaliser (`Imports.hs:1371-1375`):
+    /// the module was checked to the end, and its report follows everything
+    /// the check printed, `printUnsolvedInfo` included.  (The finaliser is
+    /// `Agda.Utils.Monad.bracket_`, which does not run when the check
+    /// throws: a load that stopped on an error prints none.)
+    Checked(String),
+    /// `loadInterfaceFile`'s `reportWarningsForModule x $ iWarnings i`
+    /// (`Imports.hs:1057`): the module was read from its interface, and the
+    /// report precedes `highlightFromInterface`.
+    Loaded(String),
+}
+
+/// A report's `Resp_RunningInfo 1`: its warning headers carry the regions
+/// the info buffers give them ([`super::emacs_top::annotate_diagnostic_headers`]),
+/// its bodies none, as for `*All Warnings*`.
+fn module_report_info(msg: String) -> Response {
+    let ann = super::emacs_top::annotate_diagnostic_headers(&msg)
+        .unwrap_or_else(|| agda_syntax::common::pretty::AnnText::plain(msg));
+    Response::Resp_RunningInfo(1, ann)
 }
 
 /// [`FileLoader::stored_highlighting`]'s answer.
@@ -1325,8 +1359,21 @@ impl Session {
             loader
                 .take_running_info()
                 .into_iter()
-                .map(|(level, msg)| Response::Resp_RunningInfo(level, msg)),
+                .map(|(level, msg)| Response::Resp_RunningInfo(level, msg.into())),
         );
+        // The main module's own report ([`ModuleReport`]): one read from its
+        // interface reports before its highlighting, as one whose load prints
+        // no highlighting does; one checked, after the highlighting the
+        // check printed (below).  A rejected load printed none.
+        let mut report = match loader.take_module_report() {
+            Some(_) if matches!(result, LoadResult::Rejected { .. } | LoadResult::Undecided { .. }) => None,
+            Some(ModuleReport::Checked(m)) if highlighting_on => Some(m),
+            Some(ModuleReport::Checked(m) | ModuleReport::Loaded(m)) => {
+                out.push(module_report_info(m));
+                None
+            }
+            None => None,
+        };
         // A load with goals, unsolved metas or constraints, or error warnings
         // only (`test/interaction/HighlightSafePostulate`,
         // `HighlightMissingDefinition`: the scope checker's warnings, already
@@ -1347,6 +1394,7 @@ impl Session {
                     Ok((chunks, unsolved, _)) => {
                         out.extend(chunks);
                         out.extend(self.unsolved_highlighting(&unsolved));
+                        out.extend(report.take().map(module_report_info));
                         goals_highlighted = true;
                     }
                     Err(detail) => {
@@ -1426,6 +1474,7 @@ impl Session {
                     Vec::new()
                 };
                 out.extend(chunks);
+                out.extend(report.take().map(module_report_info));
                 // `when (t == t') $ modify $ \st -> st { theInteractionPoints
                 // = is, theCurrentFile = Just (CurrentFile ...) }`.  `is` is
                 // empty by the loader's promise; see [`LoadResult`].
@@ -2981,6 +3030,51 @@ mod tests {
                 replayed: None,
             }
         }
+    }
+
+    /// A clean load whose main module reported a warning as it finished.
+    struct Reporting(Option<ModuleReport>);
+
+    impl FileLoader for Reporting {
+        fn load(&mut self, _file: &str, _argv: &[String]) -> LoadResult {
+            AcceptAll.load(_file, _argv)
+        }
+        fn take_running_info(&mut self) -> Vec<(i32, String)> {
+            vec![(1, "Checking F (F.agda).".to_owned())]
+        }
+        fn take_module_report(&mut self) -> Option<ModuleReport> {
+            self.0.take()
+        }
+    }
+
+    /// `reportWarningsForModule`'s message is running info after the
+    /// module's `Checking`, before the status line, its header annotated as
+    /// the info buffers annotate it.
+    #[test]
+    fn the_main_modules_report_is_running_info_before_the_status() {
+        let msg = "\nF.agda:1.1-2: warning: -W[no]UserWarning\nold".to_owned();
+        let mut s = session();
+        let rs = s
+            .interpret(
+                &Interaction::Cmd_load("F.agda".into(), vec![]),
+                &mut Reporting(Some(ModuleReport::Checked(msg.clone()))),
+            )
+            .unwrap();
+        let running: Vec<(usize, &agda_syntax::common::pretty::AnnText)> = rs
+            .iter()
+            .enumerate()
+            .filter_map(|(k, r)| match r {
+                Response::Resp_RunningInfo(1, m) => Some((k, m)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(running.len(), 2, "{rs:?}");
+        assert_eq!(running[0].1.text, "Checking F (F.agda).");
+        assert_eq!(running[1].1.text, msg);
+        assert!(!running[1].1.ann.is_empty(), "the header is annotated");
+        let status = rs.iter().position(|r| matches!(r, Response::Resp_Status(_))).unwrap_or(usize::MAX);
+        let last_status = rs.iter().rposition(|r| matches!(r, Response::Resp_Status(_))).unwrap();
+        assert!(status < running[1].0 && running[1].0 < last_status, "{rs:?}");
     }
 
     /// The `DisplayInfo`s of a transcript, in order.

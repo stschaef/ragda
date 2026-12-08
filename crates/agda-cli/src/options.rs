@@ -433,6 +433,12 @@ pub struct RagdaOptions {
     /// answered from the interface needs is the check's.  Not a
     /// command-line flag.
     pub interaction_no_replay: bool,
+    /// `optVerbose` after the main file's own pragmas (`setPragmaOptions`),
+    /// when it has any: the verbosity the module's own `alwaysReportSDoc`s
+    /// run under, such as its warning report.  `pragma_options.verbose`
+    /// stays the command line's, which the imports' are reset to
+    /// (`getInterface`'s `setCommandLineOptions`, `Imports.hs:805`).
+    pub module_verbose: Option<Verbosity>,
     /// `--dump-...`: stop after a stage and print its output.
     pub dump: Option<Dump>,
     /// `--max-heap-mb=N`: resident-set budget in MiB.

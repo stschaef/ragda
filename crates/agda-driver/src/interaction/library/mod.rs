@@ -10,7 +10,7 @@
 //!
 //! // Get the libraries (and immediate include paths) relevant for `project_root`.
 //! // This involves locating and processing the .agda-lib file for the project.
-//! let (lib_names, include_paths) = get_default_libraries(&project_root, true, &mut cache)?;
+//! let (lib_names, include_paths, lib_warns) = get_default_libraries(&project_root, true, &mut cache)?;
 //!
 //! // Get include paths of depended-on libraries.
 //! let resolved_paths = library_include_paths(None, &libs, &lib_names)?;
@@ -317,12 +317,16 @@ pub fn get_agda_lib_file(
 /// `getDefaultLibraries`: dependencies and include paths for a project root.
 /// If the project has no `.agda-lib` file, falls back to the `defaults`
 /// file (when `use_defaults`) and the current directory.
+///
+/// The warnings are those `LibM`'s writer collects reading the project's
+/// `.agda-lib` (`libToTCM` raises them).
+#[allow(clippy::type_complexity)]
 pub fn get_default_libraries(
     root: &Path,
     use_defaults: bool,
     cache: &mut LibCache,
-) -> Result<(Vec<LibName>, Vec<PathBuf>), LibErrors> {
-    let (libs, _warnings) = get_agda_lib_file(root, cache)?;
+) -> Result<(Vec<LibName>, Vec<PathBuf>, Vec<LibWarning>), LibErrors> {
+    let (libs, warnings) = get_agda_lib_file(root, cache)?;
     if libs.is_empty() {
         let names = if use_defaults {
             let (mut names, errs) = read_defaults_file();
@@ -334,7 +338,7 @@ pub fn get_default_libraries(
         } else {
             Vec::new()
         };
-        Ok((names, Vec::new()))
+        Ok((names, Vec::new(), warnings))
     } else {
         let depends: Vec<LibName> = libs.iter().flat_map(|l| l.depends.clone()).collect();
         let mut includes = Vec::new();
@@ -346,7 +350,7 @@ pub fn get_default_libraries(
                 }
             }
         }
-        Ok((depends, includes))
+        Ok((depends, includes, warnings))
     }
 }
 
