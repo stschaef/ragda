@@ -16,7 +16,7 @@
 //!   reifying any of them refuses.
 //! * Extended and absurd lambdas (`reifyExtLam`, the `isAbsurdLambdaName`
 //!   branch), `Partial` types (`mkPartial`), `record … where` constructor
-//!   origins, `PathP` as `Path` (`reifyPathPConstAsPath`), tactic attributes,
+//!   origins, tactic attributes,
 //!   and named `ConversionFail` arguments (`nameElims`).
 //!
 //! # Deviation from the Haskell original
@@ -615,6 +615,8 @@ impl<'r, 's> Reifier<'r, 's> {
             }
             Term::Def(x, es) => {
                 let es = self.tc.st.terms.elims(Tier::of(v.raw()), es).to_vec();
+                // `(x, es) <- reifyPathPConstAsPath x es`.
+                let (x, es) = self.path_p_const_as_path(x, es);
                 self.reify_def(expand_anon_defs, x, &es, d)
             }
             Term::Con(c, ci, es) => {
@@ -1321,6 +1323,62 @@ impl<'r, 's> Reifier<'r, 's> {
         })
     }
     /// `reifyDef expandAnonDefs x es` and `reifyDef'`.
+    /// `reifyPathPConstAsPath` (`InternalToAbstract.hs:442`): `PathP l t lhs
+    /// rhs` whose line `t` is constant prints as `Path` (the `BUILTIN PATH`,
+    /// `_≡_`) with the line's body as its hidden type argument.
+    ///
+    /// ```haskell
+    /// reifyPathPConstAsPath x es@[I.Apply l, I.Apply t, I.Apply lhs, I.Apply rhs] = do
+    ///    mpath  <- getBuiltinName' builtinPath
+    ///    mpathp <- getBuiltinName' builtinPathP
+    ///    let fallback = return (x,es)
+    ///    case (,) <$> mpath <*> mpathp of
+    ///      Just (path,pathp) | x == pathp -> do
+    ///        let a = case unArg t of
+    ///                 I.Lam _ (NoAbs _ b)    -> Just b
+    ///                 I.Lam _ (Abs   _ b)
+    ///                   | not $ 0 `freeIn` b -> Just (strengthen impossible b)
+    ///                 _                      -> Nothing
+    ///        case a of
+    ///          Just a -> return (path, [I.Apply l, I.Apply (setHiding Hidden $ defaultArg a), I.Apply lhs, I.Apply rhs])
+    ///          Nothing -> fallback
+    ///      _ -> fallback
+    /// reifyPathPConstAsPath x es = return (x,es)
+    /// ```
+    fn path_p_const_as_path(&mut self, x: QNameId, es: Vec<Elim>) -> (QNameId, Vec<Elim>) {
+        let [l @ Elim::Apply(..), Elim::Apply(_, t), lhs @ Elim::Apply(..), rhs @ Elim::Apply(..)] = es[..] else {
+            return (x, es);
+        };
+        let (Some(path), Some(pathp)) = (
+            get_builtin_name(self.tc.st, BuiltinId::BuiltinPath),
+            get_builtin_name(self.tc.st, BuiltinId::BuiltinPathP),
+        ) else {
+            return (x, es);
+        };
+        if x != pathp {
+            return (x, es);
+        }
+        let Term::Lam(_, b) = self.tc.st.terms.view(t) else {
+            return (x, es);
+        };
+        let a = match b.kind {
+            AbsKind::NoAbs => b.body,
+            AbsKind::Abs => {
+                if crate::free::free_in(&mut self.tc.st.terms, 0, &b.body) {
+                    return (x, es);
+                }
+                let terms = &mut self.tc.st.terms;
+                let rho = crate::substitute::id_s();
+                let rho = crate::substitute::strengthen_s(terms, 1, rho);
+                crate::substitute::apply_subst_term(terms, Tier::Scratch, rho, b.body)
+            }
+        };
+        let mut ai = default_arg_info();
+        ai.hiding = Hiding::Hidden;
+        let ai = self.tc.st.terms.intern_arg_info(ai);
+        (path, vec![l, Elim::Apply(ai, a), lhs, rhs])
+    }
+
     fn reify_def(&mut self, _expand_anon_defs: bool, x: QNameId, es: &[Elim], d: u32) -> TCM<a::Expr> {
         // `I.Def x es -> reifyDisplayForm x es $ reifyDef expandAnonDefs x es`.
         if let Some(e) = self.reify_display_form(x, es, d)? {

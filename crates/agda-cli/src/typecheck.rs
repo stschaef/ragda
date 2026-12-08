@@ -2050,6 +2050,16 @@ fn finish_cone(
     // From here on (this module's own declarations) only: a warning of an
     // imported module is never printed.
     if let Some((top, print, whole, enabled, error_print)) = warning_print {
+        // `unicodeOrAsciiEffect` (`Options/Base.hs:1149`): upstream switches
+        // the concrete printer's glyphs as the module's options are set, so
+        // a body printed while the module is checked already uses them.
+        if let Some(o) = error_print.or(print) {
+            agda_syntax::concrete::glyph::unsafe_set_unicode_or_ascii(if o.unicode {
+                agda_syntax::concrete::glyph::UnicodeOk
+            } else {
+                agda_syntax::concrete::glyph::AsciiOnly
+            });
+        }
         st.printing.error_print_opts = error_print;
         st.printing.top_module = Some(st.side.intern_module(top));
         st.printing.def_occurrences = print.map(|_| Default::default());

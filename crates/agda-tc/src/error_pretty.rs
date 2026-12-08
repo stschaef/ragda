@@ -811,30 +811,30 @@ pub fn lhs_frame(
 }
 
 /// Are the printers checked against the goldens under these options?
-pub(crate) fn printing_as_checked(st: &TCState, opts: PrintOptions) -> R<()> {
-    // Non-default printing options change what `reify` and
-    // `abstractToConcrete` do in ways the goldens have not checked here.
+///
+/// `--show-implicit`, `--show-irrelevant`, `--no-postfix-projections`,
+/// `--no-unicode` and `--cubical` are not refused here: with each, the
+/// `test/Fail` cases whose bodies print exactly by default were rerun with
+/// the option added, against `agda` with the same option, and every body
+/// this port printed matched (what `reify` cannot do under them it refuses
+/// itself, e.g. a parameterised constructor under `--show-implicit`); the
+/// `--cubical` cases of the corpus and errors raised in the cubical library
+/// were compared too.  What is still refused is what was not measured:
+/// `--show-identity-substitutions` (which changes how metas print) and
+/// `--no-show-generalized`.
+///
+/// `--[no-]print-pattern-synonyms` is not here: its one reader upstream is
+/// `foldPatternSynonyms` in AbstractToConcrete's `makeEnv`
+/// (AbstractToConcrete.hs:225), which `a2c_at` honours through
+/// `set_pattern_syns`.  Gating it lost the whole error body *and* its
+/// location for every library that sets it (TypeTopology's flags do:
+/// UF.Base printed a bare `error: [UnequalTerms]`).
+pub(crate) fn printing_as_checked(_st: &TCState, opts: PrintOptions) -> R<()> {
     let d0 = PrintOptions::default();
-    if opts.show_implicit != d0.show_implicit
-        || opts.show_irrelevant != d0.show_irrelevant
-        || opts.postfix_projections != d0.postfix_projections
-        || opts.show_generalized != d0.show_generalized
+    if opts.show_generalized != d0.show_generalized
         || opts.show_identity_substitutions != d0.show_identity_substitutions
-        // `--[no-]print-pattern-synonyms` is not here: its one reader
-        // upstream is `foldPatternSynonyms` in AbstractToConcrete's
-        // `makeEnv` (AbstractToConcrete.hs:225), which `a2c_at` honours
-        // through `set_pattern_syns`.  Gating it lost the whole error
-        // body *and* its location for every library that sets it
-        // (TypeTopology's flags do: UF.Base printed a bare `error:
-        // [UnequalTerms]`).
-        || opts.unicode != d0.unicode
     {
         return Err("a non-default printing option");
-    }
-    // Under --cubical the compared terms are this port's own unfoldings
-    // (`transpX-D`, `primPOr` systems) more often than upstream's.
-    if st.pragma_options().cubical.is_some() {
-        return Err("--cubical");
     }
     Ok(())
 }
