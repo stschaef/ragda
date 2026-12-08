@@ -36,8 +36,11 @@ impl Dir {
 
     /// One `Cmd_load` with `Direct` highlighting; the whole transcript.
     fn load(&self, file: &str) -> String {
+        // `--colour=never`: `wantBufferHighlighting` off, so the info
+        // buffer is the text alone (agda 2.9.0's, compared below); the
+        // annotations themselves are `emacs_top`'s unit tests.
         let mut child = Command::new(RAGDA)
-            .arg("--interaction")
+            .args(["--interaction", "--colour=never"])
             .current_dir(&self.0)
             .env("RAGDA_IFACE_DIR", self.0.join("_build"))
             .stdin(Stdio::piped())

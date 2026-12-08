@@ -1959,14 +1959,24 @@ impl Pretty for SrcFile {
     }
 }
 
-// The position instances delegate to the `Display` impls of
-// `crate::position`, which are `prettyLineColumn`, `prettyInterval` and the
-// `Interval'` instance already: `12.5`, `3.5-14`, `3.5-7.2`, `f:3.5-14`.
-// Restating the formats here would be a second place for them to drift.
+// The position instances render the same text as the `Display` impls of
+// `crate::position` (`12.5`, `3.5-14`, `3.5-7.2`, `f:3.5-14`), with
+// upstream's annotations: the `.` and the file's `:` are `dot` and `colon`,
+// highlighted as symbols (`Agda.Syntax.Common.Pretty`); the numbers and the
+// `-` are plain text.
 
-/// `prettyLineColumn`.
+/// `prettyLineColumn (Pn _ _ l c) = pretty l <> dot <> pretty c`.
 pub fn pretty_line_column(p: Position) -> Doc {
-    text(p.to_string())
+    text(p.line.to_string()).beside(dot()).beside(text(p.col.to_string()))
+}
+
+/// `applyUnlessNull (pretty f) (\ d -> ((d <> colon) <>))`: the file, if
+/// any, and a `colon` before `d`.
+fn with_file(file: Option<String>, d: Doc) -> Doc {
+    match file {
+        Some(f) if !f.is_empty() => text(f).beside(colon()).beside(d),
+        _ => d,
+    }
 }
 
 impl Pretty for Position {
@@ -1979,13 +1989,22 @@ impl Pretty for Position {
 impl Pretty for PositionWithFile {
     /// `instance Pretty (Position' (Strict.Maybe a))`.
     fn pretty(&self) -> Doc {
-        text(self.to_string())
+        with_file(self.file.path().map(|p| p.to_string()), pretty_line_column(self.position))
     }
 }
 
 /// `prettyInterval`.
 pub fn pretty_interval(s: Position, e: Position) -> Doc {
-    text(Interval::new(s, e).to_string())
+    let start = pretty_line_column(s);
+    if s == e {
+        return start;
+    }
+    let end = if s.line == e.line {
+        text(e.col.to_string())
+    } else {
+        pretty_line_column(e)
+    };
+    start.beside(text("-")).beside(end)
 }
 
 impl Pretty for Interval {
@@ -1993,7 +2012,7 @@ impl Pretty for Interval {
     /// it is upstream's `IntervalWithoutFile` — so there is no `f:` prefix
     /// here; [`Range`] adds it.
     fn pretty(&self) -> Doc {
-        text(self.to_string())
+        pretty_interval(self.start, self.end)
     }
 }
 
@@ -2005,10 +2024,9 @@ impl Pretty for Range {
     /// from the `hsep` that builds an error header, rather than contribute a
     /// zero-width line.
     fn pretty(&self) -> Doc {
-        if self.to_interval().is_none() {
-            empty()
-        } else {
-            text(self.to_string())
+        match self.to_interval() {
+            None => empty(),
+            Some(iv) => with_file(self.file().path().map(|p| p.to_string()), iv.pretty()),
         }
     }
 }
