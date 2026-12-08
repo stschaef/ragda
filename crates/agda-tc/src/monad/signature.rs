@@ -45,8 +45,8 @@
 //!
 //! * `computePolarity` — `TypeChecking/Polarity.hs` has no port; the field is
 //!   left empty, exactly as it is for every definition this build creates.
-//! * `addDisplayForms` — display forms are a pretty-printing device and
-//!   `Definition::display` is read by nothing yet.
+//! * `addDisplayForms` — the forms live in the state's display-form table
+//!   (`TCState::add_app_display_form`), not in `Definition::display`.
 //! * `makeProjection` — `TypeChecking/ProjectionLike.hs`.  Upstream's `proj`,
 //!   which keeps a copied projection *a projection*, **is** ported; see the
 //!   `projDropParsApply` note on [`copy_def_`].  Only the analysis that
@@ -98,8 +98,7 @@ pub type Args = Vec<(crate::syntax_internal::ArgInfoId, TermId)>;
 /// ```
 ///
 /// `ptel` is only ever consulted for emptiness upstream (`when (null ptel) $
-/// addDisplayForms y`), and display forms are not ported, so it is passed as
-/// the `bool` it is used as.
+/// addDisplayForms y`), so it is passed as the `bool` it is used as.
 pub fn apply_section(
     tc: &mut Tc<'_>,
     new: &ModuleName,
@@ -111,24 +110,21 @@ pub fn apply_section(
     let _ = new;
     let rd = close_constructors(tc, &info.names)?;
     apply_section_(tc, old, ts, &rd, &info.modules)?;
-    // `when (null ptel) $ addDisplayForms y`, for each copy `y`.  Only an
-    // interaction load keeps display forms (see
-    // `crate::interaction::display_form`); any other run, and a load that
-    // could not make them, has to know it happened (`PrintSites::display_origins`), so that a name of
-    // `old` refuses to print: in an interaction load's goals, and in the
-    // frame of a warning any run prints (`crate::warning_pretty`).
+    // `when (null ptel) $ addDisplayForms y`, for each copy `y` (see
+    // `crate::interaction::display_form`).  A copy this port could not make
+    // the forms of has to be known (`PrintSites::display_origins`), so that a
+    // name of `old` refuses to print: in an interaction load's goals, in an
+    // error, and in the frame of a warning (`crate::warning_pretty`).
     if ptel_is_empty {
-        let mut handled = tc.st.display.as_deref().is_some_and(|d| d.record_sites);
-        if handled {
-            for ys in rd.values() {
-                for y in ys.iter() {
-                    let yid = tc.st.terms.intern_qname(y.clone());
-                    if !crate::interaction::display_form::add_display_forms(tc, yid)? {
-                        if std::env::var_os("RAGDA_DF_DEBUG").is_some() {
-                            eprintln!("addDisplayForms: no forms for {y}");
-                        }
-                        handled = false;
+        let mut handled = true;
+        for ys in rd.values() {
+            for y in ys.iter() {
+                let yid = tc.st.terms.intern_qname(y.clone());
+                if !crate::interaction::display_form::add_display_forms(tc, yid)? {
+                    if std::env::var_os("RAGDA_DF_DEBUG").is_some() {
+                        eprintln!("addDisplayForms: no forms for {y}");
                     }
+                    handled = false;
                 }
             }
         }

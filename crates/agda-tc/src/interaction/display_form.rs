@@ -4,13 +4,18 @@
 //!
 //! # Deviation from the Haskell original
 //!
-//! * The forms of `DISPLAY` pragmas live in
-//!   [`PragmaDisplayForms`](crate::monad::state::PragmaDisplayForms), which
-//!   every run has and interfaces carry.  The forms of module applications
-//!   live in [`DisplaySites::display_forms`]
-//!   (crate::monad::state::DisplaySites), which only an interaction load
-//!   has, not in `defDisplay`/`stImportsDisplayForms`: batch checking and
-//!   the interface do not pay for them.
+//! * The forms of `DISPLAY` pragmas and of module applications live in one
+//!   table, [`PragmaDisplayForms`](crate::monad::state::PragmaDisplayForms),
+//!   which every run has and interfaces carry, not in
+//!   `defDisplay`/`stImportsDisplayForms`/`stImportedDisplayForms`; each form
+//!   records the module that made it, which is what [`get_display_forms`]
+//!   orders them by.  The order upstream gives the forms of two imported
+//!   modules neither of which defines the head (`stImportedDisplayForms`,
+//!   the order the interfaces were merged in) is not reproduced: where it
+//!   would decide the printed term, the printer refuses.
+//! * An image carries a form as the importer sees it, already closed
+//!   (`TCState::module_display_forms`): `tryGetOpen` there keeps only the
+//!   substitution from checkpoint 0.
 //! * A module application whose copies this port cannot unfold the way
 //!   `reduceDefCopy` does (a projection, see [`add_display_forms`]) keeps
 //!   the old answer: its source module is recorded in `display_origins`,
@@ -152,29 +157,46 @@ fn unfold_once(tc: &mut Tc<'_>, v: &Unfolding) -> TCM<Result<Option<Unfolding>, 
         Term::Var(..) | Term::Def(..) | Term::Con(..) => tc.st.terms.spine(t).to_vec(),
         _ => return Ok(Ok(None)),
     };
-    // `unSpine` (`Substitute.hs`): the last projection of the spine becomes
-    // the head, applied to what precedes it.
-    let last_proj = spine.iter().rposition(|e| matches!(e, Elim::Proj(..)));
-    let (head, rest): (QNameId, Vec<Elim>) = match last_proj {
-        Some(j) => {
-            let Elim::Proj(_, f) = spine[j] else { return Ok(Err(())) };
-            let inner = match view {
-                Term::Var(i, _) => tc.st.terms.var(Tier::Scratch, i, &spine[..j]),
-                Term::Def(h, _) => tc.st.terms.def(Tier::Scratch, h, &spine[..j]),
+    // `unSpine = unSpine' (const True)` (`Syntax/Internal.hs:1335`): every
+    // projection of the spine becomes a head, applied to what precedes it.
+    #[derive(Clone, Copy)]
+    enum H {
+        Var(u32),
+        Def(QNameId),
+    }
+    let mut h = match view {
+        Term::Var(i, _) => H::Var(i),
+        Term::Def(f, _) => H::Def(f),
+        Term::Con(..) => H::Def(QNameId(0)),
+        _ => return Ok(Ok(None)),
+    };
+    let mut res: Vec<Elim> = Vec::new();
+    let mut saw_proj = false;
+    for e in spine.iter().copied() {
+        match e {
+            Elim::Proj(_, f) => {
+                let inner = match h {
+                    H::Var(i) => tc.st.terms.var(Tier::Scratch, i, &res),
+                    H::Def(g) => tc.st.terms.def(Tier::Scratch, g, &res),
+                };
                 // A constructor's spine holds no projection.
-                _ => return Ok(Err(())),
-            };
-            let info = tc.st.terms.intern_arg_info(agda_syntax::common::default_arg_info());
-            let mut rest = vec![Elim::Apply(info, inner)];
-            rest.extend(spine[j + 1..].iter().copied());
-            (f, rest)
+                if matches!(view, Term::Con(..)) {
+                    return Ok(Err(()));
+                }
+                let info = tc.st.terms.intern_arg_info(agda_syntax::common::default_arg_info());
+                res = vec![Elim::Apply(info, inner)];
+                h = H::Def(f);
+                saw_proj = true;
+            }
+            e => res.push(e),
         }
-        None => match view {
-            Term::Def(h, _) => (h, spine),
-            Term::Con(c, _, _) => (tc.st.terms.con_head(c).name, spine),
-            // `headSymbol = Nothing`.
-            _ => return Ok(Ok(None)),
-        },
+    }
+    let (head, rest): (QNameId, Vec<Elim>) = match (h, view) {
+        (H::Def(f), _) if saw_proj => (f, res),
+        (_, Term::Def(f, _)) => (f, res),
+        (_, Term::Con(c, _, _)) => (tc.st.terms.con_head(c).name, res),
+        // `headSymbol = Nothing`.
+        _ => return Ok(Ok(None)),
     };
     let mut out = Vec::new();
     for e in rest {
@@ -240,11 +262,7 @@ pub fn add_display_forms(tc: &mut Tc<'_>, y: QNameId) -> TCM<bool> {
                 return Ok(false);
             }
             let cp = tc.env.current_checkpoint;
-            let Some(ds) = tc.st.display.as_deref_mut() else { return Ok(false) };
-            ds.display_forms.entry(orig).or_default().insert(
-                0,
-                crate::monad::state::OpenDisplayForm { cp, n: k, pats: vec![r], rhs },
-            );
+            tc.st.add_app_display_form(orig, crate::monad::state::OpenDisplayForm { cp, n: k, pats: vec![r], rhs });
             return Ok(true);
         }
     }
@@ -313,10 +331,6 @@ pub fn add_display_forms(tc: &mut Tc<'_>, y: QNameId) -> TCM<bool> {
             crate::monad::state::OpenDisplayForm { cp, n: n as i64 - npars, pats, rhs },
         ));
     }
-    let ds = match tc.st.display.as_deref_mut() {
-        Some(d) => d,
-        None => return Ok(false),
-    };
     for (h, df) in made {
         // `reportSDoc "tc.display.section" 20`.
         if std::env::var_os("RAGDA_DF_DEBUG").is_some() {
@@ -328,10 +342,109 @@ pub fn add_display_forms(tc: &mut Tc<'_>, y: QNameId) -> TCM<bool> {
                 df.pats.len()
             );
         }
-        // `defDisplay = d : defDisplay def`: newest first.
-        ds.display_forms.entry(h).or_default().insert(0, df);
+        tc.st.add_app_display_form(h, df);
     }
     Ok(true)
+}
+
+/// One form of [`get_display_forms`], opened in the printing context.
+pub struct DisplayCandidate {
+    pub form: LocalDisplayForm,
+    /// Made by `addDisplayForms` for a module application.
+    pub app: bool,
+    /// Its place in `getDisplayForms`' order, see [`get_display_forms`].
+    pub rank: DisplayRank,
+    /// The module that made it.
+    pub origin: agda_syntax::top_level_module_name::ModuleNameHash,
+}
+
+/// Where a form stands in `getDisplayForms q` (`Monad/Signature.hs:859`):
+///
+/// ```haskell
+/// ds  <- either (const []) defDisplay <$> getConstInfo' q
+/// ds1 <- List1.toList' . HMap.lookup q <$> useR stImportsDisplayForms
+/// ds2 <- List1.toList' . HMap.lookup q <$> useR stImportedDisplayForms
+/// ifM (isLocal q) (return $ ds ++ ds1 ++ ds2)
+///                 (return $ ds1 ++ ds ++ ds2)
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum DisplayRank {
+    /// Made by the module being checked: `defDisplay` of a local `q`, or
+    /// `stImportsDisplayForms` of an imported one; newest first.
+    Current,
+    /// Made by `q`'s own module: its `defDisplay`; newest first.
+    Home,
+    /// Made by any other imported module: `stImportedDisplayForms`, in the
+    /// order the interfaces were merged (`HMap.unionWith (<>)`), which this
+    /// port does not reproduce.  Within one module, newest first.
+    Imported,
+}
+
+/// `getDisplayForms x`, each form opened at checkpoint `current` under
+/// `under` further binders (`tryGetOpen liftLocalDisplayForm`; one that
+/// cannot be opened is dropped, as `displayForm` drops it), in
+/// `getDisplayForms`' order: by [`DisplayRank`], then newest first, the
+/// [`DisplayRank::Imported`] ones grouped by module.
+pub fn get_display_forms(
+    tc: &mut Tc<'_>,
+    x: QNameId,
+    current: crate::monad::context::CheckpointId,
+    under: u32,
+) -> Vec<DisplayCandidate> {
+    let Some(stored) = tc.st.pragma_display.forms.get(&x).cloned() else {
+        return Vec::new();
+    };
+    let here = tc.st.display_form_origin();
+    let home = tc.st.terms.qname(x).name.id.1;
+    let is = |o: agda_syntax::top_level_module_name::ModuleNameHash,
+              m: agda_syntax::top_level_module_name::ModuleNameHash| {
+        o == m || crate::monad::state::tc_name_space_for(o) == m
+    };
+    // The modules of the `Imported` rank, in the order their first form
+    // arrived (an approximation of the merge order; see the caller).
+    let mut groups: Vec<agda_syntax::top_level_module_name::ModuleNameHash> = Vec::new();
+    let mut keyed: Vec<(DisplayRank, usize, std::cmp::Reverse<u64>, crate::monad::state::StoredDisplayForm)> =
+        Vec::with_capacity(stored.len());
+    for df in stored {
+        let rank = if df.origin == here {
+            DisplayRank::Current
+        } else if is(df.origin, home) {
+            DisplayRank::Home
+        } else {
+            DisplayRank::Imported
+        };
+        let g = if rank == DisplayRank::Imported {
+            match groups.iter().position(|o| *o == df.origin) {
+                Some(i) => i,
+                None => {
+                    groups.push(df.origin);
+                    groups.len() - 1
+                }
+            }
+        } else {
+            0
+        };
+        keyed.push((rank, g, std::cmp::Reverse(df.seq), df));
+    }
+    keyed.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    let mut out = Vec::with_capacity(keyed.len());
+    for (rank, _, _, df) in keyed {
+        let form = match &df.form {
+            crate::monad::state::StoredForm::Closed(c) => c.clone(),
+            crate::monad::state::StoredForm::Open(o) => match open_display_form(tc, o, current, under) {
+                Some(c) => c,
+                None => continue,
+            },
+        };
+        out.push(DisplayCandidate { form, app: df.app, rank, origin: df.origin });
+    }
+    out
+}
+
+/// `hasDisplayForms x`.
+#[must_use]
+pub fn has_display_forms(tc: &Tc<'_>, x: QNameId) -> bool {
+    tc.st.pragma_display.forms.get(&x).is_some_and(|v| !v.is_empty())
 }
 
 /// `tryGetOpen liftLocalDisplayForm` (`Monad/Open.hs:58`,
@@ -533,9 +646,7 @@ fn is_recursive(tc: &Tc<'_>, x: QNameId, rhs: TermId) -> bool {
         }
         true
     }
-    // `getDisplayForms q`: the forms of module applications (an interaction
-    // load's) and those of `DISPLAY` pragmas.
-    let ds = tc.st.display.as_deref();
+    // `getDisplayForms q`: every form of `q`, in any order.
     let mut used: rustc_hash::FxHashSet<QNameId> = Default::default();
     let mut todo = Vec::new();
     if !names(tc, rhs, &mut todo, 0) {
@@ -545,9 +656,8 @@ fn is_recursive(tc: &Tc<'_>, x: QNameId, rhs: TermId) -> bool {
         if !used.insert(q) {
             continue;
         }
-        let local = ds.and_then(|d| d.display_forms.get(&q)).map(Vec::as_slice).unwrap_or(&[]);
-        let pragma = tc.st.pragma_display.forms.get(&q).map(Vec::as_slice).unwrap_or(&[]);
-        for rhs in local.iter().map(|df| df.rhs).chain(pragma.iter().map(|df| df.rhs)) {
+        let forms = tc.st.pragma_display.forms.get(&q).map(Vec::as_slice).unwrap_or(&[]);
+        for rhs in forms.iter().map(|df| df.form.rhs()) {
             if !names(tc, rhs, &mut todo, 0) {
                 return true;
             }
@@ -574,7 +684,7 @@ type Levels = Vec<Option<agda_syntax::abstract_syntax::name::NameId>>;
 /// `checkDisplayPragma f ps e` (`Rules/Display.hs`): install the display form
 /// `f ps ↦ e` ([`crate::monad::state::PragmaDisplayForms`]).  `false` where
 /// upstream would warn `InvalidDisplayForm` and add nothing, and where this
-/// port cannot build the form (a projection, a name in a parameterised
+/// port cannot build the form (an irrelevant projection, a name in a parameterised
 /// module); the caller counts it, and a printer then refuses.
 pub fn check_display_pragma(
     tc: &mut Tc<'_>,
@@ -636,7 +746,15 @@ fn papp_to_terms(
     let mid = tc.st.side.intern_module(mname);
     let pars = match &def.the_def {
         Defn::Constructor(cd) => cd.n_pars as usize,
-        Defn::Function(fd) if fd.projection.is_some() => return Ok(None),
+        // `projectionArgs def` of a relevant projection(-like) function: the
+        // parameters an application of it does not store.  An irrelevant
+        // one keeps them, and they may be the module's (refused below).
+        Defn::Function(fd) if fd.projection.is_some() => {
+            if crate::projection_like::is_relevant_projection_(&def).is_none() {
+                return Ok(None);
+            }
+            crate::projection_like::projection_args(&def) as usize
+        }
         _ => {
             // A name in a parameterised module would need its parameters
             // (which `inTopContext` leaves out) matched too.
@@ -794,6 +912,22 @@ fn expr_to_term(
         }
         AE::Def_(dd) if dd.suffix == agda_syntax::abstract_syntax::Suffix::NoSuffix => {
             let q = tc.st.terms.intern_qname(dd.name.clone());
+            Some(tc.st.terms.def(Tier::Scratch, q, &[]))
+        }
+        // "preserved by 'unScope', but only matters for highlighting".
+        AE::Qualified(qe) => return expr_to_term(tc, n, levels, &qe.expr, used, depth + 1),
+        AE::Highlighted(he) => return expr_to_term(tc, n, levels, &he.expr, used, depth + 1),
+        // "only for printing so we don't have to worry too much here".
+        AE::Proj(p) => {
+            let q = tc.st.terms.intern_qname(p.name.head_amb_q().clone());
+            Some(tc.st.terms.def(Tier::Scratch, q, &[]))
+        }
+        AE::PatternSyn(f) => {
+            let q = tc.st.terms.intern_qname(f.head_amb_q().clone());
+            Some(tc.st.terms.def(Tier::Scratch, q, &[]))
+        }
+        AE::Macro(f) => {
+            let q = tc.st.terms.intern_qname((**f).clone());
             Some(tc.st.terms.def(Tier::Scratch, q, &[]))
         }
         AE::Con(cs) => {

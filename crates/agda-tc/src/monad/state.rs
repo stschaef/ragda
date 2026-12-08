@@ -2436,12 +2436,6 @@ pub struct DisplaySites {
     /// (`connectInteractionPoint`'s `viewTC eClause`), which `Cmd_give`'s
     /// `redoChecks` re-checks the termination of and `Cmd_make_case` splits.
     pub ip_clause: FxHashMap<u32, Rc<IPClause>>,
-    /// `defDisplay` / `stImportsDisplayForms` for the display forms an
-    /// interaction load makes (`addDisplayForms` of a module application in
-    /// the loaded module), newest first.  Printing only: kept here rather
-    /// than in the signature so that batch checking and the interface are
-    /// untouched.
-    pub display_forms: FxHashMap<QNameId, Vec<OpenDisplayForm>>,
     /// `withDisplayForm` of each with-function (by its name) an interaction
     /// load made, for `Cmd_make_case`'s `reifyDisplayFormP`.  A
     /// with-function missing here has no form this port can build.
@@ -2469,25 +2463,30 @@ pub struct DisplaySites {
 
 /// `defDisplay`, `stImportsDisplayForms` and `stImportedDisplayForms`
 /// (`getDisplayForms`, `Monad/Signature.hs:859`) for the forms `DISPLAY`
-/// pragmas make, in one table: printing reads all three alike.
+/// pragmas (`checkDisplayPragma`) and module applications
+/// (`addDisplayForms`) make, in one table, in every kind of run.
 ///
 /// # Deviation from the Haskell original
 ///
 /// Upstream keeps a form of a local name in its `Definition` and a form of an
 /// imported name in `stImportsDisplayForms`, and writes the first with the
 /// definition and the second as `iDisplayForms`.  Here a module's image has
-/// one `DISPLAY_FORMS` section with every form its pragmas made
-/// ([`TCState::module_display_forms`]), whatever module the head is from, and
-/// an importer merges it in.  A form is made in the top context (a pragma on
-/// a name of a parameterised module installs none), so it needs no `Open`.
+/// one `DISPLAY_FORMS` section with every form it made that an importer can
+/// open ([`TCState::module_display_forms`]), whatever module the head is
+/// from, and an importer merges it in.  Each form remembers the module that
+/// made it ([`StoredDisplayForm::origin`]) and when, which is what
+/// `getDisplayForms`' order depends on (see
+/// `crate::interaction::display_form::get_display_forms`).
 #[derive(Debug, Default, Clone)]
 pub struct PragmaDisplayForms {
-    /// By head, newest first.
-    pub forms: FxHashMap<QNameId, Vec<LocalDisplayForm>>,
-    /// The forms pragmas checked in this run made, in order; the module
-    /// being checked made those from `mark` on.
-    log: Vec<(QNameId, LocalDisplayForm)>,
+    /// By head, in the order they were added (`getDisplayForms` orders them).
+    pub forms: FxHashMap<QNameId, Vec<StoredDisplayForm>>,
+    /// The forms this run made, in order; the module being checked made
+    /// those from `mark` on.
+    log: Vec<(QNameId, StoredDisplayForm)>,
     mark: usize,
+    /// The next [`StoredDisplayForm::seq`].
+    seq: u64,
     /// `DISPLAY` pragmas checked in this run that installed a form.
     pub installed: usize,
     /// The heads of `DISPLAY` pragmas that installed no form, where
@@ -2499,6 +2498,41 @@ pub struct PragmaDisplayForms {
     /// `failed_mark` on.
     pub failed_log: Vec<QNameId>,
     failed_mark: usize,
+}
+
+/// One entry of [`PragmaDisplayForms::forms`].
+#[derive(Debug, Clone)]
+pub struct StoredDisplayForm {
+    /// The top-level module whose check made the form (the `ModuleNameHash`
+    /// of its names): `isLocal` / `defDisplay` / `stImportedDisplayForms`.
+    pub origin: ModuleNameHash,
+    /// Creation order: of two forms of one origin, the later one comes
+    /// first (`defDisplay = d : defDisplay def`).
+    pub seq: u64,
+    /// Made by `addDisplayForms` for a module application (rather than by a
+    /// `DISPLAY` pragma).
+    pub app: bool,
+    pub form: StoredForm,
+}
+
+/// A form as made (`Open`, in the context of the module being checked) or
+/// as an importer sees it (closed: `tryGetOpen`'s `restrict`, then
+/// `liftLocalDisplayForm` from checkpoint 0).
+#[derive(Debug, Clone)]
+pub enum StoredForm {
+    Closed(LocalDisplayForm),
+    Open(OpenDisplayForm),
+}
+
+impl StoredForm {
+    /// The right-hand side, for `chaseDisplayForms`.
+    #[must_use]
+    pub fn rhs(&self) -> crate::syntax_internal::TermId {
+        match self {
+            StoredForm::Closed(df) => df.rhs,
+            StoredForm::Open(df) => df.rhs,
+        }
+    }
 }
 
 /// `Open DisplayForm` (`LocalDisplayForm`, `Monad/Base.hs`) for the form of
@@ -6222,12 +6256,74 @@ impl TCState {
         self.signature.rewrite_rule_log.push(r);
     }
 
-    /// `addDisplayForm x df` for a `DISPLAY` pragma: newest first.
-    pub fn add_pragma_display_form(&mut self, x: QNameId, df: LocalDisplayForm) {
+    /// The module being checked, as the origin of the forms it makes: the
+    /// `ModuleNameHash` its names carry (the inverse of
+    /// [`tc_name_space_for`], which is an involution).
+    #[must_use]
+    pub fn display_form_origin(&self) -> ModuleNameHash {
+        tc_name_space_for(self.tc_name_space)
+    }
+
+    fn push_display_form(&mut self, x: QNameId, app: bool, form: StoredForm) {
+        let origin = self.display_form_origin();
         let p = &mut self.pragma_display;
-        p.forms.entry(x).or_default().insert(0, df.clone());
+        let df = StoredDisplayForm { origin, seq: p.seq, app, form };
+        p.seq += 1;
+        p.forms.entry(x).or_default().push(df.clone());
         p.log.push((x, df));
-        p.installed += 1;
+    }
+
+    /// `addDisplayForm x df` for a `DISPLAY` pragma.
+    pub fn add_pragma_display_form(&mut self, x: QNameId, df: LocalDisplayForm) {
+        self.push_display_form(x, false, StoredForm::Closed(df));
+        self.pragma_display.installed += 1;
+    }
+
+    /// `addDisplayForm x df` for a form `addDisplayForms` made for a module
+    /// application, `Open` at the checkpoint it was made in.
+    pub fn add_app_display_form(&mut self, x: QNameId, df: OpenDisplayForm) {
+        self.push_display_form(x, true, StoredForm::Open(df));
+    }
+
+    /// What an importer of the module that made `df` sees of it
+    /// (`buildInterface`, then `tryGetOpen liftLocalDisplayForm` in the
+    /// importer): `None` if it never opens there.
+    ///
+    /// * A form on a name of another module is written to the interface
+    ///   only if it is closed (`eliminateDeadCode`'s `eliminateNonClosed`,
+    ///   `isClosed = cp == 0`), and then as is.
+    /// * A form on a name of the module itself goes with the definition
+    ///   (`defDisplay`), `Open` at any checkpoint; the importer keeps only
+    ///   its substitution from checkpoint 0 (`restrict`), and
+    ///   `liftLocalDisplayForm` opens it only if that is a weakening,
+    ///   turning the matches on the module parameters into pattern
+    ///   variables.
+    fn close_display_form(&self, x: QNameId, df: &StoredDisplayForm) -> Option<LocalDisplayForm> {
+        let o = match &df.form {
+            StoredForm::Closed(c) => return Some(c.clone()),
+            StoredForm::Open(o) => o,
+        };
+        let home = self.terms.qname(x).name.id.1;
+        let local = home == df.origin || home == tc_name_space_for(df.origin);
+        let k = if o.cp == crate::monad::context::CheckpointId::ROOT {
+            0
+        } else if local {
+            self.checkpoints.pure_extension(&self.terms, crate::monad::context::CheckpointId::ROOT, o.cp)?
+        } else {
+            return None;
+        };
+        let n = o.n + i64::from(k);
+        // As `crate::interaction::display_form::open_display_form`: a
+        // constructor's copy made under module parameters binds nothing.
+        let n = if n < 0 {
+            if !o.pats.is_empty() {
+                return None;
+            }
+            0
+        } else {
+            u32::try_from(n).ok()?
+        };
+        Some(LocalDisplayForm { n, pats: o.pats.clone(), rhs: o.rhs })
     }
 
     /// A `DISPLAY` pragma on `x` installed no form.
@@ -6237,8 +6333,32 @@ impl TCState {
     }
 
     /// A new module of the cone starts: its own display forms are those
-    /// made from here on.
+    /// made from here on.  The forms of the module checked before it (kept
+    /// in this state rather than reinstalled from its image) become what an
+    /// importer sees of them ([`Self::close_display_form`]).
     pub fn begin_module_display_forms(&mut self) {
+        let start = self.pragma_display.mark.min(self.pragma_display.log.len());
+        let mut seen: FxHashSet<QNameId> = FxHashSet::default();
+        let heads: Vec<QNameId> = self.pragma_display.log[start..]
+            .iter()
+            .filter(|(_, df)| matches!(df.form, StoredForm::Open(_)))
+            .map(|(x, _)| *x)
+            .filter(|x| seen.insert(*x))
+            .collect();
+        for x in heads {
+            let Some(v) = self.pragma_display.forms.get(&x).cloned() else { continue };
+            let mut out = Vec::with_capacity(v.len());
+            for mut df in v {
+                if matches!(df.form, StoredForm::Open(_)) {
+                    match self.close_display_form(x, &df) {
+                        Some(c) => df.form = StoredForm::Closed(c),
+                        None => continue,
+                    }
+                }
+                out.push(df);
+            }
+            self.pragma_display.forms.insert(x, out);
+        }
         self.pragma_display.mark = self.pragma_display.log.len();
         self.pragma_display.failed_mark = self.pragma_display.failed_log.len();
         self.printing.display_origins_mark = self.printing.display_origins.len();
@@ -6266,23 +6386,42 @@ impl TCState {
     }
 
     /// The display forms the module being checked (or just checked) made,
-    /// and the heads of its `DISPLAY` pragmas that made none.
+    /// as its importers see them ([`Self::close_display_form`]), in the order
+    /// they were made, each with whether a module application made it; and
+    /// the heads of its `DISPLAY` pragmas that made none.
     #[must_use]
-    pub fn module_display_forms(&self) -> (&[(QNameId, LocalDisplayForm)], &[QNameId]) {
+    pub fn module_display_forms(&self) -> (Vec<(QNameId, bool, LocalDisplayForm)>, Vec<QNameId>) {
+        let start = self.pragma_display.mark.min(self.pragma_display.log.len());
+        let log: Vec<(QNameId, StoredDisplayForm)> = self.pragma_display.log[start..].to_vec();
+        let mut out = Vec::with_capacity(log.len());
+        for (x, df) in log {
+            if let Some(c) = self.close_display_form(x, &df) {
+                out.push((x, df.app, c));
+            }
+        }
         let p = &self.pragma_display;
-        (
-            &p.log[p.mark.min(p.log.len())..],
-            &p.failed_log[p.failed_mark.min(p.failed_log.len())..],
-        )
+        (out, p.failed_log[p.failed_mark.min(p.failed_log.len())..].to_vec())
     }
 
-    /// `mergeInterface`: an imported module's display forms, after this
-    /// run's own for the same head.
-    pub fn import_display_forms(&mut self, forms: Vec<(QNameId, LocalDisplayForm)>, failed: Vec<QNameId>) {
-        for (x, df) in forms {
-            self.pragma_display.forms.entry(x).or_default().push(df);
+    /// `mergeInterface`: an imported module's display forms, made by
+    /// `origin`, in the order it made them.
+    pub fn import_display_forms(
+        &mut self,
+        origin: ModuleNameHash,
+        forms: Vec<(QNameId, bool, LocalDisplayForm)>,
+        failed: Vec<QNameId>,
+    ) {
+        let p = &mut self.pragma_display;
+        for (x, app, df) in forms {
+            p.forms.entry(x).or_default().push(StoredDisplayForm {
+                origin,
+                seq: p.seq,
+                app,
+                form: StoredForm::Closed(df),
+            });
+            p.seq += 1;
         }
-        self.pragma_display.failed.extend(failed);
+        p.failed.extend(failed);
     }
 
     /// `mergeInterface`: `stImportedPartialDefs` gains an imported module's

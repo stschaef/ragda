@@ -147,75 +147,92 @@ impl Reifier<'_, '_> {
     /// (`reify (DTerm v) = reifyTerm False v`).  `None` falls back.
     fn reify_display_form(&mut self, x: QNameId, es: &[Elim], d: u32) -> TCM<Option<a::Expr>> {
         self.check_display_failed(x)?;
-        // `getDisplayForms x` (`Monad/Signature.hs:859`): the forms of module
-        // applications, then those of `DISPLAY` pragmas.
-        let mut forms: Vec<crate::monad::state::LocalDisplayForm> = Vec::new();
-        // "Use only the display forms that can be opened in the current
-        // context" (`DisplayForm.hs:81`): the printed goal's own checkpoint
-        // extended by one `raiseS 1` per binder this reifier went under.
-        let open: Vec<crate::monad::state::OpenDisplayForm> = self
-            .tc
-            .st
-            .display
-            .as_deref()
-            .and_then(|ds| ds.display_forms.get(&x))
-            .cloned()
-            .unwrap_or_default();
+        // `displayForm x es`: "Use only the display forms that can be opened
+        // in the current context" (`DisplayForm.hs:81`): the printed goal's
+        // own checkpoint extended by one `raiseS 1` per binder this reifier
+        // went under.
         let under = (self.ctx.len().saturating_sub(self.base_ctx_len)) as u32;
-        for odf in &open {
-            if let Some(df) = super::display_form::open_display_form(self.tc, odf, self.base_checkpoint, under) {
-                forms.push(df);
-            }
-        }
-        if let Some(v) = self.tc.st.pragma_display.forms.get(&x) {
-            forms.extend(v.iter().cloned());
-        }
+        let forms = super::display_form::get_display_forms(self.tc, x, self.base_checkpoint, under);
         if forms.is_empty() {
             return Ok(None);
         }
+        // "Return the first display form that matches", and is well scoped.
+        // Among the forms of `DisplayRank::Imported` the order is the one the
+        // interfaces were merged in, which this port does not reproduce: if
+        // two such modules' first matches differ, either may be upstream's.
+        let mut chosen: Option<(super::display_form::DisplayRank, _, usize, TermId, Vec<Elim>)> = None;
+        let mut tried: Vec<agda_syntax::top_level_module_name::ModuleNameHash> = Vec::new();
         for df in forms {
-            let Some((t, rest)) = super::display_form::match_display_form(self.tc, &df, es)? else {
+            if let Some((rank, origin, _, _, _)) = &chosen {
+                if *rank != super::display_form::DisplayRank::Imported
+                    || df.rank != super::display_form::DisplayRank::Imported
+                    || df.origin == *origin
+                    || tried.contains(&df.origin)
+                {
+                    continue;
+                }
+            }
+            let Some((t, rest)) = self.match_well_scoped(&df.form, es)? else {
                 continue;
             };
-            // `wellScoped scope (Display _ _ d)`: every name of the form's
-            // own right-hand side is in scope.
-            let mut names: Vec<QNameId> = Vec::new();
-            let mut work = vec![(df.rhs, 0u32)];
-            let mut too_deep = false;
-            while let Some((u, k)) = work.pop() {
-                if k > MAX_DEPTH {
-                    too_deep = true;
-                    break;
-                }
-                match self.tc.st.terms.view(u) {
-                    Term::Def(q, _) => names.push(q),
-                    Term::Con(c, _, _) => names.push(self.tc.st.terms.con_head(c).name),
-                    _ => {}
-                }
-                for e in self.tc.st.terms.spine(u).to_vec() {
-                    if let Elim::Apply(_, v) = e {
-                        work.push((v, k + 1));
+            match &chosen {
+                None => chosen = Some((df.rank, df.origin, df.form.pats.len(), t, rest)),
+                Some((_, _, npats, t0, _)) => {
+                    tried.push(df.origin);
+                    if *npats != df.form.pats.len()
+                        || !crate::conversion::syn_eq::syntactic_equal(self.tc, *t0, t)?
+                    {
+                        return Err(ni(
+                            "reifying a name two imported modules gave matching display forms \
+                             (the order of stImportedDisplayForms is not reproduced)",
+                        ));
                     }
                 }
             }
-            if too_deep {
+        }
+        let Some((_, _, _, t, rest)) = chosen else { return Ok(None) };
+        // `reify (DTerm' v es) = elims ==<< (reifyTerm False v, reify es)`.
+        let e = self.reify_term(false, t, d + 1)?;
+        Ok(Some(self.elims(e, &rest, d)?))
+    }
+
+    /// `matchDisplayForm df es`, kept only if `wellScoped`: the
+    /// instantiated right-hand side and the left-over eliminations.
+    fn match_well_scoped(
+        &mut self,
+        df: &crate::monad::state::LocalDisplayForm,
+        es: &[Elim],
+    ) -> TCM<Option<(TermId, Vec<Elim>)>> {
+        let Some((t, rest)) = super::display_form::match_display_form(self.tc, df, es)? else {
+            return Ok(None);
+        };
+        // `wellScoped scope (Display _ _ d)`: every name of the form's own
+        // right-hand side is in scope.
+        let mut names: Vec<QNameId> = Vec::new();
+        let mut work = vec![(df.rhs, 0u32)];
+        while let Some((u, k)) = work.pop() {
+            if k > MAX_DEPTH {
                 return Err(ni("a display form nested deeper than the printer's bound"));
             }
-            let scoped = names.iter().all(|q| {
-                let qn = self.tc.st.terms.qname(*q).clone();
-                !self
-                    .scope
-                    .inverse_scope_lookup_name_(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &qn)
-                    .is_empty()
-            });
-            if !scoped {
-                continue;
+            match self.tc.st.terms.view(u) {
+                Term::Def(q, _) => names.push(q),
+                Term::Con(c, _, _) => names.push(self.tc.st.terms.con_head(c).name),
+                _ => {}
             }
-            // `reify (DTerm' v es) = elims ==<< (reifyTerm False v, reify es)`.
-            let e = self.reify_term(false, t, d + 1)?;
-            return Ok(Some(self.elims(e, &rest, d)?));
+            for e in self.tc.st.terms.spine(u).to_vec() {
+                if let Elim::Apply(_, v) = e {
+                    work.push((v, k + 1));
+                }
+            }
         }
-        Ok(None)
+        let scoped = names.iter().all(|q| {
+            let qn = self.tc.st.terms.qname(*q).clone();
+            !self
+                .scope
+                .inverse_scope_lookup_name_(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &qn)
+                .is_empty()
+        });
+        Ok(scoped.then_some((t, rest)))
     }
 
     /// Is `x` the head of a `DISPLAY` pragma whose form this port could not
@@ -691,14 +708,7 @@ impl<'r, 's> Reifier<'r, 's> {
                 // "postfix and system projections should still be turned
                 // into head symbols *if* they have display forms attached"
                 // (`hasDisplayForms`, InternalToAbstract.hs:499).
-                || me
-                    .tc
-                    .st
-                    .display
-                    .as_deref()
-                    .and_then(|ds| ds.display_forms.get(&f))
-                    .is_some_and(|v| !v.is_empty())
-                || me.tc.st.pragma_display.forms.get(&f).is_some_and(|v| !v.is_empty())
+                || super::display_form::has_display_forms(me.tc, f)
         };
         if !es.iter().any(|e| matches!(e, Elim::Proj(o, f) if prefixize(self, *o, *f))) {
             return v;
@@ -1446,11 +1456,46 @@ impl<'r, 's> Reifier<'r, 's> {
                 let Some(body) = cl.body else {
                     return Err(ni("reifying an out-of-scope module-application copy with no body"));
                 };
-                if !cl.named_pats.is_empty() {
-                    return Err(ni("reifying an out-of-scope module-application copy with patterns"));
+                // `reduceDef_`: `appDefE_` on the one clause.  A copy made
+                // under module parameters (`module _ (C : …) where module
+                // C = M C`) is abstracted over them: its patterns are
+                // variables, one per entry of its telescope
+                // (`copyDef`'s `abstract`).
+                let m = cl.named_pats.len();
+                if let Defn::Function(f) = &def.the_def {
+                    if f.terminates == Some(false) {
+                        return Err(ni("reifying an out-of-scope copy that does not terminate"));
+                    }
                 }
-                let v = crate::substitute::apply_elims(&mut self.tc.st.terms, Tier::Scratch, body, es);
-                return self.reify_term(false, v, d + 1);
+                if m > es.len() {
+                    // `etaArgs`: the `unlamView` of an underapplied copy.
+                    return Err(ni("reifying an out-of-scope module-application copy applied to too few arguments"));
+                }
+                let v = if m == 0 {
+                    crate::substitute::apply_elims(&mut self.tc.st.terms, Tier::Scratch, body, es)
+                } else {
+                    if cl.tel.len() != m {
+                        return Err(ni("reifying an out-of-scope module-application copy with an odd clause"));
+                    }
+                    let mut us: Vec<Option<TermId>> = vec![None; m];
+                    for (p, e) in cl.named_pats.iter().zip(es.iter()) {
+                        let (crate::syntax_internal::Pattern::VarP(_, x), Elim::Apply(_, u)) = (&p.thing.thing, e) else {
+                            return Err(ni("reifying an out-of-scope module-application copy with a non-variable pattern"));
+                        };
+                        match us.get_mut(x.index as usize) {
+                            Some(slot @ None) => *slot = Some(*u),
+                            _ => return Err(ni("reifying an out-of-scope module-application copy with an odd clause")),
+                        }
+                    }
+                    let Some(us) = us.into_iter().collect::<Option<Vec<TermId>>>() else {
+                        return Err(ni("reifying an out-of-scope module-application copy with an odd clause"));
+                    };
+                    let rho = crate::substitute::parallel_s(&mut self.tc.st.terms, &us);
+                    let t = crate::substitute::apply_subst_term(&mut self.tc.st.terms, Tier::Scratch, rho, body);
+                    crate::substitute::apply_elims(&mut self.tc.st.terms, Tier::Scratch, t, &es[m..])
+                };
+                // `reify v`, i.e. `reifyTerm True v`.
+                return self.reify_term(true, v, d + 1);
             }
         }
         if !def.display.is_empty() {
