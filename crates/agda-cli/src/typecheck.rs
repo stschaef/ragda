@@ -2721,7 +2721,14 @@ fn verdict_with(
             let mut excuses: Option<audit::Excuses> = None;
             if let Some((name, range, message)) = audit::recorded_error_warning(st) {
                 match mode {
-                    AuditMode::Batch => return Verdict::Error { name, message, range },
+                    AuditMode::Batch => {
+                        crate::warnings::mark_non_fatal_failure();
+                        return Verdict::Error {
+                            name,
+                            message: audit::non_fatal_errors_message(st, message),
+                            range,
+                        }
+                    }
                     AuditMode::Interaction => match audit::error_warning_excuses(st) {
                         Ok(x) => excuses = Some(x),
                         Err(why) => {
@@ -2839,6 +2846,11 @@ fn verdict_with(
                     audit::unsolved_tag(st, audit::live_constraint_ranges(st))
                         .or_else(|| audit::instance_tie_tag(st, &[]))
                 {
+                    // The unsolved warnings are error warnings: upstream
+                    // rejects with `NonFatalErrors` at the end of the module.
+                    if mode == AuditMode::Batch {
+                        crate::warnings::mark_non_fatal_failure();
+                    }
                     return Verdict::Error { name, message: String::new(), range };
                 }
             }
@@ -4207,6 +4219,62 @@ mod audit {
                 };
                 key(&a.1).cmp(&key(&b.1)).then(a.0.cmp(b.0))
             })
+    }
+
+    /// Every error warning the type checker recorded and went on from, in
+    /// upstream's `Ord TCWarning` (see [`recorded_error_warning`], the least
+    /// of them), one of each.
+    fn recorded_error_warnings(
+        st: &TCState,
+    ) -> Vec<(&'static str, agda_syntax::position::Range, String)> {
+        use agda_tc::monad::state::NON_FATAL_ERROR_WARNINGS;
+        let mut ws: Vec<_> = st
+            .warnings()
+            .iter()
+            .filter(|w| NON_FATAL_ERROR_WARNINGS.contains(&w.name))
+            .map(|w| {
+                let text = match &w.context {
+                    Some(c) => format!("{}\n{}", w.message, c),
+                    None => w.message.to_string(),
+                };
+                (w.name, st.side.range(w.range).clone(), text)
+            })
+            .collect();
+        let key = |r: &agda_syntax::position::Range| (r.start().map(|p| p.pos), r.end().map(|p| p.pos));
+        ws.sort_by(|a, b| key(&a.1).cmp(&key(&b.1)).then(a.0.cmp(b.0)).then_with(|| a.2.cmp(&b.2)));
+        ws.dedup_by(|a, b| key(&a.1) == key(&b.1) && a.0 == b.0 && a.2 == b.2);
+        ws
+    }
+
+    /// The body of the batch rejection for a module whose check went to the
+    /// end with error warnings recorded: `raiseNonFatalErrors`
+    /// (`Imports.hs:907`) raises them all as `NonFatalErrors`, which prints
+    /// `vsep $ fmap prettyTCM $ Set1.toAscList ws` (`Errors.hs:1472`), each
+    /// under its own `RANGE: error: [Name]` header.  The verdict's own header
+    /// is the least one's ([`recorded_error_warning`], whose body is `first`);
+    /// the others follow it, a blank line apart.
+    pub fn non_fatal_errors_message(st: &TCState, first: String) -> String {
+        let ws = recorded_error_warnings(st);
+        let rest: Vec<String> = ws
+            .into_iter()
+            .skip(1)
+            .map(|(name, range, text)| {
+                let loc = crate::report::src_range(&range)
+                    .map_or(crate::report::Location::NoRange, crate::report::Location::Range);
+                crate::report::Diagnostic::new(loc, name, text).to_string()
+            })
+            .collect();
+        if rest.is_empty() {
+            return first;
+        }
+        let rest = rest.join("\n\n");
+        // `Diagnostic`'s `Display` puts the body under the header with one
+        // newline, and none for an empty body.
+        if first.is_empty() {
+            format!("\n{rest}")
+        } else {
+            format!("{first}\n\n{rest}")
+        }
     }
 
     fn any_awake_constraint(st: &TCState) -> Option<String> {

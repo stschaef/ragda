@@ -490,6 +490,11 @@ pub const NAMES: &[&str] = &[
     "WrongHidingInProjection",
     "ShouldBeEmpty",
     "AbstractConstructorNotInScope",
+    // `compareElims`'s `Nothing` arm (`Conversion.hs:1204`), raised by
+    // `conversion::elims` at that arm.  No golden names it (`Fail/Issue8126`
+    // is the case that no longer raises it); checked against the 2.9.0
+    // binary on a cubical `ΣPathP (q , p)` with swapped components.
+    "MismatchedProjectionsError",
     // `Rules/LHS.hs:1692`, `isDataOrRecordType`'s `AbstractDefn{}` arm, the
     // only raise site upstream (`Errors/Names.hs:222`).  Raised by
     // `agda_tc::rules::lhs::is_data_or_record_type` at exactly that arm: the

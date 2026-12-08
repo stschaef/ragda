@@ -484,7 +484,12 @@ impl RenderedBody {
 
 /// The constructors whose body [`render_type_error`] renders.
 fn renders(k: &TypeError) -> bool {
-    matches!(k, TypeError::UnequalTerms { .. } | TypeError::UnequalTypes { .. })
+    matches!(
+        k,
+        TypeError::UnequalTerms { .. }
+            | TypeError::UnequalTypes { .. }
+            | TypeError::MismatchedProjectionsError(..)
+    )
 }
 
 /// Is `e`, the error a declaration has just failed with, one
@@ -719,12 +724,58 @@ fn render_with(
         TypeError::UnequalTypes { cmp, lhs, rhs, zip } => {
             conversion_error(st, recs, d, opts, &mut ps, *cmp, lhs.get(), rhs.get(), None, zip)?
         }
+        TypeError::MismatchedProjectionsError(f, g) => {
+            mismatched_projections(st, recs, d, opts, &mut ps, *f, *g)?
+        }
         _ => return Err("not a constructor this module renders"),
     };
     let frame_ty = error_site(st, recs, d)?.frame_ty.flatten().map(|(t, _)| t);
     let (frame, range) = call_frame(st, recs, d.call.as_ref(), frame_ty, opts, &mut ps)?;
     one_spelling(&ps)?;
     Ok((render(&vcat([body, frame])), range))
+}
+
+/// ```haskell
+/// MismatchedProjectionsError left right -> fsep $
+///   pwords "The projections" ++ [prettyTCM left] ++
+///   pwords "and" ++ [prettyTCM right] ++
+///   pwords "do not match"
+/// ```
+///
+/// (`Errors.hs:1555`), with `prettyTCM q = pretty <$> abstractToConcrete_ q`
+/// (`Pretty.hs:330`) in the scope of the error's site.
+fn mismatched_projections(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    f: crate::syntax_internal::QNameId,
+    g: crate::syntax_internal::QNameId,
+) -> R<Doc> {
+    let es = error_site(st, recs, d)?;
+    let env = site_env(st, recs.top_module, &es.site, 0, ps)?;
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.ctx.clone(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    let mut name = |q: crate::syntax_internal::QNameId| -> R<Doc> {
+        let x = st.terms.qname(q).clone();
+        let c = ni(
+            a2c.lookup_qname(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &x),
+            "abstractToConcrete of a projection name",
+        )?;
+        Ok(c.pretty())
+    };
+    let mut ws = pwords("The projections");
+    ws.push(name(f)?);
+    ws.extend(pwords("and"));
+    ws.push(name(g)?);
+    ws.extend(pwords("do not match"));
+    Ok(fsep(ws))
 }
 
 /// One variable, one spelling: upstream's `stConcreteNames` makes a name

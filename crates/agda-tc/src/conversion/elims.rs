@@ -94,6 +94,130 @@ pub fn def_type_at(tc: &mut Tc<'_>, f: QNameId, a: Type) -> TCM<Option<Type>> {
     ))
 }
 
+/// Is `projectTyped v a o f` (`Records.hs:395`) a `Just`, for `a` *as given*
+/// (`getDefType f a`, `Records.hs:305-361`, reads `unEl a` without reducing
+/// it)?  Only the projection-index branch of `getDefType` can answer
+/// `Nothing`; the instantiated type of a projection with `projIndex > 0` is
+/// always a `Pi`, so `ifNotPiType` cannot.
+///
+/// Refuses what [`def_type_at`] also handles specially: a name with no
+/// visible definition, and a module copy of a projection-like function.
+fn project_typed_is_just(tc: &mut Tc<'_>, f: QNameId, a: Type) -> TCM<bool> {
+    use crate::monad::base::TCErr;
+    let proj_of = |tc: &Tc<'_>, f: QNameId| -> Option<Option<crate::monad::state::Projection>> {
+        let d = tc.st.def_id(f).and_then(|i| crate::opacity::visible_def(tc.st, &tc.env, i))?;
+        Some(match &d.the_def {
+            Defn::Function(fd) => fd.projection.as_deref().cloned(),
+            _ => None,
+        })
+    };
+    let Some(p0) = proj_of(tc, f) else {
+        return Err(TCErr::NotImplemented("getDefType: a projection with no visible Definition here"));
+    };
+    // `origProjection f`: a proper projection's original.
+    let p = match p0 {
+        Some(p) if p.orig.is_none() && p.like_orig.is_some_and(|x| x != f) => {
+            return Err(TCErr::NotImplemented(
+                "getDefType: a module copy of a projection-like function (MismatchedProjectionsError)",
+            ));
+        }
+        Some(p) if p.orig.is_some_and(|o| o != f) => {
+            let o = p.orig.expect("guarded");
+            let Some(p1) = proj_of(tc, o) else {
+                return Err(TCErr::NotImplemented(
+                    "getDefType: the original of a copied projection has no visible Definition here",
+                ));
+            };
+            p1
+        }
+        p => p,
+    };
+    let Some(p) = p else { return Ok(true) };
+    if p.index == 0 {
+        return Ok(true);
+    }
+    let npars = (p.index - 1) as usize;
+    match tc.st.terms.view(a.term) {
+        Term::Def(d, _) => {
+            if crate::opacity::visible_defn(tc.st, &tc.env, d).is_none() {
+                return Err(TCErr::NotImplemented(
+                    "getDefType: the principal argument's type head has no visible Definition",
+                ));
+            }
+            if !crate::projection_like::eligible_for_projection_like(tc, d) {
+                return Ok(false);
+            }
+            let es: Vec<Elim> = tc.st.terms.spine(a.term).to_vec();
+            let take = &es[..npars.min(es.len())];
+            let Some(pars) = crate::conversion::all_apply_elims(take) else {
+                return crate::monad::base::impossible();
+            };
+            Ok(pars.len() >= npars)
+        }
+        // `failure`: `Just __DUMMY_TYPE__` for a `Dummy`, else `Nothing`.
+        Term::Dummy(..) => Ok(true),
+        _ => Ok(false),
+    }
+}
+
+/// `mismatchedProjections t1 v1 e1 t2 v2 e2` (`Conversion/Errors.hs:448`):
+/// the conversion error between `v1 e1 : t1` and `v2 e2 : t2`, with the types
+/// eliminated by the further eliminations (`eliminateLhsRhs`).
+///
+/// This port's `UnequalTerms` carries one type, and prints "are not equal at
+/// type" for it, which upstream does only when the two types are equal
+/// (`pureBlockOrEqualTypePureTCM`).  So the type is kept only when there are
+/// no further eliminations and the two projections' types are syntactically
+/// equal; otherwise it is left out (`ty: None`), which raises the same tag
+/// and leaves the body unrendered.
+fn mismatched_projections<T>(
+    tc: &mut Tc<'_>,
+    t1: Type,
+    v1: TermId,
+    e1: &[Elim],
+    t2: Type,
+    v2: TermId,
+    e2: &[Elim],
+) -> TCM<T> {
+    if e1.is_empty() && e2.is_empty() && crate::conversion::syn_eq::syntactic_equal(tc, t1.term, t2.term)? {
+        crate::conversion::fail_conversion(tc, Comparison::CmpEq, v1, v2, CompareAs::AsTermsOf(t1))?;
+        // `fail_conversion` always raises for a comparison of terms.
+        return crate::monad::base::impossible();
+    }
+    let x = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, v1, e1);
+    let y = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, v2, e2);
+    let (lhs, rhs) = (tc.st.terms.promote(x), tc.st.terms.promote(y));
+    Err(crate::monad::base::TCErr::TypeError(Box::new(crate::monad::base::TypeErrorData {
+        call: tc.env.call.clone(),
+        range: tc.error_cold_range(),
+        context: crate::monad::context::ContextId::EMPTY,
+        checkpoint: tc.env.current_checkpoint,
+        site: 0,
+        kind: crate::monad::base::TypeError::UnequalTerms {
+            cmp: Comparison::CmpEq,
+            lhs,
+            rhs,
+            ty: None,
+            zip: crate::monad::base::ConvZip::stop(),
+        },
+    })))
+}
+
+/// `typeError $ MismatchedProjectionsError f f'`, with the printing site
+/// recorded for its body.
+fn mismatched_projections_error<T>(tc: &mut Tc<'_>, f: QNameId, g: QNameId) -> TCM<T> {
+    let site = crate::error_pretty::record_error_site(tc, &[]);
+    let context = tc.intern_context();
+    Err(crate::monad::base::TCErr::TypeError(Box::new(crate::monad::base::TypeErrorData {
+        call: tc.env.call.clone(),
+        range: tc.error_cold_range(),
+        context,
+        checkpoint: tc.env.current_checkpoint,
+        site,
+        kind: crate::monad::base::TypeError::MismatchedProjectionsError(f, g),
+    })))
+}
+
 /// `projectTyped self a o f`: eliminate `self : a` by the projection `f`.
 pub fn project_typed(
     tc: &mut Tc<'_>,
@@ -594,25 +718,29 @@ fn compare_elims_go(
 
             (Some(Elim::Proj(o, f)), Some(Elim::Proj(_, f2))) => {
                 if f != f2 {
-                    let x = crate::substitute::apply_elims(
-                        &mut tc.st.terms,
-                        Tier::Scratch,
-                        v,
-                        &els1[i1..],
-                    );
-                    let y = crate::substitute::apply_elims(
-                        &mut tc.st.terms,
-                        Tier::Scratch,
-                        v,
-                        &els2[i2..],
-                    );
-                    return crate::conversion::fail_conversion(
-                        tc,
-                        Comparison::CmpEq,
-                        x,
-                        y,
-                        CompareAs::AsTermsOf(a),
-                    );
+                    // ```haskell
+                    // | f /= f' -> do
+                    //     t1 <- projectTyped v a o f
+                    //     t2 <- projectTyped v a o f'
+                    //     case (,) <$> t1 <*> t2 of
+                    //       Just ((_, lhs, t1), (_, rhs, t2)) -> mismatchedProjections ...
+                    //       Nothing -> typeError $ MismatchedProjectionsError f f'
+                    // ```
+                    // (`Conversion.hs:1190-1204`).  The `a <- reduce a` the
+                    // source has before `projectTyped` is newer than the
+                    // 2.9.0 release this port follows: there, `a` is the type
+                    // as the caller passed it, and a principal argument whose
+                    // type is a (reducible) function application such as
+                    // `ℕ × ℕ` makes `getDefType` answer `Nothing`.
+                    if !project_typed_is_just(tc, f, a)? || !project_typed_is_just(tc, f2, a)? {
+                        return mismatched_projections_error(tc, f, f2);
+                    }
+                    let (Some((u1, t1)), Some((u2, t2))) =
+                        (project_typed(tc, v, a, o, f)?, project_typed(tc, v, a, o, f2)?)
+                    else {
+                        return crate::monad::base::impossible();
+                    };
+                    return mismatched_projections(tc, t1, u1, &els1[i1 + 1..], t2, u2, &els2[i2 + 1..]);
                 }
                 a = abort_if_blocked(tc, a)?;
                 match project_typed(tc, v, a, o, f)? {
