@@ -1869,8 +1869,8 @@ pub struct CallNode {
     /// `getRange call`, as `traceClosureCall` uses it to set `envRange`
     /// (`Monad/Trace.hs`: `set eRange callRange | callHasRange`).  Read only
     /// by [`Tc::env_range`], i.e. by meta creation and constraint closures on
-    /// a run that does not `record_sites`; the error range is `cold.range`
-    /// and is never derived from this.
+    /// a run that does not `record_sites`, and by [`call_chain_range`] for an
+    /// error whose `cold.range` is `noRange`.
     pub range: CallRange,
     pub parent: Option<Rc<CallNode>>,
     /// `range`, interned the first time a meta or a closure reads it, so the
@@ -2538,6 +2538,33 @@ pub struct Tc<'a> {
     pub env: TCEnv,
 }
 
+/// `envRange` under the call chain `call`, as [`Tc::env_range`] reads it off
+/// the environment: the innermost frame with a range, the closure range a
+/// woken constraint was entered with, or `noRange` at the top.  `None`: a
+/// frame on the way has a range this port does not compute.
+///
+/// For an error, `call` is [`TypeErrorData::call`]: upstream's `TypeError`
+/// carries `envRange` of the state it was raised in (`getRange` of a
+/// `TCErr`), which is this.
+pub fn call_chain_range(
+    st: &crate::monad::state::TCState,
+    call: Option<&CallNode>,
+) -> Option<agda_syntax::position::Range> {
+    let mut cur = call;
+    while let Some(n) = cur {
+        match &n.range {
+            CallRange::Inherit => {}
+            CallRange::Set(r) => return Some(r.clone()),
+            CallRange::Base(c) => {
+                return (!c.is_unknown()).then(|| st.side.range(*c).clone());
+            }
+            CallRange::Unknown => return None,
+        }
+        cur = n.parent.as_deref();
+    }
+    Some(agda_syntax::position::Range::None)
+}
+
 impl<'a> Tc<'a> {
     pub fn new(st: &'a mut crate::monad::state::TCState) -> Tc<'a> {
         Tc {
@@ -2653,19 +2680,7 @@ impl<'a> Tc<'a> {
     /// with, or `noRange` at the top.  `Err(())`: a frame on the way has a
     /// range this port does not compute.
     pub fn env_range(&self) -> Result<agda_syntax::position::Range, ()> {
-        let mut cur = self.env.call.as_deref();
-        while let Some(n) = cur {
-            match &n.range {
-                CallRange::Inherit => {}
-                CallRange::Set(r) => return Ok(r.clone()),
-                CallRange::Base(c) => {
-                    return if c.is_unknown() { Err(()) } else { Ok(self.st.side.range(*c).clone()) };
-                }
-                CallRange::Unknown => return Err(()),
-            }
-            cur = n.parent.as_deref();
-        }
-        Ok(agda_syntax::position::Range::None)
+        call_chain_range(self.st, self.env.call.as_deref()).ok_or(())
     }
 
     /// `setCurrentRange x` for an `x` whose range is the interned `id` (a

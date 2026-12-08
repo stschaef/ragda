@@ -190,6 +190,30 @@ pub fn take_load_files() -> Option<LoadFiles> {
     LOAD_FILES.with(|c| c.borrow_mut().take())
 }
 
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+thread_local! {
+    /// The main module of the last interaction load that set [`LOAD_FILES`]:
+    /// `hashText` of its source as read (`iSourceHash`), and the
+    /// `iHighlighting` [`load_syntax_info`] computed for its interface, when
+    /// it did; and the file and `hashText` of each import of the load.  `run`
+    /// clears it on entry.
+    static MAIN_VISIT: std::cell::RefCell<Option<MainVisit>> = const { std::cell::RefCell::new(None) };
+}
+
+/// [`MAIN_VISIT`]'s contents.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+pub struct MainVisit {
+    pub text_hash: u64,
+    pub info: Option<agda_driver::interaction::highlighting::precise::HighlightingInfo>,
+    pub imports: Vec<(agda_utils::AbsolutePath, u64)>,
+}
+
+/// Take what [`MAIN_VISIT`] holds.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+pub fn take_main_visit() -> Option<MainVisit> {
+    MAIN_VISIT.with(|c| c.borrow_mut().take())
+}
+
 /// Take what [`LOADED_ON_SUCCESS`] holds.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 pub fn take_loaded_on_success() -> Option<LoadedState> {
@@ -508,6 +532,8 @@ pub fn run(inv: &Invocation) -> Outcome {
     LOADED_ON_SUCCESS.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     LOAD_FILES.with(|x| *x.borrow_mut() = None);
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    MAIN_VISIT.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     let _ = crate::typecheck::take_highlighting();
     #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
@@ -1278,6 +1304,11 @@ fn interface_records(
     if inv.ragda.interaction_load && inv.ragda.interaction_highlighting {
         if let Some(info) = load_syntax_info(inv, input, tc, acc) {
             records.highlighting = info.encode();
+            MAIN_VISIT.with(|x| {
+                if let Some(v) = x.borrow_mut().as_mut() {
+                    v.info = Some(info);
+                }
+            });
             records.answer_report = crate::warnings::encode_report(&acc.all);
         }
     }
@@ -1544,6 +1575,11 @@ pub struct ReplayedLoad {
     pub show: (bool, bool),
     /// The load warned (`*All Warnings*` is not empty).
     pub warned: bool,
+    /// `hashText` of the module's source as read (`iSourceHash`).
+    pub text_hash: u64,
+    /// The file of each module of its cone, with `hashText` of its text as
+    /// read.
+    pub import_hashes: Vec<(std::path::PathBuf, u64)>,
 }
 
 #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
@@ -1616,7 +1652,7 @@ fn replayed_interface(
         inferred: false,
     };
     let mut module_paths = vec![(tlm(&m.name.to_string()), agda_utils::AbsolutePath::new(input).ok()?)];
-    for (name, p) in &loaded.cone_paths {
+    for (name, p, _) in &loaded.cone_paths {
         if let Ok(a) = agda_utils::AbsolutePath::new(p) {
             module_paths.push((tlm(name), a));
         }
@@ -1642,6 +1678,8 @@ fn replayed_interface(
             module_paths,
             show: (f.show_implicit, f.show_irrelevant),
             warned: !report.is_empty(),
+            text_hash: agda_utils::hash::hash_text(source),
+            import_hashes: loaded.cone_paths.iter().map(|(_, p, h)| (p.clone(), *h)).collect(),
         })
     });
     Some(Outcome::Ok { stdout: String::new() })
@@ -2345,6 +2383,13 @@ fn typecheck(
             }
         }
         LOAD_FILES.with(|x| *x.borrow_mut() = Some((top.clone(), file_modules.clone())));
+        MAIN_VISIT.with(|x| {
+            *x.borrow_mut() = Some(MainVisit {
+                text_hash: agda_utils::hash::hash_text(source),
+                info: None,
+                imports: c.imported.iter().filter_map(|i| Some((i.path?, i.text_hash))).collect(),
+            })
+        });
         if inv.ragda.interaction_highlighting {
             let log = agda_tc::interaction::highlighting::HighlightLog {
                 top: Some(top),

@@ -76,7 +76,9 @@
 mod loaded;
 
 use agda_driver::interaction::agda_top;
-use agda_driver::interaction::interaction_top::{FileLoader, LoadResult, LoadedHandle, Session};
+use agda_driver::interaction::interaction_top::{
+    FileLoader, LoadResult, LoadedHandle, Replayed, Session, StoredHighlighting,
+};
 use crate::options::Invocation;
 use crate::pipeline::Outcome;
 
@@ -92,6 +94,101 @@ pub struct PipelineLoader {
     base: Invocation,
     /// [`FileLoader::set_highlighting`]: log the next load's highlighting.
     highlighting: bool,
+    /// `stVisitedModules` after the last load, by file.
+    visited: Visited,
+    /// The `argv` of the last load, for checking one of its imports again
+    /// ([`PipelineLoader::import_highlighting`]).
+    last_argv: Vec<String>,
+    /// `iHighlighting` of the imports of the last load asked for so far, by
+    /// file.
+    import_info: std::collections::BTreeMap<std::path::PathBuf, Replayed>,
+}
+
+/// The modules the last load visited, as far as this loader knows them.
+///
+/// Upstream's `cmd_load'` starts with `resetState`, and `getInterface`
+/// visits each module (`visitModule`) once it has its interface, imports
+/// first and the main module last.  A load that fails leaves the set as it
+/// was before the load: `handleCommand` restores the state from before a
+/// failed command, all but its persistent part.
+enum Visited {
+    /// No load yet: `stVisitedModules` is empty.
+    NoLoad,
+    /// The visited files, each import with `hashText` of its text as the
+    /// load read it (`None` when that was not recorded).  The main module is
+    /// `main`.
+    Files {
+        files: std::collections::BTreeMap<std::path::PathBuf, Option<u64>>,
+        main: Option<MainVisited>,
+    },
+    /// The load stopped before the files it visited were recorded.
+    Unknown(String),
+}
+
+/// The main module of a load that visited it.
+struct MainVisited {
+    path: std::path::PathBuf,
+    /// `iSourceHash`.
+    text_hash: u64,
+    /// `iHighlighting`, when the load computed it, with the file of every
+    /// module of the load.
+    info: Option<Replayed>,
+}
+
+/// `AbsolutePath`s compare as written; the same file named through a symbolic
+/// link is still the same module.
+fn same_file_key(p: &std::path::Path) -> std::path::PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+impl Visited {
+    /// The files of a load that type checked its cone
+    /// ([`crate::pipeline::take_load_files`]).  `visit` is what
+    /// [`crate::pipeline::take_main_visit`] recorded for its main module,
+    /// `file`.
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    fn of_load(
+        file: &str,
+        files: Option<&crate::pipeline::LoadFiles>,
+        visit: Option<crate::pipeline::MainVisit>,
+        why: &str,
+    ) -> Visited {
+        let Some((_, file_modules)) = files else {
+            return Visited::Unknown(why.to_owned());
+        };
+        let mut set: std::collections::BTreeMap<_, _> =
+            file_modules.iter().map(|(p, _)| (same_file_key(p.as_path()), None)).collect();
+        let path = same_file_key(std::path::Path::new(file));
+        set.remove(&path);
+        let main = visit.map(|v| {
+            for (p, h) in &v.imports {
+                set.insert(same_file_key(p.as_path()), Some(*h));
+            }
+            set.insert(path.clone(), None);
+            MainVisited {
+                path,
+                text_hash: v.text_hash,
+                info: v.info.map(|info| Replayed { info, module_paths: module_paths_of(file_modules) }),
+            }
+        });
+        Visited::Files { files: set, main }
+    }
+}
+
+/// `rangeFileName` of each module of a load.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn module_paths_of(
+    file_modules: &[(agda_utils::AbsolutePath, agda_syntax::top_level_module_name::TopLevelModuleName<()>)],
+) -> Vec<(agda_syntax::top_level_module_name::TopLevelModuleName<()>, agda_utils::AbsolutePath)> {
+    file_modules.iter().map(|(p, m)| (m.clone(), *p)).collect()
+}
+
+/// `hashText` of a file's text as read now; `None` when it no longer reads
+/// as text.
+fn text_hash_now(p: &std::path::Path) -> Option<u64> {
+    std::fs::read(p)
+        .ok()
+        .and_then(|b| agda_utils::utf8::decode_text(&b).map(|t| agda_utils::hash::hash_text(&t)))
 }
 
 impl PipelineLoader {
@@ -101,7 +198,141 @@ impl PipelineLoader {
             base_args,
             base,
             highlighting: false,
+            visited: Visited::NoLoad,
+            last_argv: Vec::new(),
+            import_info: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// `cmd_load'`'s options: `parseBackendOptions backends argv opts0`,
+    /// where `opts0 = optionsOnReload` — the options the session started
+    /// with — followed by `setCommandLineOptions'`.  `Err` is why they are
+    /// not accepted.
+    fn invocation(&self, argv: &[String]) -> Result<Invocation, String> {
+        // Appending `argv` to the original command line and re-running the
+        // parser is the same thing for this option table, where every flag
+        // is a fold over the defaults in argument order.  `test/interaction`
+        // uses this: 25 of the 465 scripts load with `["-i.","-i.."]` or
+        // `["--ignore-interfaces"]`.
+        if argv.is_empty() {
+            return Ok(self.base.clone());
+        }
+        let mut args = self.base_args.clone();
+        args.extend(argv.iter().cloned());
+        match crate::options::parse(&self.program_name, &args) {
+            // `cmd_load'` follows `parseBackendOptions backends argv opts0`
+            // with `TCM.setCommandLineOptions' root`, which is where
+            // `setLibraryPaths` runs.  The re-parse starts from the raw
+            // command line, so the library include paths `main::run`
+            // resolved for `self.base` are *not* in this value and have to
+            // be resolved again — otherwise a load that carries its own
+            // `argv` (25 of the 465 `test/interaction` scripts do) would
+            // silently lose the project's `.agda-lib`.
+            #[cfg(feature = "libraries")]
+            Ok(mut i) => {
+                crate::libraries::set_library_paths(&mut i)?;
+                Ok(i)
+            }
+            #[cfg(not(feature = "libraries"))]
+            Ok(i) => Ok(i),
+            // Upstream is `typeError $ OptionError err`, a real Agda
+            // error.  We do not have its `TypeError` rendering, so this is
+            // the refusing arm rather than a diagnostic we made up.
+            Err(e) => Err(format!(
+                "the options this load carries ({}) are not accepted: {}",
+                argv.join(" "),
+                e.0
+            )),
+        }
+    }
+
+    /// `iHighlighting` of `file`, which the last load visited as an import
+    /// whose text then hashed to `text_hash`.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream every interface records `iHighlighting`, so the visited
+    /// import's is at hand.  Here only an interaction load that logs its
+    /// highlighting computes it for its main module, so the module is loaded
+    /// again as the main module of a load with the last load's options,
+    /// highlighting on: answered from its interface when that recorded it
+    /// (`crate::pipeline::replayed_interface`), and otherwise checked, once,
+    /// which also writes an interface that records it.  Nothing that load
+    /// leaves for the session is kept.
+    #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+    fn import_highlighting(&mut self, file: &str, text_hash: u64) -> StoredHighlighting {
+        let key = same_file_key(std::path::Path::new(file));
+        // `parseSource` and `hashText (srcText src) == iSourceHash`.
+        if text_hash_now(&key) != Some(text_hash) {
+            return StoredHighlighting::NotVisited;
+        }
+        if let Some(r) = self.import_info.get(&key) {
+            return StoredHighlighting::Visited(r.clone());
+        }
+        let mut inv = match self.invocation(&self.last_argv) {
+            Ok(i) => i,
+            Err(why) => return StoredHighlighting::Unknown(why),
+        };
+        inv.agda.input_file = Some(std::path::PathBuf::from(file));
+        inv.ragda.interaction_load = true;
+        inv.ragda.interaction_highlighting = true;
+        let drain = || {
+            let _ = crate::take_running_info();
+            let _ = crate::typecheck::take_highlighting();
+            let _ = crate::warnings::take_interaction_warnings();
+        };
+        drain();
+        let out = crate::pipeline::run(&inv);
+        drain();
+        let replayed = crate::pipeline::take_replayed();
+        let files = crate::pipeline::take_load_files();
+        let visit = crate::pipeline::take_main_visit();
+        let _ = crate::pipeline::take_loaded_on_success();
+        let (hash, r) = match (out, replayed, files, visit) {
+            (Outcome::Ok { .. }, Some(r), _, _) => {
+                (r.text_hash, Replayed { info: r.info, module_paths: r.module_paths })
+            }
+            (Outcome::Ok { .. }, None, Some((_, fm)), Some(v)) => match v.info {
+                Some(info) => (v.text_hash, Replayed { info, module_paths: module_paths_of(&fm) }),
+                None => {
+                    return StoredHighlighting::Unknown(
+                        "loading this import again did not compute its iHighlighting".to_owned(),
+                    )
+                }
+            },
+            (Outcome::Ok { .. }, ..) => {
+                return StoredHighlighting::Unknown(
+                    "loading this import again recorded neither its interface nor its files".to_owned(),
+                )
+            }
+            (Outcome::Goals(_), ..) => {
+                return StoredHighlighting::Unknown(
+                    "loading this import again left goals open, which the last load did not".to_owned(),
+                )
+            }
+            (Outcome::Failed { .. }, ..) => {
+                return StoredHighlighting::Unknown(
+                    "loading this import again failed, which the last load did not".to_owned(),
+                )
+            }
+            (Outcome::Unsupported { stage, detail }, ..) => {
+                return StoredHighlighting::Unknown(format!(
+                    "loading this import again: {}: {detail}",
+                    stage.name()
+                ))
+            }
+        };
+        // Changed while it was read.
+        if hash != text_hash {
+            return StoredHighlighting::NotVisited;
+        }
+        self.import_info.insert(key, r.clone());
+        StoredHighlighting::Visited(r)
+    }
+
+    #[cfg(not(all(feature = "scope", feature = "typecheck", feature = "warnings")))]
+    fn import_highlighting(&mut self, _file: &str, _text_hash: u64) -> StoredHighlighting {
+        StoredHighlighting::Unknown("this build cannot load an import again".to_owned())
     }
 }
 
@@ -117,50 +348,51 @@ impl FileLoader for PipelineLoader {
             .collect()
     }
 
-    fn load(&mut self, file: &str, argv: &[String]) -> LoadResult {
-        // `cmd_load'`: `runOptM $ parseBackendOptions backends argv opts0`,
-        // where `opts0 = optionsOnReload` — the options the session started
-        // with — followed by `setCommandLineOptions'`.  Appending `argv` to
-        // the original command line and re-running the parser is the same
-        // thing for this option table, where every flag is a fold over the
-        // defaults in argument order.  `test/interaction` uses this: 25 of the
-        // 465 scripts load with `["-i.","-i.."]` or `["--ignore-interfaces"]`.
-        let mut inv = if argv.is_empty() {
-            self.base.clone()
-        } else {
-            let mut args = self.base_args.clone();
-            args.extend(argv.iter().cloned());
-            match crate::options::parse(&self.program_name, &args) {
-                // `cmd_load'` follows `parseBackendOptions backends argv opts0`
-                // with `TCM.setCommandLineOptions' root`, which is where
-                // `setLibraryPaths` runs.  The re-parse starts from the raw
-                // command line, so the library include paths `main::run`
-                // resolved for `self.base` are *not* in this value and have to
-                // be resolved again — otherwise a load that carries its own
-                // `argv` (25 of the 465 `test/interaction` scripts do) would
-                // silently lose the project's `.agda-lib`.
-                #[cfg(feature = "libraries")]
-                Ok(mut i) => {
-                    if let Err(why) = crate::libraries::set_library_paths(&mut i) {
-                        return LoadResult::Undecided { detail: why };
-                    }
-                    i
+    fn stored_highlighting(&mut self, file: &str) -> StoredHighlighting {
+        let key = same_file_key(std::path::Path::new(file));
+        let import_hash = match &self.visited {
+            Visited::NoLoad => return StoredHighlighting::NotVisited,
+            Visited::Unknown(why) => return StoredHighlighting::Unknown(why.clone()),
+            Visited::Files { files, .. } if !files.contains_key(&key) => return StoredHighlighting::NotVisited,
+            Visited::Files { main: Some(m), .. } if m.path == key => {
+                // `parseSource` and `hashText (srcText src) == iSourceHash`.
+                // A file that no longer reads as text has changed.
+                if text_hash_now(&key) != Some(m.text_hash) {
+                    return StoredHighlighting::NotVisited;
                 }
-                #[cfg(not(feature = "libraries"))]
-                Ok(i) => i,
-                // Upstream is `typeError $ OptionError err`, a real Agda
-                // error.  We do not have its `TypeError` rendering, so this is
-                // the refusing arm rather than a diagnostic we made up.
-                Err(e) => {
-                    return LoadResult::Undecided {
-                        detail: format!(
-                            "the options this load carries ({}) are not accepted: {}",
-                            argv.join(" "),
-                            e.0
-                        ),
-                    }
-                }
+                return match &m.info {
+                    Some(r) => StoredHighlighting::Visited(r.clone()),
+                    None => StoredHighlighting::Unknown(
+                        "the last load visited this module but did not compute its iHighlighting".to_owned(),
+                    ),
+                };
             }
+            Visited::Files { files, .. } => files.get(&key).copied().flatten(),
+        };
+        match import_hash {
+            Some(h) => self.import_highlighting(file, h),
+            None => StoredHighlighting::Unknown(
+                "the last load did not record the text it read this import with".to_owned(),
+            ),
+        }
+    }
+
+    fn load(&mut self, file: &str, argv: &[String]) -> LoadResult {
+        // `cmd_load'`'s `resetState`: whatever this load does not get to
+        // record, nothing earlier survives it.
+        // A load that fails restores what this replaces.
+        let previous = (
+            std::mem::replace(
+                &mut self.visited,
+                Visited::Unknown("the last load stopped before it recorded the modules it visited".to_owned()),
+            ),
+            std::mem::replace(&mut self.last_argv, argv.to_vec()),
+            std::mem::take(&mut self.import_info),
+        );
+        // `cmd_load'`'s options ([`PipelineLoader::invocation`]).
+        let mut inv = match self.invocation(argv) {
+            Ok(i) => i,
+            Err(detail) => return LoadResult::Undecided { detail },
         };
         inv.agda.input_file = Some(std::path::PathBuf::from(file));
         inv.ragda.interaction_load = true;
@@ -177,6 +409,15 @@ impl FileLoader for PipelineLoader {
                     return LoadResult::Undecided { detail: why };
                 }
                 let jump_to = jump_target(&text);
+                // `handleCommand` answers a failed command with the state
+                // from before it (`putTC oldState`), keeping only the
+                // persistent state: `stVisitedModules` is the earlier load's.
+                #[cfg(all(feature = "scope", feature = "typecheck"))]
+                {
+                    let _ = crate::pipeline::take_load_files();
+                    let _ = crate::pipeline::take_main_visit();
+                }
+                (self.visited, self.last_argv, self.import_info) = previous;
                 LoadResult::Rejected {
                     message: text,
                     jump_to,
@@ -203,7 +444,10 @@ impl FileLoader for PipelineLoader {
                 // `———— Constraints ———` section is not rendered, refuses
                 // while any is live (`check_goal_sections`).
                 let highlighting = crate::typecheck::take_highlighting();
-                let give_hl = loaded::GiveHlContext::of_load(crate::pipeline::take_load_files());
+                let files = crate::pipeline::take_load_files();
+                let visit = crate::pipeline::take_main_visit();
+                self.visited = Visited::of_load(file, files.as_ref(), visit, "the last load recorded no files");
+                let give_hl = loaded::GiveHlContext::of_load(files);
                 let loaded = g.state.take().map(|state| {
                     LoadedHandle(Box::new(loaded::Loaded::new(state, warned, give_hl)))
                 });
@@ -235,6 +479,27 @@ impl FileLoader for PipelineLoader {
                 #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
                 Ok(()) if crate::pipeline::replayed_pending() => {
                     let r = crate::pipeline::take_replayed().expect("replayed_pending");
+                    let mut files: std::collections::BTreeMap<_, _> = r
+                        .module_paths
+                        .iter()
+                        .map(|(_, p)| (same_file_key(p.as_path()), None))
+                        .collect();
+                    for (p, h) in &r.import_hashes {
+                        files.insert(same_file_key(p), Some(*h));
+                    }
+                    let main_key = same_file_key(std::path::Path::new(file));
+                    files.insert(main_key, None);
+                    self.visited = Visited::Files {
+                        files,
+                        main: Some(MainVisited {
+                            path: same_file_key(std::path::Path::new(file)),
+                            text_hash: r.text_hash,
+                            info: Some(Replayed {
+                                info: r.info.clone(),
+                                module_paths: r.module_paths.clone(),
+                            }),
+                        }),
+                    };
                     let warnings = match crate::warnings::take_interaction_warnings() {
                         Some(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
                         _ => Vec::new(),
@@ -282,7 +547,10 @@ impl FileLoader for PipelineLoader {
                     };
                     let warned = !warnings.is_empty();
                     let highlighting = crate::typecheck::take_highlighting();
-                    let give_hl = loaded::GiveHlContext::of_load(crate::pipeline::take_load_files());
+                    let files = crate::pipeline::take_load_files();
+                    let visit = crate::pipeline::take_main_visit();
+                    self.visited = Visited::of_load(file, files.as_ref(), visit, "the last load recorded no files");
+                    let give_hl = loaded::GiveHlContext::of_load(files);
                     LoadResult::Checked {
                         warnings,
                         module: None,

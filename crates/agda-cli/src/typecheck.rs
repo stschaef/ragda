@@ -3014,7 +3014,7 @@ fn verdict_with(
                 return Verdict::Error {
                     name: "UnsolvedConstraints",
                     message: type_error_message(&data.kind),
-                    range: st.side.range(data.range).clone(),
+                    range: error_range(st, data),
                 };
             }
         }
@@ -3022,11 +3022,24 @@ fn verdict_with(
             return Verdict::Error {
                 name,
                 message: type_error_message(&data.kind),
-                range: st.side.range(data.range).clone(),
+                range: error_range(st, data),
             };
         }
     }
     Verdict::Unsupported(unfinished(st, &err))
+}
+
+/// `getRange` of a type error: `envRange` where it was raised.  A batch run
+/// keeps that in `cold.range` only at the few sites that set it; elsewhere it
+/// is the range of the call chain the error carries
+/// ([`agda_tc::monad::base::call_chain_range`]).  `noRange` when a frame of
+/// that chain has a range this port does not compute.
+fn error_range(st: &TCState, data: &agda_tc::monad::base::TypeErrorData) -> agda_syntax::position::Range {
+    let own = st.side.range(data.range);
+    if !matches!(own, agda_syntax::position::Range::None) {
+        return own.clone();
+    }
+    agda_tc::monad::base::call_chain_range(st, data.call.as_deref()).unwrap_or(agda_syntax::position::Range::None)
 }
 
 /// The `unimplemented` detail for a run that failed for a reason we cannot

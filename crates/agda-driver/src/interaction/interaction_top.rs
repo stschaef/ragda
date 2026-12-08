@@ -51,8 +51,10 @@
 //!   (`agda_tc::interaction::mimer`) runs against one, and refuses what it
 //!   cannot reproduce.
 //! * `Cmd_compile`, `Cmd_backend_top`, `Cmd_backend_hole` — the backends.
-//! * `Cmd_load_highlighting_info` — the interface files, i.e. serialisation
-//!   (`iHighlighting` is read back out of a `.agdai`).
+//! * `Cmd_load_highlighting_info` when the loader cannot tell what upstream's
+//!   `stVisitedModules` holds for the file, or cannot get a visited module's
+//!   `iHighlighting` ([`FileLoader::stored_highlighting`],
+//!   [`StoredHighlighting::Unknown`]).
 //!
 //! # Deviation from the Haskell original
 //!
@@ -191,7 +193,7 @@ pub enum LoadResult {
 /// `iHighlighting` of a module answered from its interface, with the file of
 /// every module a definition site in it names (`stModuleToSource` after
 /// the load).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Replayed {
     pub info: HighlightingInfo,
     pub module_paths: Vec<(agda_syntax::top_level_module_name::TopLevelModuleName<()>, AbsolutePath)>,
@@ -255,6 +257,30 @@ pub trait FileLoader {
     fn take_running_info(&mut self) -> Vec<(i32, String)> {
         Vec::new()
     }
+
+    /// `Cmd_load_highlighting_info`'s lookup for `file`, a file that exists:
+    /// `getVisitedModule` of the module the file holds, then the
+    /// `iSourceHash` comparison against the file as it is now.
+    ///
+    /// The visited modules are those of the last [`FileLoader::load`]
+    /// (`cmd_load'` begins with `resetState`), and none before the first.  A
+    /// loader that does not track them answers [`StoredHighlighting::Unknown`].
+    fn stored_highlighting(&mut self, _file: &str) -> StoredHighlighting {
+        StoredHighlighting::Unknown("this loader does not record the modules a load visits".to_owned())
+    }
+}
+
+/// [`FileLoader::stored_highlighting`]'s answer.
+#[derive(Debug)]
+pub enum StoredHighlighting {
+    /// Upstream's `return Nothing`: the file's module was not visited by the
+    /// last load, or its source has changed since.  Nothing is printed.
+    NotVisited,
+    /// The module was visited and its source is unchanged: its
+    /// `iHighlighting`, with the file of every module of the load.
+    Visited(Replayed),
+    /// The loader cannot tell which of the two upstream would answer.
+    Unknown(String),
 }
 
 /// Why a goal command could not answer.
@@ -881,10 +907,16 @@ impl Session {
             self.state.show_implicit_arguments,
             self.state.show_irrelevant_arguments,
         ));
+        // `currentFileStamp f == t`: a file changed since it was loaded is not
+        // `Checked`, whatever the load said.
+        let unchanged = self.state.current_file.as_ref().is_some_and(|f| {
+            f.stamp.is_some()
+                && std::fs::metadata(f.path.as_path()).and_then(|m| m.modified()).ok() == f.stamp
+        });
         Status {
             show_implicit_arguments: imp,
             show_irrelevant_arguments: irr,
-            checked: self.state.checked,
+            checked: self.state.checked && unchanged,
         }
     }
 
@@ -2267,7 +2299,59 @@ impl Session {
                 unimplemented(Requires::Backend)
             }
 
-            Cmd_load_highlighting_info(..) => unimplemented(Requires::Interfaces),
+            Cmd_load_highlighting_info(source) => {
+                // `when (l /= None)`.
+                if self.highlighting_level == HighlightingLevel::None {
+                    return Ok(Vec::new());
+                }
+                // `setCommandLineOpts =<< lift commandLineOptions`: the
+                // command line's options replace the pragma options, as for
+                // `ShowImplicitArgs`, and `displayStatus`.
+                self.pragma_status = None;
+                self.push_print_flags();
+                let mut out = vec![self.display_status()];
+                // `doesFileExist source`: `False` for a directory.
+                if !std::path::Path::new(source).is_file() {
+                    return Ok(out);
+                }
+                match loader.stored_highlighting(source) {
+                    // `tellToUpdateHighlighting Nothing = return []`.
+                    StoredHighlighting::NotVisited => Ok(out),
+                    StoredHighlighting::Visited(r) => {
+                        // `useSession lensModuleToSource`, which the load
+                        // that visited the module filled in.
+                        let mut mod_src = self.module_to_source.clone();
+                        for (m, p) in &r.module_paths {
+                            mod_src.insert(m.clone(), *p);
+                        }
+                        if let Some(d) = r.info.to_list().iter().find_map(|(_, a)| {
+                            a.definition_site
+                                .as_ref()
+                                .filter(|d| mod_src.top_level_module_file_path(&d.module).is_none())
+                        }) {
+                            return Err(Unimplemented {
+                                command: "Cmd_load_highlighting_info",
+                                requires: Requires::Interfaces,
+                                detail: Some(format!("no source file for module {}", d.module)),
+                            });
+                        }
+                        // `Resp_HighlightingInfo info KeepHighlighting method
+                        // modFile`, empty or not.
+                        out.push(Response::Resp_HighlightingInfo(
+                            r.info,
+                            RemoveTokenBasedHighlighting::KeepHighlighting,
+                            self.highlighting_method,
+                            mod_src,
+                        ));
+                        Ok(out)
+                    }
+                    StoredHighlighting::Unknown(d) => Err(Unimplemented {
+                        command: "Cmd_load_highlighting_info",
+                        requires: Requires::Interfaces,
+                        detail: Some(d),
+                    }),
+                }
+            }
         }
     }
 
@@ -2459,15 +2543,73 @@ mod tests {
                 Interaction::Cmd_why_in_scope_toplevel("x".into()),
                 Requires::ScopeChecker,
             ),
-            (
-                Interaction::Cmd_load_highlighting_info("F.agda".into()),
-                Requires::Interfaces,
-            ),
         ];
         for (cmd, requires) in cases {
             let e = s.interpret(&cmd, &mut NoLoader).unwrap_err();
             assert_eq!(e.requires, requires, "for {}", cmd.constructor_name());
         }
+    }
+
+    /// A loader that answers `Cmd_load_highlighting_info` with a fixed lookup.
+    struct Stored(fn() -> StoredHighlighting);
+
+    impl FileLoader for Stored {
+        fn load(&mut self, f: &str, a: &[String]) -> LoadResult {
+            NoLoader.load(f, a)
+        }
+        fn stored_highlighting(&mut self, _file: &str) -> StoredHighlighting {
+            (self.0)()
+        }
+    }
+
+    fn load_highlighting_info(level: HighlightingLevel, file: &str, loader: &mut dyn FileLoader)
+        -> Result<Vec<Response>, Unimplemented> {
+        let mut s = Session::new("test");
+        s.highlighting_level = level;
+        s.interpret(&Interaction::Cmd_load_highlighting_info(file.into()), loader)
+    }
+
+    #[test]
+    fn load_highlighting_info_prints_nothing_when_upstream_would_not() {
+        let here = file!();
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join(here);
+        let here = here.to_str().unwrap();
+        // `when (l /= None)`: not even the loader is asked.
+        let r = load_highlighting_info(HighlightingLevel::None, here, &mut NoLoader);
+        assert!(r.unwrap().is_empty());
+        // `doesFileExist`.
+        let r = load_highlighting_info(HighlightingLevel::NonInteractive, "/no/such/F.agda", &mut NoLoader);
+        assert!(matches!(&r.unwrap()[..], [Response::Resp_Status(_)]));
+        // `getVisitedModule m == Nothing`, or a changed source.
+        let mut l = Stored(|| StoredHighlighting::NotVisited);
+        let r = load_highlighting_info(HighlightingLevel::NonInteractive, here, &mut l);
+        assert!(matches!(&r.unwrap()[..], [Response::Resp_Status(_)]));
+    }
+
+    #[test]
+    fn load_highlighting_info_refuses_what_the_loader_cannot_tell() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join(file!());
+        let e = load_highlighting_info(HighlightingLevel::NonInteractive, here.to_str().unwrap(), &mut NoLoader)
+            .unwrap_err();
+        assert_eq!(e.requires, Requires::Interfaces);
+    }
+
+    #[test]
+    fn load_highlighting_info_prints_a_visited_modules_highlighting() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join(file!());
+        let mut l = Stored(|| {
+            StoredHighlighting::Visited(Replayed {
+                info: HighlightingInfo::new(),
+                module_paths: Vec::new(),
+            })
+        });
+        let rs = load_highlighting_info(HighlightingLevel::Interactive, here.to_str().unwrap(), &mut l).unwrap();
+        assert_eq!(rs.len(), 2);
+        assert!(matches!(rs[0], Response::Resp_Status(_)));
+        assert!(matches!(
+            rs[1],
+            Response::Resp_HighlightingInfo(_, RemoveTokenBasedHighlighting::KeepHighlighting, ..)
+        ));
     }
 
     #[test]
@@ -2630,9 +2772,11 @@ mod tests {
             "Cmd_load_no_metas displays nothing on a clean load, got {:?}",
             infos(&quiet)
         );
-        // It is still a load: the status line says so, and the file is now
-        // the current one.
-        assert!(s.status().checked);
+        // It is still a load: the state says the module checked, and the
+        // file is now the current one.  (`status` also compares the file's
+        // modification time, and `F.agda` is not on disk.)
+        assert!(s.state.checked);
+        assert!(s.state.current_file.is_some());
     }
 
     /// The implicit load `runInteraction` does for a non-independent command
