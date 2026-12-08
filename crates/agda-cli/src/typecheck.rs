@@ -368,6 +368,9 @@ struct ConeEntry {
     refusal: Option<String>,
     /// [`crate::imports::Imported::incompatibility`].
     incompatibility: Option<(Option<String>, String)>,
+    /// [`crate::imports::Imported::import_range`]: where an error this
+    /// import raises at its importer is reported.
+    import_range: agda_syntax::position::Range,
     /// The module is one of the distribution's own (`lib/prim`,
     /// `isBuiltinModule`).
     builtin: bool,
@@ -424,7 +427,7 @@ impl Seed {
                 ) =>
             {
                 type_error_name(&d.kind).map(|name| {
-                    (name, type_error_message(&d.kind), st.side.range(d.range).clone())
+                    (name, type_error_message(&d.kind), error_range(st, d))
                 })
             }
             _ => None,
@@ -1735,6 +1738,7 @@ impl ConeCheck {
                 definitions: st.definition_count().saturating_sub(before),
                 refusal: m.refusal.clone(),
                 incompatibility: m.incompatibility.clone(),
+                import_range: m.import_range.clone(),
                 builtin: m.path.as_ref().is_some_and(|p| crate::pipeline::is_builtin_module_path(p.as_path())),
                 metas: metas_before..st.meta_count(),
                 warnings: warnings_before_module..st.warnings().len(),
@@ -1954,6 +1958,7 @@ impl ConeCheck {
             definitions: st.definition_count().saturating_sub(before),
             refusal: m.refusal.clone(),
             incompatibility: m.incompatibility.clone(),
+            import_range: m.import_range.clone(),
             builtin: m.path.as_ref().is_some_and(|p| crate::pipeline::is_builtin_module_path(p.as_path())),
             metas: metas_before..st.meta_count(),
             warnings: warnings_before_module..st.warnings().len(),
@@ -2378,7 +2383,9 @@ fn incompatible_import_error(c: &ConeEntry, cone: &[ConeEntry]) -> Option<Verdic
             c.name,
             importer.as_deref().unwrap_or("this module")
         ),
-        range: agda_syntax::position::Range::None,
+        // `getOptionsCompatibilityWarnings` runs in the importer's
+        // `scopeCheckImport`, at the import statement.
+        range: c.import_range.clone(),
     })
 }
 
@@ -2390,15 +2397,16 @@ fn is_open_holes_refusal(refusal: &str) -> bool {
         && refusal.ends_with("[SolvedButOpenHoles] for an import in that state")
 }
 
-/// `SolvedButOpenHoles x` (`Pretty/Errors.hs`), raised at the import of `x`.
-fn open_holes_error(x: &str) -> Verdict {
+/// `SolvedButOpenHoles x` (`Pretty/Errors.hs`), raised at the import of `x`
+/// (`range`, the import statement).
+fn open_holes_error(x: &str, range: agda_syntax::position::Range) -> Verdict {
     Verdict::Error {
         name: "SolvedButOpenHoles",
         message: format!(
             "{x}\ncannot be imported since it has open interaction points\n\
              (consider adding {{-# OPTIONS --allow-unsolved-metas #-}} to that module)"
         ),
-        range: agda_syntax::position::Range::None,
+        range,
     }
 }
 
@@ -2472,8 +2480,8 @@ fn verdict_in_cone(
             // rejects it.  Only when it is the cone's one problem: every
             // module type-checked in full and every front-end refusal is one, so
             // nothing this build could not check stands between the import
-            // and agda's verdict.  (The range of the offending `import` is
-            // not carried to here; the error is printed without one.)
+            // and agda's verdict.  It is reported at the offending `import`
+            // ([`ConeEntry::import_range`]).
             let all_incompatible = refused
                 .iter()
                 .all(|c| c.refusal.as_deref().and_then(option_incompatibility_warning).is_some());
@@ -2489,7 +2497,7 @@ fn verdict_in_cone(
                             c.name,
                             c.refusal.as_deref().unwrap_or("?")
                         ),
-                        range: agda_syntax::position::Range::None,
+                        range: c.import_range.clone(),
                     };
                 }
             }
@@ -2505,7 +2513,7 @@ fn verdict_in_cone(
             if let (true, true, Some(c)) =
                 (cone.iter().all(|c| c.incomplete.is_none()), all_holes, refused.first())
             {
-                return open_holes_error(&c.name);
+                return open_holes_error(&c.name, c.import_range.clone());
             }
             if let Some(c) = refused.first() {
                 format!(
@@ -2559,7 +2567,7 @@ fn verdict_in_cone(
                     if c.incomplete.is_none()
                         && c.refusal.as_deref().is_some_and(is_open_holes_refusal) =>
                 {
-                    return open_holes_error(&c.name)
+                    return open_holes_error(&c.name, c.import_range.clone())
                 }
                 Some(c) => format!(
                     "this module raised [{name}], but against an import cone \

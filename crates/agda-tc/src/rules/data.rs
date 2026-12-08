@@ -1818,7 +1818,17 @@ fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId) -> TCM<()> {
     match crate::conversion::sorts::leq_sort(tc, sa, s) {
         Err(TCErr::TypeError(_)) => {
             tc.st.rollback(mark);
+            // `traceCall (CheckConArgFitsIn con …)` sets the range only when
+            // `getRange con` is not null; a record's generated constructor
+            // (`simpleName "constructor"`) has none, and the warning is at
+            // the enclosing `CheckRecDef`'s range.
             let r = agda_syntax::position::HasRange::range(tc.st.terms.qname(con));
+            let r = match r {
+                agda_syntax::position::Range::None => {
+                    tc.env_range().unwrap_or(agda_syntax::position::Range::None)
+                }
+                r => r,
+            };
             let range = tc.st.side.intern_range(r);
             tc.st.warn(crate::monad::state::TCWarning {
                 context: None,

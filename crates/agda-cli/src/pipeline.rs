@@ -1814,7 +1814,7 @@ fn unloadable_imports(inv: &Invocation, c: &Checked) -> Option<Outcome> {
     ) {
         return Some(Outcome::failed(d));
     }
-    unloadable_imports_(&c.import_failures, &c.unresolved_imports)
+    unloadable_imports_(&c.import_failures, &c.import_failure_ranges, &c.unresolved_imports)
 }
 
 /// The error upstream's import chase stops at, when this build can tell
@@ -1898,6 +1898,7 @@ fn first_import_error(
 #[cfg(feature = "scope")]
 fn unloadable_imports_(
     import_failures: &[(String, String)],
+    failure_ranges: &[agda_syntax::position::Range],
     unresolved_imports: &[agda_syntax::scope::monad::UnresolvedImport],
 ) -> Option<Outcome> {
     let own: Vec<String> = unresolved_imports.iter().map(|q| q.to_string()).collect();
@@ -1910,6 +1911,14 @@ fn unloadable_imports_(
         .filter(|(n, _)| n != "Agda.Primitive" || own.iter().any(|o| o == n))
         .collect();
     let (name, why) = blamed.first()?;
+    // The range the loader recorded for it, where it knows upstream's
+    // (`FileImports::failure_ranges`).
+    let recorded = import_failures
+        .iter()
+        .position(|f| std::ptr::eq(f, blamed[0]))
+        .and_then(|i| failure_ranges.get(i))
+        .and_then(|r| report::src_range(r))
+        .map(Location::Range);
 
     // Agda points at the `import` statement.  We can only do that for an
     // import this file made itself; a transitive one has no range here, and
@@ -1941,7 +1950,7 @@ fn unloadable_imports_(
             ),
         ))),
         "cyclic import" => Some(Outcome::failed(Diagnostic::new(
-            at,
+            recorded.unwrap_or(at),
             "CyclicModuleDependency",
             format!("Cyclic module dependency: {name}"),
         ))),
@@ -2076,6 +2085,10 @@ struct Asking<'r> {
 impl agda_syntax::scope::monad::ImportResolver for Asking<'_> {
     fn note_import_call(&mut self, call: Option<String>) {
         agda_syntax::scope::monad::ImportResolver::note_import_call(self.inner, call);
+    }
+
+    fn note_import_range(&mut self, r: agda_syntax::position::Range) {
+        agda_syntax::scope::monad::ImportResolver::note_import_range(self.inner, r);
     }
 
     fn resolve_import(
@@ -3306,6 +3319,8 @@ pub struct Checked {
     pub import_failures: Vec<(String, String)>,
     /// [`crate::imports::FileImports::failure_at`], one per `import_failures`.
     pub import_failure_at: Vec<usize>,
+    /// [`crate::imports::FileImports::failure_ranges`], one per `import_failures`.
+    pub import_failure_ranges: Vec<agda_syntax::position::Range>,
     /// [`crate::imports::FileImports::scope_errors`].
     pub import_scope_errors: std::collections::HashMap<String, crate::imports::ImportScopeError>,
     /// Every module that *did* load, in dependency order, with its abstract
@@ -3874,6 +3889,7 @@ fn scope_check(
     let asked = std::mem::take(&mut asking.asked);
     let failures = std::mem::take(&mut imports.failures);
     let failure_at = std::mem::take(&mut imports.failure_at);
+    let failure_ranges = std::mem::take(&mut imports.failure_ranges);
     let import_scope_errors = std::mem::take(&mut imports.scope_errors);
     let imported = imports.take_imported();
 
@@ -3949,6 +3965,7 @@ fn scope_check(
             print_flags,
             may_write_imports,
             import_failure_at: failure_at,
+            import_failure_ranges: failure_ranges,
             import_scope_errors,
             cone: imports.take_cone(),
         }),
@@ -3985,7 +4002,7 @@ fn scope_check(
                 crate::imports::OVERLAPPING_PROJECTS,
             ]
             .contains(&why.as_str())
-        }) => match unloadable_imports_(&blameable, &unresolved) {
+        }) => match unloadable_imports_(&blameable, &[], &unresolved) {
             Some(Outcome::Failed { text, .. }) => Err(Scoped::Rendered(text)),
             _ => Err(Scoped::Incomplete(format!(
                 "{}, but only because {}: an import that could not be loaded is \

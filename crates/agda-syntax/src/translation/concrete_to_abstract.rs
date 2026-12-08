@@ -1801,7 +1801,7 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
         // The qualifier is resolved **before** the block is desugared, in
         // upstream's order: `M.do` with no module `M` in scope is a
         // `NotInScope` for `M`, not a complaint about `M._>>=_`.
-        c::Expr::DoBlock(_kw, b) => {
+        c::Expr::DoBlock(kw, b) => {
             let c::DoBlock { name, stmts } = *b;
             let m = match &name {
                 None => None,
@@ -4644,8 +4644,9 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, wh: LetDefOrigin, mut d: ND) -> Scop
         // A mutual block of any other shape (`let x : A; y : B; x = …; y =
         // …`) is upstream's `_ -> notAValidLetBinding Nothing`
         // (`ConcreteToAbstract.hs:1821`): its only `NiceMutual` arm is the
-        // signature/definition pair above.
-        ND::NiceMutual(r, _) => Err(ScopeError::NotAValidLetBinding(r.range(), None)),
+        // signature/definition pair above.  Raised under `setCurrentRange d`,
+        // the block's `fuseRange kwr ds`.
+        d @ ND::NiceMutual(..) => Err(ScopeError::NotAValidLetBinding(nice_range(&d), None)),
 
         // --- pattern let (agent: do/let/ext-lam; not the import path) ------
         //
@@ -8219,6 +8220,8 @@ fn scope_check_import_at(
     };
     let call = sm.current_call.as_ref().map(|c| c.to_string());
     sm.imports.note_import_call(call);
+    let at = stmt_range.clone().unwrap_or_else(|| sm.call_range());
+    sm.imports.note_import_range(at);
     let Some(loaded) = sm.imports.resolve_import(&imp.name)? else {
         // No resolver (a single-file check): record the name and treat the
         // module as empty, so that the rest of the file still checks.  The
