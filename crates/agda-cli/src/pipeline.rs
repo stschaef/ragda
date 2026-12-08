@@ -1848,7 +1848,7 @@ fn first_import_error(
     inv: &Invocation,
     failures: &[(String, String)],
     failure_at: &[usize],
-    unresolved: &[agda_syntax::concrete::QName],
+    unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     scope_errors: &std::collections::HashMap<String, crate::imports::ImportScopeError>,
     cone: &crate::imports::EarlyCone,
 ) -> Option<Diagnostic> {
@@ -1882,7 +1882,7 @@ fn first_import_error(
     _inv: &Invocation,
     _failures: &[(String, String)],
     _failure_at: &[usize],
-    _unresolved: &[agda_syntax::concrete::QName],
+    _unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     _scope_errors: &std::collections::HashMap<String, crate::imports::ImportScopeError>,
     _cone: &crate::imports::EarlyCone,
 ) -> Option<Diagnostic> {
@@ -1898,7 +1898,7 @@ fn first_import_error(
 #[cfg(feature = "scope")]
 fn unloadable_imports_(
     import_failures: &[(String, String)],
-    unresolved_imports: &[agda_syntax::concrete::QName],
+    unresolved_imports: &[agda_syntax::scope::monad::UnresolvedImport],
 ) -> Option<Outcome> {
     let own: Vec<String> = unresolved_imports.iter().map(|q| q.to_string()).collect();
     // `importPrimitives` probes for `Agda.Primitive` on every file and
@@ -3289,7 +3289,7 @@ pub struct Checked {
     pub warnings: Vec<agda_syntax::scope::monad::ScopeWarning>,
     /// Modules an `import` named that the resolver could not find.  Non-empty
     /// means this scope check was done against an incomplete scope.
-    pub unresolved_imports: Vec<agda_syntax::concrete::name::QName>,
+    pub unresolved_imports: Vec<agda_syntax::scope::monad::UnresolvedImport>,
     /// `stInteractionPoints`: the range of every `?` the scope checker met,
     /// indexed by `InteractionId`.
     ///
@@ -4272,7 +4272,7 @@ fn with_fatal_warnings(
 /// transitive failure falls back to the resolver's own list.
 #[cfg(feature = "scope")]
 fn why_unresolved(
-    unresolved: &[agda_syntax::concrete::name::QName],
+    unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     failures: &[(String, String)],
 ) -> String {
     let named = |name: String| match failures.iter().find(|(n, _)| *n == name) {
@@ -4314,7 +4314,7 @@ fn why_unresolved(
 #[cfg(feature = "scope")]
 fn blames_the_port(
     e: &agda_syntax::scope::monad::ScopeError,
-    unresolved: &[agda_syntax::concrete::name::QName],
+    unresolved: &[agda_syntax::scope::monad::UnresolvedImport],
     failures: &[(String, String)],
 ) -> bool {
     use agda_syntax::scope::monad::ScopeError;
@@ -5067,8 +5067,12 @@ mod tests {
     fn an_unresolved_import_does_not_excuse_an_unrelated_error() {
         use agda_syntax::concrete::name::{simple_name, QName as CQName};
         use agda_syntax::scope::monad::ScopeError;
-        let unresolved = vec![CQName::QName(simple_name("Whatever"))];
+        let unresolved = vec![agda_syntax::scope::monad::UnresolvedImport {
+            name: CQName::QName(simple_name("Whatever")),
+            range: agda_syntax::position::Range::None,
+        }];
         let clash = ScopeError::ClashingModule(
+            agda_syntax::position::Range::None,
             agda_syntax::abstract_syntax::name::ModuleName::none(),
             agda_syntax::abstract_syntax::name::ModuleName::none(),
         );

@@ -70,8 +70,13 @@ const LAST_STMT_MSG: &str =
 ///
 /// `module_` is the qualifier of a qualified `do` block (`M.do …`), which
 /// scopes the two operators to `M`.
+///
+/// `r` is the range of the whole `do` block.  Every `doNotationError` is a
+/// `typeError` raised under the block's `traceCall (ScopeCheckExpr e)`, so
+/// that is where upstream reports it.
 pub fn desugar_do_notation(
     sm: &mut ScopeM<'_>,
+    r: &Range,
     module_: Option<&CQName>,
     ss: List1<c::DoStmt>,
 ) -> ScopeResult<c::Expr> {
@@ -90,24 +95,24 @@ pub fn desugar_do_notation(
     // The last `DoThen` is *not* a use of `_>>_` — it is the body — hence
     // `List1.init`.
     if ss.iter().any(|s| matches!(s, c::DoStmt::DoBind(..))) {
-        ensure_in_scope(sm, &q_bind)?;
+        ensure_in_scope(sm, r, &q_bind)?;
     }
     if ss
         .init()
         .iter()
         .any(|s| matches!(s, c::DoStmt::DoThen(_)))
     {
-        ensure_in_scope(sm, &q_then)?;
+        ensure_in_scope(sm, r, &q_then)?;
     }
 
-    desugar_do(sm, &q_bind, &q_then, ss)
+    desugar_do(sm, r, &q_bind, &q_then, ss)
 }
 
 /// `ensureInScope`.
-fn ensure_in_scope(sm: &mut ScopeM<'_>, q: &CQName) -> ScopeResult<()> {
+fn ensure_in_scope(sm: &mut ScopeM<'_>, r: &Range, q: &CQName) -> ScopeResult<()> {
     match sm.resolve_name(q)? {
         ResolvedName::UnknownName => Err(ScopeError::DoNotationError(
-            q.range(),
+            r.clone(),
             format!("{q} needs to be in scope to desugar 'do' block"),
         )),
         _ => Ok(()),
@@ -117,6 +122,7 @@ fn ensure_in_scope(sm: &mut ScopeM<'_>, q: &CQName) -> ScopeResult<()> {
 /// `desugarDo`, as a right fold (see the module header).
 fn desugar_do(
     sm: &mut ScopeM<'_>,
+    block: &Range,
     q_bind: &CQName,
     q_then: &CQName,
     ss: List1<c::DoStmt>,
@@ -137,11 +143,11 @@ fn desugar_do(
                     c::Expr::AbsurdLam(r2, Hiding::NotHidden),
                 ),
                 // A hidden absurd pattern, or no absurd pattern at all.
-                _ => return Err(last_stmt_error(&c::DoStmt::DoBind(r, b))),
+                _ => return Err(last_stmt_error(block)),
             }
         }
         // "Otherwise, sorry."
-        s => return Err(last_stmt_error(&s)),
+        _ => return Err(last_stmt_error(block)),
     };
 
     for st in stmts.into_iter().rev() {
@@ -188,9 +194,9 @@ fn desugar_do(
     Ok(acc)
 }
 
-/// `failure`, with the offending statement's range.
-fn last_stmt_error(s: &c::DoStmt) -> ScopeError {
-    ScopeError::DoNotationError(s.range(), LAST_STMT_MSG.to_owned())
+/// `failure`, at the `do` block (`envRange`).
+fn last_stmt_error(block: &Range) -> ScopeError {
+    ScopeError::DoNotationError(block.clone(), LAST_STMT_MSG.to_owned())
 }
 
 /// `singleName`.
