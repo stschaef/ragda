@@ -606,13 +606,25 @@ fn compare_elims_go(
                         v,
                         &els2[i2..],
                     );
-                    return crate::conversion::fail_conversion(
+                    // Upstream raises `mismatchedProjections` here, at the
+                    // types *after* `f` and `f'` (`projectTyped`, then
+                    // `eliminateLhsRhs`); `a` is the type before them, so
+                    // the error keeps its header but prints no body (no
+                    // printing site): "at type Field" where `agda` says
+                    // "at type carrier" (`test/Fail/ConvErrProj`).
+                    return match crate::conversion::fail_conversion(
                         tc,
                         Comparison::CmpEq,
                         x,
                         y,
                         CompareAs::AsTermsOf(a),
-                    );
+                    ) {
+                        Err(crate::monad::base::TCErr::TypeError(mut d)) => {
+                            d.site = 0;
+                            Err(crate::monad::base::TCErr::TypeError(d))
+                        }
+                        r => r,
+                    };
                 }
                 a = abort_if_blocked(tc, a)?;
                 match project_typed(tc, v, a, o, f)? {

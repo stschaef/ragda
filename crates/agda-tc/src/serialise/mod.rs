@@ -178,7 +178,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 54;
+pub const FORMAT_VERSION: u32 = 55;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -326,6 +326,11 @@ pub const SHAPE_STRING: &str = concat!(
     // `DISPLAY` pragmas (`iDisplayForms` and `defDisplay`).  An older image
     // has none, and its importers would print without them.
     "section=display_forms;",
+    // FORMAT_VERSION 55: `DISPLAY_FORMS` also carries the forms of the
+    // module's module applications (`addDisplayForms`), each with a kind
+    // byte before its head.  An older image has neither, and its importers
+    // would print a name raw where upstream applies a copy's display form.
+    "display_forms=kind+module-applications;",
     // FORMAT_VERSION 43 (assigned at merge; 41 on its branch; no other
     // number): the `DISPLAY_ORIGINS` section, the modules this module's
     // parameterless module applications copied from.  An older image has
@@ -1263,9 +1268,10 @@ pub struct ImportSurface<'a> {
     /// `sigRewriteRules` of the module's own signature: the rules its
     /// `REWRITE` pragmas added (`TCState::module_rewrite_rules`).
     pub rewrite_rules: &'a [crate::monad::state::RewriteRule],
-    /// The display forms this module's `DISPLAY` pragmas made, and the heads
-    /// of its pragmas that made none (`TCState::module_display_forms`).
-    pub display_forms: &'a [(QNameId, crate::monad::state::LocalDisplayForm)],
+    /// The display forms this module made that an importer can open (of its
+    /// `DISPLAY` pragmas, and of its module applications: `true`), and the
+    /// heads of its pragmas that made none (`TCState::module_display_forms`).
+    pub display_forms: &'a [(QNameId, bool, crate::monad::state::LocalDisplayForm)],
     pub display_failed: &'a [QNameId],
     /// The modules this module's parameterless module applications copied
     /// from without making display forms (`TCState::module_display_origins`).
@@ -1328,7 +1334,7 @@ pub fn encode_module_with(
     }
     // Display forms: a form belongs to no one definition either (its head
     // may be another module's).
-    for (_, df) in surface.display_forms {
+    for (_, _, df) in surface.display_forms {
         for p in &df.pats {
             builtin_roots.push(graph::Ref::Term(*p));
         }
@@ -1484,11 +1490,12 @@ pub fn encode_module_with(
         let body = rewrite_rules::encode(&mut e, surface.rewrite_rules)?;
         secs.push(SectionKind::REWRITE_RULES, body);
     }
-    // DISPLAY_FORMS: `iDisplayForms` and the `defDisplay` of this module's
-    // `DISPLAY` pragmas, in the order they were made:
+    // DISPLAY_FORMS: `iDisplayForms` and the `defDisplay` this module's
+    // `DISPLAY` pragmas and module applications added, in the order they
+    // were made (kind 1: a module application's):
     //
     //   k:uvar  k × failed-head:qname
-    //   n:uvar  n × (head:qname  vars:uvar  m:uvar  m × term  rhs:term)
+    //   n:uvar  n × (kind:uvar  head:qname  vars:uvar  m:uvar  m × term  rhs:term)
     //
     // Before the table sections, since a form names qnames and terms.
     if !surface.display_forms.is_empty() || !surface.display_failed.is_empty() {
@@ -1506,7 +1513,8 @@ pub fn encode_module_with(
             w.uvar(u64::from(h));
         }
         w.uvar(surface.display_forms.len() as u64);
-        for (x, df) in surface.display_forms {
+        for (x, app, df) in surface.display_forms {
+            w.uvar(u64::from(*app));
             let h = e.qname_ix(*x);
             w.uvar(u64::from(h));
             w.uvar(u64::from(df.n));
@@ -1851,10 +1859,10 @@ pub struct Decoded {
     /// replayed by [`Decoded::install_into`] through
     /// `rewriting::register_rule`.
     pub rewrite_rules: Vec<crate::monad::state::RewriteRule>,
-    /// The display forms of the module's `DISPLAY` pragmas and the heads
-    /// of its pragmas that made none, from `DISPLAY_FORMS`; merged by
-    /// [`Decoded::install_into`].
-    pub display_forms: Vec<(QNameId, crate::monad::state::LocalDisplayForm)>,
+    /// The display forms the module made (`true`: of a module application)
+    /// and the heads of its pragmas that made none, from `DISPLAY_FORMS`;
+    /// merged by [`Decoded::install_into`].
+    pub display_forms: Vec<(QNameId, bool, crate::monad::state::LocalDisplayForm)>,
     pub display_failed: Vec<QNameId>,
     /// `iPartialDefs`, from `PARTIAL_DEFS`: the module's functions with a
     /// missing case; merged by [`Decoded::install_into`].
@@ -2062,7 +2070,10 @@ impl Decoded {
                 what: "a rewrite rule this build cannot replay",
             })?;
         }
-        st.import_display_forms(self.display_forms, self.display_failed);
+        // The forms' origin is the module whose names they were made among
+        // (`StoredDisplayForm::origin`).
+        let origin = agda_syntax::top_level_module_name::hash_dotted_module_name(&self.module.to_string());
+        st.import_display_forms(origin, self.display_forms, self.display_failed);
         // `mergeInterface`'s `stImportedPartialDefs` union
         // (`Interaction/Imports.hs:401`).
         st.import_partial_defs(self.partial_defs);
@@ -2695,6 +2706,11 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
             let mut v = Vec::new();
             v.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
             for _ in 0..n {
+                let app = match r.uvar32()? {
+                    0 => false,
+                    1 => true,
+                    i => return Err(Error::BadIndex { what: "display form kind", i }),
+                };
                 let x = dec.qname_at(r.uvar32()?)?;
                 let vars = r.uvar32()?;
                 let m = r.seq_len()?;
@@ -2704,7 +2720,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
                     pats.push(dec.term_at(r.uvar32()?)?);
                 }
                 let rhs = dec.term_at(r.uvar32()?)?;
-                v.push((x, crate::monad::state::LocalDisplayForm { n: vars, pats, rhs }));
+                v.push((x, app, crate::monad::state::LocalDisplayForm { n: vars, pats, rhs }));
             }
             r.finish()?;
             (v, failed)

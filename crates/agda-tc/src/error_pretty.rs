@@ -964,8 +964,7 @@ fn site_env(
 /// port can tell?  Measured against the `test/Fail` goldens, each refusal
 /// here is a class that printed differently:
 ///
-/// * a name with a display form (`defDisplay`, a module-application copy),
-///   an extended lambda, a `with`-function, a generalisation telescope field,
+/// * a name with a `defDisplay` this port does not read, an extended lambda, a `with`-function, a generalisation telescope field,
 ///   a name `_` or a musical `♯-` name: upstream prints these through
 ///   display forms or with names this port does not generate;
 /// * a binder named `_` (dependent `Pi` or `λ`): this port's elaborator
@@ -990,7 +989,9 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
             return Err("a name upstream prints differently");
         }
         if let Some(d) = st.def_id(q).and_then(|d| st.definition(d)) {
-            if d.copy || !d.display.is_empty() {
+            // A module-application copy prints as itself, its originals
+            // through the forms `addDisplayForms` made (`reifyDisplayForm`).
+            if !d.display.is_empty() {
                 return Err("a name with a display form");
             }
             if let crate::monad::state::Defn::Function(f) = &d.the_def {

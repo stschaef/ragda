@@ -1593,30 +1593,28 @@ fn reify_display_form_p(
     // d should be in scope" (DisplayForm.hs:104).  The form of a module
     // application whose copy is not in the hole's scope is therefore never
     // the answer, whether or not it matches; any other is not tried here.
-    let (wf, other) = match tc.st.display.as_deref() {
-        Some(d) => (
-            d.with_forms.get(&f).cloned(),
-            d.display_forms.get(&f).is_some_and(|v| {
-                v.iter().any(|df| {
-                    let head = match tc.st.terms.term(df.rhs) {
-                        crate::syntax_internal::Term::Def(q, _) => q,
-                        crate::syntax_internal::Term::Con(c, _, _) => tc.st.terms.con_head(c).name,
-                        _ => return true,
-                    };
-                    let qn = tc.st.terms.qname(head);
-                    !d.lhs_scope.as_deref().is_some_and(|s| {
-                        s.inverse_scope_lookup_name_(
-                            agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs,
-                            qn,
-                        )
-                        .is_empty()
-                    })
-                })
-            }),
-        ),
-        None => (None, false),
-    };
-    let other = other || tc.st.pragma_display.forms.get(&f).is_some_and(|v| !v.is_empty());
+    let wf = tc.st.display.as_deref().and_then(|d| d.with_forms.get(&f).cloned());
+    let lhs_scope = tc.st.display.as_deref().and_then(|d| d.lhs_scope.clone());
+    let other = tc.st.pragma_display.forms.get(&f).is_some_and(|v| {
+        v.iter().any(|df| {
+            if !df.app {
+                return true;
+            }
+            let head = match tc.st.terms.term(df.form.rhs()) {
+                crate::syntax_internal::Term::Def(q, _) => q,
+                crate::syntax_internal::Term::Con(c, _, _) => tc.st.terms.con_head(c).name,
+                _ => return true,
+            };
+            let qn = tc.st.terms.qname(head);
+            !lhs_scope.as_deref().is_some_and(|s| {
+                s.inverse_scope_lookup_name_(
+                    agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs,
+                    qn,
+                )
+                .is_empty()
+            })
+        })
+    });
     if other {
         return Err(ni("reifyDisplayFormP on a name with a display form"));
     }

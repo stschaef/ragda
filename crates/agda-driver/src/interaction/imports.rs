@@ -339,6 +339,7 @@ pub fn encode_interface(st: &TCState, w: &Writing<'_>) -> Result<(Vec<u8>, Writt
         Some(c) => c,
         None => st,
     };
+    let display_forms = st.module_display_forms();
     let bytes = serialise::encode_module_with(
         &st.terms,
         cc,
@@ -350,8 +351,8 @@ pub fn encode_interface(st: &TCState, w: &Writing<'_>) -> Result<(Vec<u8>, Writt
             builtins,
             sections: w.sections,
             rewrite_rules: st.module_rewrite_rules(),
-            display_forms: st.module_display_forms().0,
-            display_failed: st.module_display_forms().1,
+            display_forms: &display_forms.0,
+            display_failed: &display_forms.1,
             display_origins: st.module_display_origins(),
             opaque: Some(&st.opaque_blocks),
             partial_defs: Some(&st.partial_defs),
