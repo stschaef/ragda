@@ -230,6 +230,32 @@ pub fn interaction_dir(_repo: &Repo) -> &'static str {
     "test/interaction"
 }
 
+/// `TMPDIR` for the interaction suite: `export TMPDIR=$(PWD)/highlighting-tmp`
+/// (`test/interaction/Makefile:40`).  `$(PWD)` is the environment's, not
+/// make's `CURDIR`: the suite runs as `make -C test/interaction` from the
+/// repository root, so it is the root.  That is what lets the filter's
+/// ` "$(TMPDIR)…"` rule (`:48`) still match after the `$(pwd)` rules
+/// (`:46-47`) have run; under `test/interaction` the path would lose its
+/// prefix first and keep a `"highlighting-tmp/…"` argument the goldens do
+/// not have.
+pub fn interaction_tmpdir(repo: &Repo) -> std::path::PathBuf {
+    repo.abs("highlighting-tmp")
+}
+
+/// Delete the files under `tmpdir` that a transcript's
+/// `(agda2-highlight-load-and-delete-action "<path>")` forms name.
+fn delete_highlighting_files(transcript: &str, tmpdir: &str) {
+    const ACTION: &str = "(agda2-highlight-load-and-delete-action \"";
+    for (at, _) in transcript.match_indices(ACTION) {
+        let rest = &transcript[at + ACTION.len()..];
+        let Some(end) = rest.find('"') else { continue };
+        let p = &rest[..end];
+        if p.starts_with(tmpdir) && !p.contains("..") {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 pub fn discover(repo: &Repo, suite: Suite) -> Vec<Case> {
     let mk = |suite: Suite, dir: &str, input: String, skip: Option<String>| {
         let name = as_test_name(dir, &input);
@@ -695,6 +721,14 @@ pub fn plan(repo: &Repo, case: &Case, compile_dir: &Path) -> Plan {
                 .unwrap_or(&case.input)
                 .to_owned();
             let stdin = transform_in_script(&script, &file_name, &repo.abs(dir));
+            // `Makefile:40`, `export TMPDIR=$(PWD)/highlighting-tmp`, and
+            // `:103`, `mkdir -p $(TMPDIR)`: the binary writes its `Indirect`
+            // highlighting files there, and the filter (`:44`) strips the
+            // ` "$(TMPDIR)…"` argument that names them.
+            let tmpdir = interaction_tmpdir(repo);
+            let _ = std::fs::create_dir_all(&tmpdir);
+            let mut env = env;
+            env.push(("TMPDIR".to_owned(), tmpdir.display().to_string()));
             Plan {
                 args,
                 cwd: repo.abs(dir),
@@ -926,10 +960,11 @@ pub fn verdict(repo: &Repo, case: &Case, run: &RunResult, cfg: &CleanConfig) -> 
             let golden = read_file(&out_path);
             // The Makefile merges stderr into stdout (`Makefile:69`).
             let merged = format!("{}{}", run.stdout, run.stderr);
-            let tmpdir = repo
-                .abs(&format!("{}/highlighting-tmp", interaction_dir(repo)))
-                .display()
-                .to_string();
+            let tmpdir = interaction_tmpdir(repo).display().to_string();
+            // The Emacs mode deletes each file as it reads it, and the
+            // Makefile (`:111`) removes the directory: do the former for the
+            // files this run's transcript names.
+            delete_highlighting_files(&merged, &tmpdir);
             let actual = clean_interaction(&merged, cfg, &tmpdir);
             Comparison {
                 expected: golden.clone().unwrap_or_default(),
