@@ -1337,7 +1337,7 @@ fn coverage_issue_text(
             debug("an unanalysed missing case");
             return None;
         }
-        let Some(pats) = split_origins(tc, m.pats.clone()) else {
+        let Some(pats) = split_origins(tc, m.pats.clone(), opts.postfix_projections) else {
             debug("a dot pattern under a constructor");
             return None;
         };
@@ -1375,15 +1375,27 @@ fn coverage_issue_text(
 /// variable the unifier instantiated, still `PatOSplitArg x`, and printed as
 /// the variable `x` (`reifyDotP` under `--keep-pattern-variables`;
 /// `test/Fail/Issue1384`'s `c`), whose name this port did not keep.
+///
+/// Likewise the origin of a copattern split's projection: `splitResultRecord`
+/// reads it "from the user's lips" (`Coverage.hs:1543`, `projOrigin <- ifM
+/// (optPostfixProjections <$> pragmaOptions) (return ProjPostfix) (return
+/// ProjPrefix)`), where this port's splitter fixes `ProjPostfix`
+/// (`coverage::split`).  The coverage checker runs under the module's own
+/// options, which are the ones printed under (`postfix`).
 fn split_origins(
     tc: &mut Tc<'_>,
     mut pats: Vec<agda_syntax::common::NamedArg<crate::syntax_internal::DeBruijnPattern>>,
+    postfix: bool,
 ) -> Option<Vec<agda_syntax::common::NamedArg<crate::syntax_internal::DeBruijnPattern>>> {
     use crate::syntax_internal::{PatOrigin, Pattern, PatternInfo};
+    use agda_syntax::common::ProjOrigin;
     let split = tc.st.terms.intern_pattern_info(PatternInfo { origin: PatOrigin::PatOSplit, as_names: Vec::new() });
     let mut work: Vec<&mut crate::syntax_internal::DeBruijnPattern> =
         pats.iter_mut().map(|p| &mut p.thing.thing).collect();
     while let Some(p) = work.pop() {
+        if let Pattern::ProjP(o, _) = p {
+            *o = if postfix { ProjOrigin::ProjPostfix } else { ProjOrigin::ProjPrefix };
+        }
         if let Pattern::ConP(_, cpi, args) = p {
             cpi.info = split;
             for a in args.iter_mut() {

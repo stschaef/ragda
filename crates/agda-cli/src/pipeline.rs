@@ -2524,9 +2524,9 @@ fn typecheck(
     let writes = c.may_write_imports;
     // The options this module's warnings print terms and clauses under
     // (`agda_tc::warning_pretty`).  `--no-unicode` also changes the concrete
-    // printer's glyphs, which this build does not switch
-    // (`print_options_of`): no term is printed then.  A batch run only; an
-    // interaction load's warnings go to its buffers.
+    // printer's glyphs, which `check_cone_continuing` switches as it installs
+    // these (as `scope_check` does for the scope check).  A batch run only;
+    // an interaction load's warnings go to its buffers.
     let whole = WHOLE_SCOPES.with(|w| w.borrow_mut().take());
     {
         // An interaction load prints from the scopes it records (`whole` is
@@ -2542,10 +2542,10 @@ fn typecheck(
         let enabled = None;
         crate::typecheck::request_warning_printing(
             c.info.module_name(),
-            popts.unicode.then_some(popts),
+            Some(popts),
             whole,
             enabled,
-            popts.unicode.then_some(popts),
+            Some(popts),
         );
     }
     // The images this load answered imports out of, before the cone check
@@ -3941,7 +3941,24 @@ fn scope_check(
             m.name.qname_parts().iter().map(|n| n.to_raw_name()).collect()
         }
     });
+    // `unicodeOrAsciiEffect` (`Options/Base.hs:1149`): upstream switches the
+    // concrete printer's glyphs as this file's options are set, before its
+    // declarations are scope checked, so a scope error's body (which prints
+    // the declaration) is already printed with them.  Set again after, since
+    // an import checked from source on the way set its own.
+    let set_glyphs = || {
+        use agda_driver::interaction::options::types::UnicodeOrAscii;
+        agda_syntax::concrete::glyph::unsafe_set_unicode_or_ascii(
+            if importer_options.use_unicode.collapse() == UnicodeOrAscii::UnicodeOk {
+                agda_syntax::concrete::glyph::UnicodeOk
+            } else {
+                agda_syntax::concrete::glyph::AsciiOnly
+            },
+        )
+    };
+    set_glyphs();
     let result = scope_check_module(&mut sm, m);
+    set_glyphs();
     if replay.is_some() {
         // [`whole_scopes`]' scope check: the snapshots are all it is for.
         let whole = sm.take_collected_snapshots();
