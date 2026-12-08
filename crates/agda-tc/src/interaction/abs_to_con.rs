@@ -856,8 +856,11 @@ impl<'n> AbsToCon<'n> {
     /// The `A.App` case.
     fn app(&mut self, e: &a::Expr, ap: &a::expr::App) -> TCM<c::Expr> {
         // Overloaded literals inserted by the system.
-        let head = get_head(&ap.fun);
-        if let (Some(Hd::Def(q)), a::Expr::Lit(l)) = (&head, strip(&ap.arg.thing.thing)) {
+        // `getHead e1` and the `A.Lit{}` match look through no `ScopedExpr`:
+        // the inserted `fromNat` application is built unscoped by the scope
+        // checker, while a user-written head or argument is scope-annotated.
+        let head = get_head_unscoped(&ap.fun);
+        if let (Some(Hd::Def(q)), a::Expr::Lit(l)) = (&head, &ap.arg.thing.thing) {
             let visible = ap.arg.info.hiding == Hiding::NotHidden;
             let inserted = ap.info.origin == Origin::Inserted;
             if visible && inserted {
@@ -908,15 +911,18 @@ impl<'n> AbsToCon<'n> {
         Ok(self.bracket(|ps| fx::app_brackets_lam(pp, ps), r))
     }
 
-    /// `recoverNatural`.
+    /// `recoverNatural`. Like upstream's `explore`, this does not look through
+    /// `ScopedExpr`: the scope checker wraps every user-written subexpression
+    /// (`annotateExpr`), so a user-written `suc 2` is not folded to `3`; only
+    /// unscoped (reified) `suc`/`zero`/literal chains are.
     fn recover_natural(&self, e: &a::Expr) -> Option<num_bigint::BigInt> {
         let zero = self.builtins.zero.as_ref()?;
         let suc = self.builtins.suc.as_ref()?;
         let mut k = num_bigint::BigInt::from(0u32);
         let mut cur = e;
         loop {
-            match strip(cur) {
-                a::Expr::App(ap) => match strip(&ap.fun) {
+            match cur {
+                a::Expr::App(ap) => match &ap.fun {
                     a::Expr::Con(cq)
                         if cq.get_unambiguous().is_some_and(|f| f.name.id == suc.name.id) =>
                     {
@@ -1962,6 +1968,14 @@ fn get_head(e: &a::Expr) -> Option<Hd> {
         // `tryToRecoverOpApp` prints as a constructor is (`doQNameHelper`).
         a::Expr::PatternSyn(n) => Some(Hd::Con(n.head_amb_q().clone())),
         _ => None,
+    }
+}
+
+/// `getHead`, which (unlike `get_head`) does not look through `ScopedExpr`.
+fn get_head_unscoped(e: &a::Expr) -> Option<Hd> {
+    match e {
+        a::Expr::ScopedExpr(_) => None,
+        _ => get_head(e),
     }
 }
 

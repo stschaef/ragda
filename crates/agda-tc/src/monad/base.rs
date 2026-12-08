@@ -1311,6 +1311,10 @@ pub enum TypeError {
     /// parameter of an overloaded projection fits none of the record's
     /// parameters.  The argument itself is not kept (only the tag is printed).
     InvalidProjectionParameter,
+    /// `MismatchedProjectionsError QName QName` (`Monad/Base.hs:5855`),
+    /// raised by `compareElims` (`Conversion.hs:1204`) when the two
+    /// mismatched projections cannot both be typed at the head's type.
+    MismatchedProjectionsError(QNameId, QNameId),
     /// `AbstractConstructorNotInScope QName` (`Monad/Base.hs:5958`).
     ///
     /// `Rules/Application.hs:1163` and `Rules/LHS.hs:1966`: every candidate
