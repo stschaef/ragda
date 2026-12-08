@@ -150,6 +150,10 @@ pub fn tc_pragma_options(
         sized_types: o.opt_sized_types(),
         irrelevant_projections: o.opt_irrelevant_projections(),
         guardedness: o.opt_guardedness(),
+        guardedness_off: matches!(
+            o.guardedness,
+            agda_driver::interaction::options::with_default::WithDefault::Value(false)
+        ),
         termination_depth: o.opt_termination_depth(),
         without_k: o.opt_without_k(),
         safe: o.opt_safe(),

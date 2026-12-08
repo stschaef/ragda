@@ -2015,8 +2015,8 @@ fn check_termination(
 /// the one place the callee was written as a head in the calling clause
 /// ([`PrintSites::def_occurrences`](crate::monad::state::PrintSites::def_occurrences)),
 /// and nothing is printed for a call written at none or several, or under a
-/// binder, or for an error guardedness might help (whose hint is not
-/// printed here), or anything the term printer refuses.
+/// binder, or for errors of which guardedness might help some and not
+/// others (two reports), or anything the term printer refuses.
 fn termination_issue_text(
     tc: &mut Tc<'_>,
     policy: TerminationPolicy,
@@ -2039,10 +2039,31 @@ fn termination_issue_text(
         debug("printing options");
         return None;
     }
-    if errs.iter().any(|e| matches!(e.guardedness_helps, crate::termination::termination::GuardednessHelps::GuardednessHelpsYes)) {
-        debug("guardedness hint");
+    // ```haskell
+    // if guardedness == Value False then report empty errs else do
+    //   let hint = concat $ concat
+    //         [ [ "(Option --guardedness might fix this problem" ]
+    //         , [ ", but it is not --safe to use with --sized-types" | haveSizedTypes ]
+    //         , [ ".)" ] ]
+    //   vcat [ report hint guardednessHelps, report empty guardednessHelpsNot ]
+    // ```
+    //
+    // One report only: a block whose errors guardedness helps in part would
+    // print two.
+    let helps = |e: &crate::termination::term_check::TerminationError| {
+        matches!(e.guardedness_helps, crate::termination::termination::GuardednessHelps::GuardednessHelpsYes)
+    };
+    let hint: Option<String> = if tc.st.pragma_options().guardedness_off || !errs.iter().any(helps) {
+        None
+    } else if errs.iter().all(helps) {
+        Some(format!(
+            "(Option --guardedness might fix this problem{}.)",
+            if tc.st.pragma_options().sized_types { ", but it is not --safe to use with --sized-types" } else { "" }
+        ))
+    } else {
+        debug("errors guardedness helps in part");
         return None;
-    }
+    };
     if !tc.context_telescope().is_empty() {
         debug("a non-empty context");
         return None;
@@ -2193,6 +2214,10 @@ fn termination_issue_text(
     let mut head = pwords("Termination checking failed for the following");
     head.push(text(format!("{}:", plural(fs.len(), "function"))));
     let mut body: Vec<Doc> = vec![fsep(head)];
+    // `fwords hint`; `fwords ""` is `empty`, which `vcat` drops.
+    if let Some(h) = &hint {
+        body.push(agda_syntax::common::pretty::fwords(h));
+    }
     // `nest 2 $ fsep []` is `empty`, which `vcat` drops.
     if !fdocs.is_empty() {
         body.push(nest(2, fsep(fdocs)));

@@ -165,6 +165,10 @@ pub struct PragmaOptions {
     pub irrelevant_projections: bool,
     /// `_optGuardedness`: `--guardedness`.
     pub guardedness: bool,
+    /// `_optGuardedness == Value False`: `--no-guardedness` given, rather
+    /// than the default.  Read by `TerminationIssue`'s printer only, which
+    /// gives no `--guardedness` hint then (issue #7796).
+    pub guardedness_off: bool,
     /// `_optTerminationDepth`: `--termination-depth=N` is `CutOff (N - 1)`.
     pub termination_depth: CutOff,
 
@@ -312,6 +316,7 @@ impl Default for PragmaOptions {
             sized_types: false,
             irrelevant_projections: false,
             guardedness: false,
+            guardedness_off: false,
             termination_depth: DEFAULT_CUT_OFF,
             without_k: false,
             safe: false,
