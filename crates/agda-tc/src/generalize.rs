@@ -305,7 +305,7 @@ pub(crate) fn constraint_metas(
             all_metas_deep(tc, lk.get(), out);
         }
         // `mempty` upstream, every one of them.
-        C::IsEmpty(_)
+        C::IsEmpty(..)
         | C::ResolveInstanceHead { .. }
         | C::CheckFunDef { .. }
         | C::HasBiggerSort(_)

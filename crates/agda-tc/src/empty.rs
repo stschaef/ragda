@@ -85,7 +85,7 @@ const MAX_ITEMS: usize = 10_000;
 /// function on when `u` fires.  A constraint never discharged is left over at
 /// the end of the declaration, and `rules::decl::check_solved` rejects it: the
 /// absurd pattern is never taken on trust.  A refusal stays a refusal.
-pub fn ensure_empty_type(tc: &mut Tc<'_>, t: Type) -> TCM<()> {
+pub fn ensure_empty_type(tc: &mut Tc<'_>, r: crate::monad::base::RangeId, t: Type) -> TCM<()> {
     match check_empty_type(tc, t)? {
         Ok(()) => Ok(()),
         Err(NonEmpty::DontKnow(u)) => {
@@ -93,7 +93,7 @@ pub fn ensure_empty_type(tc: &mut Tc<'_>, t: Type) -> TCM<()> {
             crate::constraints::add_constraint(
                 tc,
                 u,
-                crate::monad::state::Constraint::IsEmpty(t),
+                crate::monad::state::Constraint::IsEmpty(r, t),
             )
         }
         Err(NonEmpty::Refuse(why)) => Err(TCErr::NotImplemented(why)),

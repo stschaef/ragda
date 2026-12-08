@@ -3007,7 +3007,7 @@ fn verdict_with(
                 && !cs.is_empty()
                 && cs.iter().all(|c| {
                     let pc = st.constraint(*c);
-                    matches!(pc.constraint.value, agda_tc::monad::state::Constraint::IsEmpty(_))
+                    matches!(pc.constraint.value, agda_tc::monad::state::Constraint::IsEmpty(..))
                         && pc.unblocker.is_never()
                 });
             if all_never_empty {
@@ -3681,7 +3681,7 @@ mod audit {
                 C::FindInstance { meta, .. } => {
                     inst.insert(*meta);
                 }
-                C::IsEmpty(_) => return None,
+                C::IsEmpty(..) => return None,
                 _ => {}
             }
         }
@@ -3726,9 +3726,9 @@ mod audit {
     /// closure's -- and that is `noRange` for every constructor but `IsEmpty
     /// r _` and `FindInstance r _ _`.  (So `test/Fail/OccursCheck1` prints
     /// its `ValueCmp`'s `[UnsolvedConstraints]` with no position, ahead of
-    /// the positioned `[UnsolvedMetaVariables]`.)  This port's `IsEmpty`
-    /// carries no range of its own; the closure's stands in for it, and the
-    /// instance meta's for `FindInstance`'s.  `None` when that stand-in has
+    /// the positioned `[UnsolvedMetaVariables]`.)  `IsEmpty r _` carries its
+    /// `r`; for `FindInstance` the instance meta's range stands in (upstream's
+    /// `r` is `getMetaRange x`, `newInstanceMetaCtx`).  `None` when that has
     /// no position, which upstream's `r` would.
     pub fn constraint_range(
         st: &TCState,
@@ -3744,7 +3744,7 @@ mod audit {
         }
         let pc = st.constraint(c);
         let r = match &pc.constraint.value {
-            C::IsEmpty(_) => st.side.range(pc.constraint.range).clone(),
+            C::IsEmpty(r, _) => st.side.range(*r).clone(),
             C::FindInstance { meta, .. } => st.side.range(st.meta(*meta).info.range).clone(),
             _ => return Some(Range::None),
         };

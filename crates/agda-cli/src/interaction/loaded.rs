@@ -270,7 +270,7 @@ impl LoadedModule for Loaded {
         // as the load's goal buffer printed them (`pipeline::render_goals`).
         let errors =
             match agda_tc::interaction::goals::render_unsolved_constraints(&mut s.st, s.opts, &mut s.print) {
-                Ok(e) => e.into_iter().collect(),
+                Ok(e) => e.into_iter().map(|(_, s)| s).collect(),
                 Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => {
                     return Err(refuse(format!(
                         "printing the unsolved constraints needs {why}, which is not implemented"

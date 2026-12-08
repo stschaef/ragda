@@ -4914,7 +4914,8 @@ fn final_checks
                 // `ensureEmptyType r a`: an `IsEmpty r a` it posts has the
                 // pattern's range, which this port's constraint takes from
                 // its closure's `envRange`.
-                tc.trace_range(crate::monad::base::CallRange::of(x.range.clone()), |tc| ensure_empty_type(tc, x.ty))?;
+                let r = tc.st.side.intern_range(x.range.clone());
+                tc.trace_range(crate::monad::base::CallRange::of(x.range.clone()), |tc| ensure_empty_type(tc, r, x.ty))?;
             }
             Ok::<_, TCErr>(())
         })?;
@@ -5351,8 +5352,8 @@ fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
 /// upstream's two: a split on a fresh `_ : a` whose covering is empty (every
 /// constructor refuted by the unifier), or an eta record with an empty field.
 /// Every undecided answer is a refusal; see [`crate::empty`].
-fn ensure_empty_type(tc: &mut Tc<'_>, ty: Type) -> TCM<()> {
-    crate::empty::ensure_empty_type(tc, ty)
+fn ensure_empty_type(tc: &mut Tc<'_>, r: crate::monad::base::RangeId, ty: Type) -> TCM<()> {
+    crate::empty::ensure_empty_type(tc, r, ty)
 }
 
 /* -------------------------------------------------------------------------- */

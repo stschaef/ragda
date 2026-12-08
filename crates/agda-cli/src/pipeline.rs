@@ -136,6 +136,9 @@ pub struct LoadedGoals {
     /// `agda_tc::interaction::goals::render_unsolved_constraints`; empty if
     /// no constraint is left.
     pub errors: Vec<String>,
+    /// The range of the `[UnsolvedConstraints]` block in `errors` (`getRange
+    /// cs`), which orders it among the error warnings; `noRange` if none.
+    pub constraints_range: agda_syntax::position::Range,
     /// `errors` holds an error warning besides the unsolved constraints
     /// (which `Loaded::metas` re-renders from the live state; an error
     /// warning it does not keep, so a later listing refuses).
@@ -1129,6 +1132,7 @@ fn with_error_warnings(out: Outcome, errs: Vec<String>) -> Outcome {
                 interaction_points: Vec::new(),
                 warnings: stdout,
                 errors: errs,
+                constraints_range: agda_syntax::position::Range::None,
                 error_warnings: true,
                 state: StateCell::default(),
             }))
@@ -1462,6 +1466,9 @@ fn benign_warnings(
             .map(|n| (n.range.clone(), crate::warnings::render(n)))
             .collect();
         if !blocks.is_empty() {
+            // The `[UnsolvedConstraints]` block takes its place by its range
+            // (`getRange cs`) like the others.
+            blocks.extend(g.errors.drain(..).map(|b| (g.constraints_range.clone(), b)));
             blocks.sort();
             blocks.dedup();
             g.errors.extend(blocks.into_iter().map(|(_, b)| b));
@@ -2868,7 +2875,7 @@ fn render_goals(
     // `getAllUnsolvedWarnings`'s `UnsolvedConstraints`, for the goal
     // buffer's `———— Error ———` block.
     let errors = match agda_tc::interaction::goals::render_unsolved_constraints(st, opts, &mut ps) {
-        Ok(e) => e.into_iter().collect::<Vec<String>>(),
+        Ok(e) => e.into_iter().collect::<Vec<(agda_syntax::position::Range, String)>>(),
         Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => {
             return Outcome::unsupported(
                 Stage::TypeCheck,
@@ -2905,7 +2912,8 @@ fn render_goals(
         hidden: goals.hidden,
         interaction_points: points.into_iter().map(|(_, i)| i).collect(),
         warnings: String::new(),
-        errors,
+        constraints_range: errors.first().map_or(agda_syntax::position::Range::None, |(r, _)| r.clone()),
+        errors: errors.into_iter().map(|(_, s)| s).collect(),
         error_warnings: false,
         state,
     }))
