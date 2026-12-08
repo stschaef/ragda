@@ -883,3 +883,138 @@ pub(crate) fn in_primitive_call(
     }
     tc.st.reapply_warnings(ws);
 }
+
+/// The body of `NotStrictlyPositive d ocs` (`Pretty/Warning.hs:184`):
+///
+/// ```haskell
+/// fsep $ [prettyTCM d] ++ pwords "is not strictly positive, because it occurs"
+///   ++ [prettyTCM ocs]
+/// ```
+///
+/// with `instance PrettyTCM (Seq W.OccursWhere)` (`Positivity.hs:286`)
+/// for `ocs`.  `inf` is `getBuiltinName' builtinInf`, which an `UnderInf`
+/// step prints.  `None` for a name with no spelling in scope.
+pub fn not_strictly_positive(
+    tc: &Tc<'_>,
+    d: QNameId,
+    ocs: &[crate::positivity::warnings::WOccursWhere],
+    inf: Option<QNameId>,
+) -> Option<String> {
+    use crate::positivity::occurrence::Step;
+    use crate::positivity::warnings::WOccursWhere;
+    let scope = printing_scope(tc, "NotStrictlyPositive")?;
+    let name = |q: QNameId| {
+        let n = qname_in_scope(tc, &scope, q).map(text);
+        if n.is_none() {
+            debug(&format!("NotStrictlyPositive: {} has no spelling in scope", tc.st.terms.qname(q)));
+        }
+        n
+    };
+    let nth = |n: u32| match n {
+        0 => pwords("first"),
+        1 => pwords("second"),
+        2 => pwords("third"),
+        n => pwords(&format!("{}th", n + 1)),
+    };
+    let words = |ws: &str, extra: Vec<Doc>| {
+        let mut out = pwords(ws);
+        out.extend(extra);
+        out
+    };
+    // `prettyW`.
+    let pretty_w = |w: &Step| -> Option<Vec<Doc>> {
+        Some(match *w {
+            Step::LeftOfArrow => pwords("to the left of an arrow"),
+            Step::DefArg(q, i) | Step::MutDefArg(q, i) => {
+                let mut out = pwords("in the");
+                out.extend(nth(i));
+                out.extend(pwords("argument of"));
+                out.push(name(q)?);
+                out
+            }
+            Step::UnderInf => words("under", vec![name(inf?)?]),
+            Step::VarArg(i, p) => {
+                let mut out = pwords("in an argument of a bound variable at position");
+                out.push(text(i.to_string()));
+                out.extend(pwords("which uses its argument with polarity"));
+                out.push(p.pretty());
+                out
+            }
+            Step::MetaArg => pwords("in an argument of a metavariable"),
+            Step::ConArgType(c) => words("in the type of the constructor", vec![name(c)?]),
+            Step::IndArgType(c) => {
+                words("in an index of the target type of the constructor", vec![name(c)?])
+            }
+            Step::ConEndpoint(c) => {
+                let mut out = pwords("in an endpoint of the target of the");
+                out.extend(pwords("higher constructor"));
+                out.push(name(c)?);
+                out
+            }
+            Step::InClause(i) => {
+                let mut out = pwords("in the");
+                out.extend(nth(i));
+                out.extend(pwords("clause"));
+                out
+            }
+            Step::Matched => pwords("as matched against"),
+            Step::InIndex => pwords("as an index"),
+            Step::InSort => pwords("in a sort"),
+            Step::InDefOf(d) => words("in the definition of", vec![name(d)?]),
+        })
+    };
+    // `prettyWs`.
+    let pretty_ws = |ws: &[Step]| -> Option<(&'static str, Doc)> {
+        if let [Step::InDefOf(d), Step::InIndex] = ws {
+            return Some(("is", fsep(words("an index of", vec![name(*d)?]))));
+        }
+        // `Fold.foldrM (\w d -> return d $$ fsep (prettyW w)) empty ws`:
+        // the last step first.
+        let mut d: Doc = agda_syntax::common::pretty::empty();
+        for w in ws.iter().rev() {
+            d = d.above(fsep(pretty_w(w)?));
+        }
+        Some(("occurs", d))
+    };
+    // `prettyOW`.
+    let pretty_ow = |o: &WOccursWhere| -> Option<(&'static str, Doc)> {
+        let (s, d1) = pretty_ws(&o.main)?;
+        if o.context.is_empty() {
+            return Some((s, d1));
+        }
+        let (_, d2) = pretty_ws(&o.context)?;
+        Some((s, d1.above(text("(").beside(d2).beside(text(")")))))
+    };
+    // `uniq`: the first of each run with equal main sequences.
+    let mut os: Vec<WOccursWhere> = Vec::new();
+    for o in ocs {
+        if os.last().is_none_or(|p| p.main != o.main) {
+            os.push(o.clone());
+        }
+    }
+    // `adjustLeftOfArrow`: no arrow in the context, and of the main
+    // sequence's only the first.
+    let is_arrow = |s: &Step| matches!(s, Step::LeftOfArrow);
+    for o in &mut os {
+        o.context.retain(|s| !is_arrow(s));
+        if let Some(k) = o.main.iter().position(is_arrow) {
+            let tail: Vec<Step> = o.main[k + 1..].iter().copied().filter(|s| !is_arrow(s)).collect();
+            o.main.truncate(k + 1);
+            o.main.extend(tail);
+        }
+    }
+    // `prettyOWs`, from the last.
+    let (last, init) = os.split_last()?;
+    let (mut s, dlast) = pretty_ow(last)?;
+    let mut doc = dlast.beside(text("."));
+    for o in init.iter().rev() {
+        let (s1, d1) = pretty_ow(o)?;
+        let which = text(",").beside_sp(text("which")).beside_sp(text(s));
+        doc = d1.beside(which.above(doc));
+        s = s1;
+    }
+    let mut parts = vec![name(d)?];
+    parts.extend(pwords("is not strictly positive, because it occurs"));
+    parts.push(doc);
+    Some(render(&fsep(parts)))
+}

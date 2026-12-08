@@ -2058,6 +2058,8 @@ fn finish_cone(
         st.printing.error_print_opts = error_print;
         st.printing.top_module = Some(st.side.intern_module(top));
         st.printing.def_occurrences = print.map(|_| Default::default());
+        st.printing.constructor_ranges = print.map(|_| Default::default());
+        st.printing.def_name_ranges = print.map(|_| Default::default());
         st.printing.print_opts = print;
         st.printing.whole_scopes = whole;
         st.printing.enabled = enabled;
@@ -3875,7 +3877,13 @@ mod audit {
     /// the termination checker's `funTerminates = Just False` and the
     /// coverage checker's `stLocalPartialDefs` entry are written at the same
     /// sites as the warnings (`checkTermination_`, `Rules/Decl.hs:468`;
-    /// `coverageCheck`, `Coverage.hs:212`).  Each recorded name must have
+    /// `coverageCheck`, `Coverage.hs:212`).
+    ///
+    /// `NotStrictlyPositive` needs no excuse: upstream goes on with the type
+    /// as declared (`Positivity.hs:187` only warns), as `check_positivity`
+    /// does, and the positivity row reads such a type as one whose check did
+    /// not decide (`positivity_checked = false`, which it does not fail on).
+    /// It must have such a type to be about.  Each recorded name must have
     /// definitions to excuse and each kind of excuse a recorded warning, so
     /// an excuse is never made for a failure no warning reports.  The cone's
     /// warnings are refused before this ([`crate::pipeline`]), so every
@@ -3888,7 +3896,10 @@ mod audit {
             .filter(|w| NON_FATAL_ERROR_WARNINGS.contains(&w.name))
             .map(|w| w.name)
             .collect();
-        if let Some(n) = names.iter().find(|n| !matches!(**n, "TerminationIssue" | "CoverageIssue")) {
+        if let Some(n) = names
+            .iter()
+            .find(|n| !matches!(**n, "TerminationIssue" | "CoverageIssue" | "NotStrictlyPositive"))
+        {
             return Err(format!("{n} is not tied to the definitions it is about"));
         }
         // The block prints each warning's body (`prettyWarning`); a body the
@@ -3921,6 +3932,20 @@ mod audit {
         }
         if names.contains("CoverageIssue") != !coverage.is_empty() {
             return Err("its partial definitions and CoverageIssue warnings do not line up".to_owned());
+        }
+        let not_positive = st.warnings().iter().filter(|w| w.name == "NotStrictlyPositive").count();
+        let undecided = live(st)
+            .into_iter()
+            .filter(|d| match concrete(&d.the_def) {
+                Defn::Datatype(dt) => dt.clause.is_none() && !dt.positivity_checked,
+                Defn::Record(r) => r.clause.is_none() && !r.positivity_checked,
+                _ => false,
+            })
+            .count();
+        if not_positive > undecided {
+            return Err("its NotStrictlyPositive warnings outnumber the types whose positivity \
+                        check did not decide"
+                .to_owned());
         }
         Ok(Excuses { termination, coverage })
     }

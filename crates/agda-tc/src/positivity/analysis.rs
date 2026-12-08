@@ -394,16 +394,25 @@ impl<'a> Analyser<'a> {
         let mut ctx = self.start(s);
         // `ComputeOccurrences (Tele a)`: each entry is under one more binder
         // than the last.
+        let base = self.work.len();
         for entry in &tel.entries {
             self.work.push(Work::Dom(entry.dom, ctx));
             ctx.locals += 1;
         }
+        self.work[base..].reverse();
         self.run();
     }
 
     /// Drain the worklist.
+    ///
+    /// In upstream's order, left to right (`occurrences a >> occurrences b`):
+    /// each step pushes its parts first to last, and they are popped first
+    /// to last.  The order decides which witness an edge keeps when two
+    /// occurrences tie (`mergeEdges`), and the ordinals of
+    /// [`OccursWhere::ordinal`].
     fn run(&mut self) {
         while let Some(w) = self.work.pop() {
+            let base = self.work.len();
             match w {
                 Work::Term(t, ctx) => self.term(t, ctx),
                 Work::Type(ty, ctx) => self.ty(ty, ctx),
@@ -412,6 +421,7 @@ impl<'a> Analyser<'a> {
                 Work::Dom(d, ctx) => self.dom(d, ctx),
                 Work::Elim(e, ctx) => self.elim(e, ctx),
             }
+            self.work[base..].reverse();
         }
     }
 
@@ -628,9 +638,25 @@ impl<'a> Analyser<'a> {
     }
 
     /// A definition in the same mutual block.
+    ///
+    /// See [`occurrence_region`] for how its occurrences are counted.
     fn def_mutual(&mut self, d: QNameId, arity: u32, es: &[ElimRef], ctx: Ctx) {
         let range = Range::default();
-        self.add_edge(range.clone(), Node::DefNode(d), ctx);
+        // `addEdge (getRange d) (DefNode d)`: the range is the one thing of
+        // the witness this port cannot give; which occurrence of `d` this is
+        // stands in for it (`OccursWhere::ordinal`).  Counted whether or not
+        // the edge is recorded, as every written occurrence is.
+        let path = self.paths.build(ctx.path);
+        let steps = path.steps();
+        let ordinal = match steps.first() {
+            Some(&Step::InDefOf(f)) => self.graph.count_occurrence(d, (f, occurrence_region(f, steps.get(1)))),
+            _ => 0,
+        };
+        if ctx.occ != Occurrence::Unused {
+            let mut witness = OccursWhere::new(range.clone(), path);
+            witness.ordinal = ordinal;
+            self.graph.add_edge(Node::DefNode(d), ctx.target, Edge::new(ctx.occ, witness));
+        }
         if es.is_empty() {
             // Upstream skips `mutualDefOcc` in this case.
             return;
@@ -1125,6 +1151,18 @@ fn collect_pattern_vars(
             }
             Pattern::DotP(_, _) | Pattern::LitP(_, _) | Pattern::ProjP(_, _) => {}
         }
+    }
+}
+
+/// The part of the source an occurrence under `InDefOf f` was written in, as
+/// the step that names it: a constructor's declaration (`ConArgType`,
+/// `IndArgType`, `ConEndpoint`) or a clause (`InClause`); anything else is
+/// the definition's own body (a record's fields), named by `InDefOf f`.
+/// [`OccursWhere::ordinal`] counts within one of these.
+pub fn occurrence_region(f: QNameId, next: Option<&Step>) -> Step {
+    match next {
+        Some(s @ (Step::ConArgType(_) | Step::IndArgType(_) | Step::ConEndpoint(_) | Step::InClause(_))) => *s,
+        _ => Step::InDefOf(f),
     }
 }
 

@@ -2326,14 +2326,64 @@ fn check_positivity(
                     }
                     _ => tc.closure_range(),
                 };
+                // `reason JustPos`, the walk round the graph the body
+                // explains.  A graph the traversal gave up on is not
+                // upstream's, so its walk is not printed.
+                let walk = if graph.is_complete() {
+                    let terms = &tc.st.terms;
+                    positivity::warnings::reason(&graph, q, &|n| terms.qname(n).name.id)
+                } else {
+                    None
+                };
+                let ocs: Option<Vec<positivity::warnings::WOccursWhere>> =
+                    walk.as_ref().map(|w| w.iter().map(|(o, _, _)| o.clone()).collect());
+                let message = ocs
+                    .as_deref()
+                    .and_then(|ocs| crate::warning_pretty::not_strictly_positive(tc, q, ocs, inf));
+                if message.is_none() && std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
+                    eprintln!(
+                        "not_strictly_positive: not rendered ({})",
+                        if ocs.is_none() { "no walk" } else { "a name not in scope" }
+                    );
+                }
                 tc.st.warn(crate::monad::state::TCWarning {
                     context: None,
                     name: "NotStrictlyPositive",
                     deferred: false,
                     range,
-                    message: "".into(),
+                    // An empty body: the driver refuses to list it.
+                    message: message.unwrap_or_default().into(),
                     terms: crate::monad::state::PrintedTerms::No,
                 });
+                // `NotStrictlyPositive d ocs -> positivityErrorHighlighting d
+                // ocs` (`Generate.hs:435, 660`): `several (rToR <$> getRange
+                // q : rs)` with `PositivityProblem`, `rs` the occurrences'
+                // ranges.  Without the walk, or a range for each of its
+                // occurrences, there is nothing faithful to log, and the load
+                // refuses (`highlightWarning` not matched).
+                let ranges = walk.as_ref().and_then(|w| {
+                    w.iter()
+                        .map(|(o, s, t)| positivity_occurrence_range(tc, &graph, o, *s, *t))
+                        .collect::<Option<Vec<_>>>()
+                });
+                if ranges.is_none() && std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
+                    eprintln!("not_strictly_positive: no highlighting (an occurrence's range is not known)");
+                }
+                // `getRange q`: the definition's name (`data D where`), which
+                // for a record is not recorded and refuses.
+                let qr = tc.st.printing.def_name_ranges.as_ref().and_then(|m| m.get(&q)).cloned();
+                if let (Some(ranges), Some(qr)) = (ranges, qr) {
+                    let builder = std::iter::once(qr)
+                        .chain(ranges)
+                        .flat_map(|r| {
+                            crate::interaction::highlighting::other_aspect(
+                                r,
+                                agda_syntax::common::aspect::OtherAspect::PositivityProblem,
+                            )
+                        })
+                        .collect();
+                    crate::interaction::highlighting::log_warning(tc, "NotStrictlyPositive", builder);
+                }
             }
             Positivity::CannotDecide { why, .. } => {
                 if std::env::var_os("RAGDA_POSITIVITY_DEBUG").is_some() {
@@ -2363,6 +2413,108 @@ fn check_positivity(
     // `crate::polarity`.
     crate::polarity::compute_polarity(tc, names)?;
     Ok(())
+}
+
+/// The range of one edge of a `NotStrictlyPositive` walk, which this port's
+/// occurrence graph does not carry (its names do not keep where they were
+/// written).  Upstream's edges have one only where a mutual definition `d`
+/// occurs (`addEdge (getRange d) (DefNode d)`, `OccurrenceAnalysis.hs:489`):
+/// the edge from `DefNode d`.  The edges from an argument node are
+/// `noRange` (`addEdge noRange (ArgNode …)`), except an over-applied mutual
+/// definition's (`addRawEdge range Mixed (ArgNode d i) (DefNode d)`), which
+/// is not told apart here and so is `None`.
+///
+/// For `DefNode d` the range is where `d` was written as a head
+/// ([`PrintSites::def_occurrences`](crate::monad::state::PrintSites)) in
+/// the part of the source the occurrence's path starts in (the declaration
+/// of the constructor whose type it is in, or the clause of the function):
+/// the `k`-th such place for the `k`-th occurrence the traversal met there
+/// ([`OccursWhere::ordinal`](positivity::occurrence::OccursWhere)), when it
+/// met as many as were written.  `None` for anything else.
+fn positivity_occurrence_range(
+    tc: &Tc<'_>,
+    g: &OccGraph,
+    o: &positivity::warnings::WOccursWhere,
+    src: Node,
+    tgt: Node,
+) -> Option<agda_syntax::position::Range> {
+    use positivity::occurrence::Step;
+    let d = match src {
+        Node::ArgNode(d, _) => {
+            return (tgt != Node::DefNode(d)).then_some(agda_syntax::position::Range::None);
+        }
+        Node::DefNode(d) => d,
+    };
+    let steps: Vec<Step> = o.context.iter().chain(o.main.iter()).copied().collect();
+    let k = steps.iter().position(|s| matches!(s, Step::InDefOf(_)))?;
+    let Step::InDefOf(f) = steps[k] else { return None };
+    let region_step = positivity::analysis::occurrence_region(f, steps.get(k + 1));
+    let record = matches!(
+        tc.st.def_id(f).and_then(|x| tc.st.definition(x)).map(|x| &x.the_def),
+        Some(Defn::Record(_))
+    );
+    let region = match &region_step {
+        Step::ConArgType(c) | Step::IndArgType(c) | Step::ConEndpoint(c) => {
+            tc.st.printing.constructor_ranges.as_ref()?.get(c)?.clone()
+        }
+        // A record's fields, recorded under the record's name.
+        Step::InDefOf(_) if record => tc.st.printing.constructor_ranges.as_ref()?.get(&f)?.clone(),
+        Step::InClause(i) => match &tc.st.def_id(f).and_then(|x| tc.st.definition(x))?.the_def {
+            Defn::Function(fd) => fd.clauses.get(*i as usize)?.full_range.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let span = |r: &agda_syntax::position::Range| -> Option<(agda_syntax::position::SrcFile, u32, u32)> {
+        Some((r.file(), r.start()?.pos, r.end()?.pos))
+    };
+    let (rf, rs, re) = span(&region)?;
+    let mut at: Vec<((u32, u32), agda_syntax::position::Range)> = Vec::new();
+    for r in tc.st.printing.def_occurrences.as_ref()?.get(&d)? {
+        if let Some((f, s, e)) = span(r) {
+            if f == rf && s >= rs && e <= re && !at.iter().any(|(p, _)| *p == (s, e)) {
+                at.push(((s, e), r.clone()));
+            }
+        }
+    }
+    at.sort_by_key(|(p, _)| *p);
+    if o.ordinal == 0 {
+        return None;
+    }
+    // Which of the written places: in a clause, the `ordinal`-th.  In a
+    // constructor's declaration the traversal meets the argument types
+    // (`ConArgType`) and the target's indices (`IndArgType`), each counted
+    // apart, and not the target's own head, which is written between the
+    // two when it is the data type `d` itself.
+    let (index, expected) = match region_step {
+        Step::InClause(_) | Step::InDefOf(_) => {
+            (o.ordinal as usize - 1, g.occurrence_count(d, (f, region_step)) as usize)
+        }
+        Step::ConArgType(c) | Step::IndArgType(c) => {
+            let args = g.occurrence_count(d, (f, Step::ConArgType(c))) as usize;
+            let indices = g.occurrence_count(d, (f, Step::IndArgType(c))) as usize;
+            // A record's target is not written: its constructor's type is
+            // made from the fields.
+            let head = usize::from(d == f && !record);
+            let index = match region_step {
+                Step::ConArgType(_) => o.ordinal as usize - 1,
+                _ => args + head + o.ordinal as usize - 1,
+            };
+            (index, args + head + indices)
+        }
+        _ => return None,
+    };
+    if std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
+        eprintln!(
+            "positivity_occurrence_range: {} at {index} of {expected} met, {} written",
+            tc.st.terms.qname(d),
+            at.len()
+        );
+    }
+    if expected != at.len() {
+        return None;
+    }
+    at.get(index).map(|(_, r)| r.clone())
 }
 
 /// The `IsRecord`/`IsData` half of upstream's `isDatatype`: `Some(true)` for a
@@ -2561,6 +2713,11 @@ fn check_record_recursion(
     // that case raises instead.
     let recursion = match verdict {
         Positivity::StrictlyPositive { .. } => positivity::record_recursion(verdict),
+        // `Just loop` from the positivity arm: `loop <= JustPos`, so the
+        // ladder's first case (`o <= StrictPos`).
+        Positivity::NotStrictlyPositive { loop_occurrence, .. } if g.is_complete() => {
+            positivity::record_recursion(&Positivity::StrictlyPositive { loop_occurrence: *loop_occurrence })
+        }
         Positivity::NotChecked { .. } if g.is_complete() => {
             let loop_occurrence =
                 g.transitive_occurrence(Node::DefNode(q), Node::DefNode(q));

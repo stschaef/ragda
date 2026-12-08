@@ -137,9 +137,18 @@ pub(crate) fn restore_scope(tc: &mut Tc<'_>, saved: ScopeState) {
 #[inline]
 pub(crate) fn local_scope<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<R>) -> TCM<R> {
     let saved = tc.st.saved_scope();
+    // The scope an interaction load prints in (`DisplaySites::current`) is
+    // `getScope` too: put back with the rest.  Without it a warning raised
+    // after a constructor's type was checked was printed in that type's
+    // scope (inside the data type's module, its constructors not yet bound:
+    // `test/Fail/Negative1`'s `NotStrictlyPositive`).
+    let display = tc.st.display.as_deref().map(|d| d.current);
     let r = crate::error_pretty::local_display_scope(tc, k);
     if r.is_ok() {
         tc.st.swap_scope(saved);
+        if let (Some(c), Some(d)) = (display, tc.st.display.as_deref_mut()) {
+            d.current = c;
+        }
     }
     r
 }

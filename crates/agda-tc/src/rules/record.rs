@@ -194,6 +194,9 @@ pub fn check_rec_def(
     check_decl: CheckDecl<'_>,
 ) -> TCM<()> {
     let qid = tc.st.terms.intern_qname(name.clone());
+    if let Some(rs) = tc.st.printing.def_name_ranges.as_mut() {
+        rs.insert(qid, agda_syntax::position::HasRange::range(name));
+    }
     // `CheckRecDef (getRange name) …` (`Rules/Record.hs:91`).
     let nr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(name));
     tc.trace_call_ranged(Call::CheckRecDef(qid), nr, |tc| {
@@ -446,6 +449,17 @@ fn check_rec_body(
         a::RecordConName::FreshRecCon(c) => (false, c),
     };
     let con_qid = tc.st.terms.intern_qname(con_name.clone());
+    // The record constructor's argument types are the fields' types, written
+    // in the record's declarations: the part of the source a
+    // `NotStrictlyPositive` occurrence in its type was written in
+    // (`PrintSites::constructor_ranges`).
+    if let Some(rs) = tc.st.printing.constructor_ranges.as_mut() {
+        let r = body.iter().fold(agda_syntax::position::Range::None, |acc, d| {
+            acc.fuse(&agda_syntax::position::HasRange::range(*d))
+        });
+        rs.insert(con_qid, r.clone());
+        rs.insert(qid, r);
+    }
 
     // `patCopat`: the `pattern` directive switches on pattern matching for
     // no-eta-equality records; the default is copattern matching.
