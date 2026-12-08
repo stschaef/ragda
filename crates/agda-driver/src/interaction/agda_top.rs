@@ -275,7 +275,20 @@ fn run_catching_panics(
         Ok(h) => std::panic::set_hook(h),
         Err(shared) => std::panic::set_hook(Box::new(move |info| shared(info))),
     }
-    r.map_err(|_| LAST_PANIC.with(|p| p.borrow_mut().take()).unwrap_or_else(|| "panicked".to_owned()))
+    // The message is the payload's own, which `catch_unwind` hands back;
+    // the hook (process-wide, so another thread may have replaced it in the
+    // meantime) contributes only the location, when it saw this panic.
+    r.map_err(|payload| {
+        let msg = payload
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".to_owned());
+        match LAST_PANIC.with(|p| p.borrow_mut().take()) {
+            Some(recorded) if recorded.ends_with(&msg) => recorded,
+            _ => format!("panicked: {msg}"),
+        }
+    })
 }
 
 /// `mimicGHCi`: the Emacs frontend on stdin/stdout.
