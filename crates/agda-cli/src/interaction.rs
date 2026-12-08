@@ -404,6 +404,7 @@ impl FileLoader for PipelineLoader {
         let _ = crate::warnings::take_interaction_warnings();
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_scope_error_range();
+        let _ = crate::pipeline::take_scope_failure_highlighting();
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_interaction_error_warnings();
         #[cfg(all(feature = "scope", feature = "typecheck"))]
@@ -438,6 +439,7 @@ impl FileLoader for PipelineLoader {
                     highlighting: crate::typecheck::take_highlighting(),
                     warnings,
                     error_range,
+                    warning_highlighting: crate::pipeline::take_scope_failure_highlighting(),
                     pragma_status,
                 }
             }

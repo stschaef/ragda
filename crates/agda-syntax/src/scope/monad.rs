@@ -893,6 +893,11 @@ pub enum ScopeWarning {
     /// nothing a reader here needs.  Every constructor site cites the
     /// `Pretty/Warning.hs` line it transcribes.
     Rendered(Range, &'static str, Box<str>),
+    /// A [`ScopeWarning::Rendered`] import-directive warning whose
+    /// `warningHighlighting` is `foldMap deadcodeHighlighting xs`
+    /// (`Interaction/Highlighting/Generate.hs:450-481`): the ranges of the
+    /// `xs` its payload names, in order.
+    RenderedDeadcode(Range, &'static str, Box<str>, Vec<Range>),
     /// `SafeFlagPostulate x`: a `postulate` — or a let-bound axiom — written
     /// under `--safe` in a module that is not one of Agda's own builtins.
     ///
@@ -2867,16 +2872,18 @@ impl<'a> ScopeM<'a> {
                 } => {
                     // `setCurrentRange rng $ warning $ ModuleDoesntExport m …`
                     // (`Scope/Monad.hs:889-891`): at the directive's range.
+                    let missing_ranges: Vec<Range> = missing.iter().map(HasRange::range).collect();
                     let msg = module_doesnt_export_message(
                         m,
                         names_in_scope,
                         modules_in_scope,
                         missing.into_vec(),
                     );
-                    self.warn(ScopeWarning::Rendered(
+                    self.warn(ScopeWarning::RenderedDeadcode(
                         dir.range.clone(),
                         "ModuleDoesntExport",
                         msg.into(),
+                        missing_ranges,
                     ));
                 }
                 // `warning . DuplicateUsing` (`Scope/Monad.hs:988`), at
@@ -2889,7 +2896,8 @@ impl<'a> ScopeM<'a> {
                         .collect::<Vec<_>>()
                         .join(" ");
                     let r = self.call_range();
-                    self.warn(ScopeWarning::Rendered(r, "DuplicateUsing", msg.into()));
+                    let xs = xs.iter().map(HasRange::range).collect();
+                    self.warn(ScopeWarning::RenderedDeadcode(r, "DuplicateUsing", msg.into(), xs));
                 }
                 // `warning . UselessHiding` (`Scope/Monad.hs:999`), at
                 // `envRange`.  `Pretty/Warning.hs:293-295`:
@@ -2902,11 +2910,32 @@ impl<'a> ScopeM<'a> {
                         .collect::<Vec<_>>()
                         .join("; ");
                     let r = self.call_range();
-                    self.warn(ScopeWarning::Rendered(
+                    self.warn(ScopeWarning::RenderedDeadcode(
                         r,
                         "UselessHiding",
                         format!("Ignoring names in `hiding' directive: {names}").into(),
+                        xs.iter().map(HasRange::range).collect(),
                     ));
+                }
+                // `warning $ ClashesViaRenaming nm xs` (`Scope/Monad.hs:928-931`),
+                // at `envRange`.  `Pretty/Warning.hs:271-275`:
+                //   fsep $ concat
+                //     [ [ case nm of NameNotModule -> "Name"; ModuleNotName -> "Module" ]
+                //     , pwords "clashes introduced by `renaming':"
+                //     , map prettyTCM $ Fold.toList xs ]
+                ImportDirectiveProblem::ClashesViaRenaming(nm, xs) => {
+                    let what = match nm {
+                        crate::scope::base::NameOrModule::NameNotModule => "Name",
+                        crate::scope::base::NameOrModule::ModuleNotName => "Module",
+                    };
+                    let msg = [what.to_owned(), "clashes introduced by `renaming':".to_owned()]
+                        .into_iter()
+                        .chain(xs.iter().map(ToString::to_string))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let r = self.call_range();
+                    let xs = xs.iter().map(HasRange::range).collect();
+                    self.warn(ScopeWarning::RenderedDeadcode(r, "ClashesViaRenaming", msg.into(), xs));
                 }
                 p => self.warn(ScopeWarning::ImportDirective(Box::new(p))),
             }

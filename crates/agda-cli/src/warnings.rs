@@ -215,7 +215,7 @@ pub fn named(w: &ScopeWarning) -> Named {
             message: useless_message(name).to_owned(),
             context: None,
         },
-        ScopeWarning::Rendered(r, name, message) => Named {
+        ScopeWarning::Rendered(r, name, message) | ScopeWarning::RenderedDeadcode(r, name, message, _) => Named {
             deferred: false,
             name,
             range: r.clone(),
@@ -314,35 +314,27 @@ fn import_directive_name(p: &agda_syntax::scope::base::ImportDirectiveProblem) -
     }
 }
 
-/// Name, range and body for one [`ImportDirectiveProblem`].
+/// Name, range and body for an [`ImportDirectiveProblem`] that still reaches
+/// the reporting boundary as one.
 ///
-/// # Only one of the seven is complete, and the other six say so
+/// `ModuleDoesntExport`, `DuplicateUsing`, `UselessHiding` and
+/// `ClashesViaRenaming` no longer do: `apply_import_directive_m` raises them
+/// already rendered, at the range upstream's `warning` reads (`eRange`, or the
+/// directive's own `rng` under `setCurrentRange` for `ModuleDoesntExport`,
+/// `Scope/Monad.hs:923`), with their bodies (`Pretty/Warning.hs:272`, `:293`,
+/// `:377`, `:389`) and the ranges their deadcode highlighting covers
+/// ([`ScopeWarning::RenderedDeadcode`]).  `RepeatedNamesInImportDirective` and
+/// `DuplicateImports` are never warnings (both are `typeError` upstream and
+/// `ScopeError::BadImportDirective` here).
 ///
-/// Upstream gets the range for most of these from `viewTC eRange` — the
-/// ambient `setCurrentRange`, which for `applyImportDirectiveM`'s warnings is
-/// the enclosing declaration — and this port does not carry the scope
-/// checker's current range out to the reporting boundary.  So six of the seven
-/// print with no range and no body, and are listed here rather than guessed
-/// at:
-///
-/// | name | what the body needs | what the range needs |
-/// | --- | --- | --- |
-/// | `ModuleDoesntExport` | the missing names, plus `didYouMean` suggestions over the names in scope (`Pretty/Warning.hs:377`) | `ImportDirective`'s own `rng`, via `setCurrentRange` (`Scope/Monad.hs:923`) |
-/// | `DuplicateUsing` | the duplicated names (`:389`) | `eRange` |
-/// | `UselessHiding` | the useless names, `;`-punctuated (`:293`) | `eRange` |
-/// | `RepeatedNamesInImportDirective`, `DuplicateImports` | never warnings — both are `typeError` upstream and `ScopeError::BadImportDirective` here | — |
-/// | `ClashesViaRenaming` | the clashing names (`:272`) | `eRange` |
-///
-/// `FixityInRenamingModule` is the one that is complete, and it is complete
-/// *because* its payload carries what it needs: `checkNoFixityInRenamingModule`
-/// collects the ranges of the offending fixity annotations, so neither the
-/// range nor the body depends on the ambient state.  Its body is constant
+/// `FixityInRenamingModule` is complete here because its payload carries
+/// what it needs: `checkNoFixityInRenamingModule` collects the ranges of the
+/// offending fixity annotations, and its body is constant
 /// (`Pretty/Warning.hs:391`: `fsep $ pwords "Modules do not have fixity"`).
+/// Anything else prints its header alone, with no range: an empty body is
+/// visibly short where a guessed one could be wrong.
 ///
-/// The empty bodies are not a placeholder to be filled with something
-/// plausible: `scripts/score.sh` compares whole transcripts, so a body that
-/// named the wrong names would *credit* a case while being false.  An empty
-/// body prints the header alone, which is visibly short.
+/// [`ScopeWarning::RenderedDeadcode`]: agda_syntax::scope::monad::ScopeWarning::RenderedDeadcode
 fn import_directive_rendered(
     p: &agda_syntax::scope::base::ImportDirectiveProblem,
 ) -> (&'static str, Range, String) {
@@ -832,7 +824,25 @@ pub fn scope_warning_highlighting(
                 | "EmptyMutual" | "EmptyPostulate" | "EmptyPrimitive" | "EmptyPrivate"
                 | "EmptyGeneralize" | "EmptyField" | "EmptyPolarityPragma"
                 | "UselessAbstract" | "UselessInstance" | "UselessMacro"
-                | "UselessPrivate" => vec![(n.range.continuous(), other(OtherAspect::Deadcode))],
+                | "UselessPrivate" | "NotAllowedInMutual" | "DivergentModalityInClause"
+                | "UselessImport" | "InvalidCatchallPragma" | "InvalidEtaEqualityPragma"
+                | "InvalidNoPositivityCheckPragma" | "InvalidNoUniverseCheckPragma"
+                | "InvalidTerminationCheckPragma" | "InvalidCoverageCheckPragma"
+                | "InvalidConstructorBlock" | "InvalidDataOrRecDefParameter"
+                | "InvalidTacticAttribute" => vec![(n.range.continuous(), other(OtherAspect::Deadcode))],
+                // `cosmeticProblemHighlighting w`: `continuousPerLine`
+                // (`Generate.hs:689-693`).
+                "OpenImportAbstract" | "OpenImportPrivate" => {
+                    vec![(n.range.continuous_per_line(), other(OtherAspect::CosmeticProblem))]
+                }
+                // `errorWarningHighlighting w`: `continuousPerLine`
+                // (`Generate.hs:418`).
+                "SafeFlagInjective" | "SafeFlagNoCoverageCheck" | "SafeFlagNoPositivityCheck"
+                | "SafeFlagNoUniverseCheck" | "SafeFlagNonTerminating" | "SafeFlagPolarity"
+                | "SafeFlagTerminating" | "PragmaCompiled" | "UnknownNamesInFixityDecl"
+                | "UnknownNamesInPolarityPragmas" => {
+                    vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))]
+                }
                 // `mempty`.
                 "HiddenGeneralize" | "UnknownFixityInMixfixDecl"
                 | "PolarityPragmasButNotPostulates" | "PragmaNoTerminationCheck" => Vec::new(),
@@ -844,6 +854,43 @@ pub fn scope_warning_highlighting(
                 x => return Err(format!("highlighting the warning {x} is not ported")),
             },
             ScopeWarning::Fixity(_) if n.name == "UnknownFixityInMixfixDecl" => Vec::new(),
+            // `errorWarningHighlighting w` (`Generate.hs:561-565`).
+            ScopeWarning::Useless(..)
+                if matches!(
+                    n.name,
+                    "HiddenNotInArgumentPosition"
+                        | "InstanceNotInArgumentPosition"
+                        | "MacroInLetBindings"
+                        | "AbstractInLetBindings"
+                        | "IllegalDeclarationInDataDefinition"
+                ) =>
+            {
+                vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))]
+            }
+            // `UnknownNamesInFixityDecl{} -> errorWarningHighlighting w`, and
+            // likewise for the polarity pragmas (`Generate.hs:623-624`).
+            ScopeWarning::Fixity(_)
+                if matches!(n.name, "UnknownNamesInFixityDecl" | "UnknownNamesInPolarityPragmas") =>
+            {
+                vec![(n.range.continuous_per_line(), other(OtherAspect::ErrorWarning))]
+            }
+            // `ModuleDoesntExport _ _ _ xs`, `DuplicateUsing xs`,
+            // `UselessHiding xs`, `ClashesViaRenaming _ xs`:
+            // `foldMap deadcodeHighlighting xs`, each `continuous`.
+            ScopeWarning::RenderedDeadcode(_, _, _, xs) => {
+                xs.iter().map(|r| (r.continuous(), other(OtherAspect::Deadcode))).collect()
+            }
+            // `FixityInRenamingModule rs -> foldMap deadcodeHighlighting rs`.
+            ScopeWarning::ImportDirective(p)
+                if matches!(**p, agda_syntax::scope::base::ImportDirectiveProblem::FixityInRenamingModule(_)) =>
+            {
+                match &**p {
+                    agda_syntax::scope::base::ImportDirectiveProblem::FixityInRenamingModule(rs) => {
+                        rs.iter().map(|r| (r.continuous(), other(OtherAspect::Deadcode))).collect()
+                    }
+                    _ => unreachable!(),
+                }
+            }
             // `UserWarning{} -> mempty`, `DeprecationWarning{} -> mempty`,
             // `LibraryWarning{} -> mempty` (`Generate.hs:507-509`).
             _ if matches!(n.name, "UserWarning" | "DeprecationWarning" | "LibraryWarning") => Vec::new(),

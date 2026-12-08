@@ -166,6 +166,13 @@ pub enum LoadResult {
         /// before type checking (a scope error): the header prints only its
         /// outer bounds, and `errorHighlighting` paints each interval.
         error_range: Option<Range>,
+        /// For a load that stopped before type checking: `highlightWarning`
+        /// of each warning raised before the error, one builder each, printed
+        /// as raised; `Err` when one's highlighting is not ported.  `None`
+        /// when the loader does not say.
+        warning_highlighting: Option<
+            Result<Vec<Vec<(Range, agda_syntax::common::aspect::Aspects)>>, String>,
+        >,
         /// `optShowImplicit`/`optShowIrrelevant` of the file's own pragma
         /// options, when the load got as far as reading them: `handleErr`'s
         /// status reads `stPragmaOptions` of the failed state.
@@ -911,16 +918,18 @@ impl Session {
 
     /// `wantBufferHighlighting`: `Just <$> useSession lensModuleToSource`
     /// unless `--color=never`.  The map is the loaded module's files (every
-    /// module a printed name can be defined in); with no loaded module
-    /// there is no map, and the info buffer is not annotated.
+    /// module a printed name can be defined in).  With no loaded module
+    /// (a load that failed) it is the session's own map: upstream annotates
+    /// an error's info buffer all the same, and what this port annotates
+    /// there (diagnostic headers) links to no definition site.
     pub fn buffer_highlighting_map(&self) -> Option<ModuleToSource> {
         if !self.buffer_highlighting {
             return None;
         }
-        let files = self.loaded.as_ref()?.0.module_files();
-        if files.is_empty() {
-            return None;
-        }
+        let Some(loaded) = self.loaded.as_ref() else {
+            return Some(self.module_to_source.clone());
+        };
+        let files = loaded.0.module_files();
         let mut m = self.module_to_source.clone();
         for (module, path) in files {
             m.insert(module, path);
@@ -1529,14 +1538,21 @@ impl Session {
             // gets there), then `handleErr`'s `convert $ errorHighlighting e
             // <> computeUnsolvedInfo` (`InteractionTop.hs:218-245`) in place
             // of its empty highlighting.
-            LoadResult::Rejected { message, jump_to, highlighting, warnings, error_range, pragma_status }
-                if highlighting_on =>
+            LoadResult::Rejected {
+                message,
+                jump_to,
+                highlighting,
+                warnings,
+                error_range,
+                warning_highlighting,
+                pragma_status,
+            } if highlighting_on =>
             {
                 // `typeCheckMain` starts from the command line's options
                 // and sets the file's from its pragmas.
                 let flags = pragma_status
                     .unwrap_or((self.state.show_implicit_arguments, self.state.show_irrelevant_arguments));
-                match self.rejected_highlighting(file, &message, highlighting, error_range) {
+                match self.rejected_highlighting(file, &message, highlighting, error_range, warning_highlighting) {
                     Ok((chunks, info)) => {
                         out.extend(chunks);
                         out.extend(self.handle_err_with(message, warnings, jump_to, info, Some(flags)));
@@ -1787,6 +1803,9 @@ impl Session {
         message: &str,
         log: Option<agda_tc::interaction::highlighting::HighlightLog>,
         raised_at: Option<Range>,
+        warning_highlighting: Option<
+            Result<Vec<Vec<(Range, agda_syntax::common::aspect::Aspects)>>, String>,
+        >,
     ) -> Result<(Vec<Response>, HighlightingInfo), String> {
         // Nothing logged: the load stopped before type checking began, on a
         // parse or scope error.  Upstream scope-checks the whole module
@@ -1814,7 +1833,26 @@ impl Session {
                 // `errorHighlighting'` of `noRange` is empty.
                 None => Vec::new(),
             };
-            return Ok((Vec::new(), Self::convert_builder(&items)));
+            // `highlightWarning` printed each warning's highlighting as the
+            // scope checker raised it.
+            let chunks = match warning_highlighting {
+                Some(Err(why)) => return Err(why),
+                Some(Ok(ws)) => ws
+                    .iter()
+                    .map(|w| Self::convert_builder(w))
+                    .filter(|info| !info.is_empty())
+                    .map(|info| {
+                        Response::Resp_HighlightingInfo(
+                            info,
+                            RemoveTokenBasedHighlighting::KeepHighlighting,
+                            self.highlighting_method,
+                            self.module_to_source.clone(),
+                        )
+                    })
+                    .collect(),
+                None => Vec::new(),
+            };
+            return Ok((chunks, Self::convert_builder(&items)));
         }
         // The type checker stopped on the error: an error raised outside the
         // declarations is not this path.
@@ -2862,6 +2900,7 @@ mod tests {
                 highlighting: None,
                 warnings: Vec::new(),
                 error_range: None,
+                warning_highlighting: None,
                 pragma_status: None,
             }
         }
