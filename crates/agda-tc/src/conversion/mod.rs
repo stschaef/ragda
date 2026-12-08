@@ -468,6 +468,20 @@ pub fn add_conversion_context<T>(
             | TypeError::UnequalTypes { zip: ConvZip::Floating(fs), .. } = &mut d.kind
             {
                 fs.push(frame);
+                // `catchConversionContext` rebuilds the error's closure here
+                // (`buildClosure`), keeping only the old `eCall`: the error's
+                // `envRange` becomes this frame's.  So a sort mismatch under
+                // `CheckMetaSolution (getRange mvar)` is reported where the
+                // enclosing comparison ran, not at the meta (`test/Fail/Issue659`).
+                // A range this port does not compute here keeps the old one.
+                let cold = tc.error_cold_range();
+                if !matches!(tc.st.side.range(cold), agda_syntax::position::Range::None) {
+                    d.range = cold;
+                } else if let Ok(r) = tc.env_range() {
+                    if !matches!(r, agda_syntax::position::Range::None) {
+                        d.range = tc.st.side.intern_range(r);
+                    }
+                }
             }
             Err(TCErr::TypeError(d))
         }
