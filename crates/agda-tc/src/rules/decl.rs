@@ -319,6 +319,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
                 dd.positivity_check,
                 TerminationCheckMode::Check,
                 std::slice::from_ref(d),
+                None,
             )
         }
         a::Declaration::RecDef(r) if tc.env.cold.mutual_block.is_none() => {
@@ -327,6 +328,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
                 r.positivity_check,
                 TerminationCheckMode::Check,
                 std::slice::from_ref(d),
+                None,
             )
         }
         // `A.FunDef` is `impossible` upstream for the same reason, and it needs
@@ -353,6 +355,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
             common::PositivityCheck::YesPositivityCheck,
             TerminationCheckMode::Check,
             std::slice::from_ref(d),
+            None,
         ),
         // `A.UnquoteDef` is `impossible` outside a mutual block too: the
         // nicifier puts it beside its signature.  Should one arrive bare, it
@@ -363,6 +366,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
             common::PositivityCheck::YesPositivityCheck,
             TerminationCheckMode::Check,
             std::slice::from_ref(d),
+            None,
         ),
 
         // A declaration with no undo scope of its own in [`check_decl_body`]
@@ -1567,6 +1571,7 @@ pub fn check_mutual(tc: &mut Tc<'_>, m: &a::decl::Mutual) -> TCM<()> {
                 m.info.positivity_check,
                 termination_mode(&m.info.termination_check),
                 m.decls.as_slice(),
+                Some(agda_syntax::position::HasRange::range(&m.info)),
             )
         },
     )
@@ -1601,12 +1606,16 @@ fn termination_mode(t: &common::TerminationCheck<a::name::Name>) -> TerminationC
 /// of the block.  The nicifier has already folded each member's own pragma
 /// into it (`combine_positivity_checks`), which is why one flag suffices here
 /// where upstream reads `dataPositivityCheck` per definition.  `tcheck` is
-/// `Info.mutualTerminationCheck mi`, folded the same way.
+/// `Info.mutualTerminationCheck mi`, folded the same way.  `range` is the
+/// declaration's own for an explicit `mutual` block (its `MutualInfo`'s,
+/// which `checkDecl`'s `setCurrentRange d` installs); otherwise the
+/// declarations'.
 fn check_mutual_block(
     tc: &mut Tc<'_>,
     pc: common::PositivityCheck,
     tcheck: TerminationCheckMode,
     ds: &[a::Declaration],
+    range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
     // `inMutualBlock`: "Don't create a new mutual block if we're already
     // inside one."  The enclosing block's `mutualChecks` covers these names
@@ -1622,7 +1631,7 @@ fn check_mutual_block(
     // One undo scope around the block and its final checks, for an error
     // raised outside every member's own scope (a constraint woken by
     // `check_solved`, `mutual_checks`): see [`render_on_error`].
-    render_on_error(tc, ds.len() > 1, |tc| check_mutual_block_(tc, pc, tcheck, ds))
+    render_on_error(tc, ds.len() > 1, |tc| check_mutual_block_(tc, pc, tcheck, ds, range.clone()))
 }
 
 /// [`check_mutual_block`] outside any block.
@@ -1631,6 +1640,7 @@ fn check_mutual_block_(
     pc: common::PositivityCheck,
     tcheck: TerminationCheckMode,
     ds: &[a::Declaration],
+    range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
     let block = tc.st.new_mutual_block();
     // Until this block's own `mutualChecks` start, a member whose clauses
@@ -1656,8 +1666,10 @@ fn check_mutual_block_(
     // `whenJust finalChecks \ theMutualChecks -> ... theMutualChecks`.
     // The range of the block, for the warnings its checks record: upstream's
     // `envRange` there is the declaration's (`checkDecl`'s `setCurrentRange d`).
-    let block_range = ds.iter().fold(agda_syntax::position::Range::None, |acc, d| {
-        acc.fuse(&agda_syntax::position::HasRange::range(d))
+    let block_range = range.unwrap_or_else(|| {
+        ds.iter().fold(agda_syntax::position::Range::None, |acc, d| {
+            acc.fuse(&agda_syntax::position::HasRange::range(d))
+        })
     });
     let r = mutual_checks(tc, pc, tcheck, block, Some(block_range));
     if r.is_err() && std::env::var_os("RAGDA_DECL_DEBUG").is_some() { eprintln!("DECLDEBUG   (in mutual_checks)"); }

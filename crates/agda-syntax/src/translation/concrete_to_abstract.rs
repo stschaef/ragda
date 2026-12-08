@@ -5709,6 +5709,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
 
         // See [`mutual_termination_check`] just below `to_abstract_decl`.
         ND::NiceMutual(kwr, m) => {
+            let range = m.decls.iter().fold(kwr.range(), |acc, d| acc.fuse(&d.range()));
             let mut ds = Vec::new();
             for d in m.decls {
                 if let Some(d) = to_abstract_decl(sm, d)? {
@@ -5735,7 +5736,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                         termination_check: mutual_termination_check(m.term_check),
                         coverage_check: m.cov_check,
                         positivity_check: m.pos_check,
-                        range: kwr.range(),
+                        range,
                     },
                     decls,
                 }))],

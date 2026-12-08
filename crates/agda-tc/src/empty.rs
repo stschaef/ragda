@@ -86,15 +86,29 @@ const MAX_ITEMS: usize = 10_000;
 /// the end of the declaration, and `rules::decl::check_solved` rejects it: the
 /// absurd pattern is never taken on trust.  A refusal stays a refusal.
 pub fn ensure_empty_type(tc: &mut Tc<'_>, t: Type) -> TCM<()> {
-    match check_empty_type(tc, t)? {
+    let r = check_empty_type(tc, t)?;
+    ensure_empty_answer(tc, None, t, r)
+}
+
+/// `ensureEmptyType`'s `failure`, given `checkEmptyType`'s answer `r`; a
+/// constraint it posts is posted at `at` when given.
+fn ensure_empty_answer(
+    tc: &mut Tc<'_>,
+    at: Option<crate::monad::base::CallRange>,
+    t: Type,
+    r: Result<(), NonEmpty>,
+) -> TCM<()> {
+    match r {
         Ok(()) => Ok(()),
         Err(NonEmpty::DontKnow(u)) => {
             let t = tc.st.terms.promote_ty(t);
-            crate::constraints::add_constraint(
-                tc,
-                u,
-                crate::monad::state::Constraint::IsEmpty(t),
-            )
+            let post = |tc: &mut Tc<'_>| {
+                crate::constraints::add_constraint(tc, u, crate::monad::state::Constraint::IsEmpty(t))
+            };
+            match at {
+                Some(at) => tc.trace_range(at, post),
+                None => post(tc),
+            }
         }
         Err(NonEmpty::Refuse(why)) => Err(TCErr::NotImplemented(why)),
         Err(NonEmpty::Fail) => {
@@ -102,6 +116,15 @@ pub fn ensure_empty_type(tc: &mut Tc<'_>, t: Type) -> TCM<()> {
             crate::rules::type_error(tc, crate::monad::base::TypeError::ShouldBeEmpty(t))
         }
     }
+}
+
+/// [`ensure_empty_type`] for an absurd pattern at `r`: `ensureEmptyType r t`
+/// keeps `r` for the `IsEmpty r t` constraint it may post, which this port's
+/// constraint takes from its closure's `envRange`; a `ShouldBeEmpty` it
+/// raises is at the caller's `envRange` (`getRange` of the `TCErr`).
+pub fn ensure_empty_type_at(tc: &mut Tc<'_>, r: crate::monad::base::CallRange, t: Type) -> TCM<()> {
+    let answer = check_empty_type(tc, t)?;
+    ensure_empty_answer(tc, Some(r), t, answer)
 }
 
 /// `isEmptyType` (`Empty.hs:61`): `isRight <$> checkEmptyType`.

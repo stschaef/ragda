@@ -1346,8 +1346,11 @@ fn check_let_pat_bind<R>(
     };
     // The LHS check, returning what the continuation needs to Γ (see the
     // deviation note).
+    // `CheckPattern p EmptyTel t`: the expanded pattern's range.
+    let call_range = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&p0[0].thing.thing));
     let (tel, pat, names, asb) = crate::rules::lhs::check_left_hand_side_mf(
         tc,
+        call_range,
         crate::rules::lhs::LetOrClause::LetLHS,
         &p0,
         t0,
@@ -2294,7 +2297,9 @@ fn split_implicit_binder_t(
         };
         // `NoSuchName x` / `BadImplicits` → `typeError WrongHidingInLHS`.
         let Some(k) = found else {
-            return type_error(tc, TypeError::WrongHidingInLHS);
+            // `setCurrentRange narg` (`Implicit.hs:61`).
+            let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&narg.thing.thing));
+            return tc.trace_range(r, |tc| type_error(tc, TypeError::WrongHidingInLHS));
         };
         k
     };

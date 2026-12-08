@@ -2582,7 +2582,9 @@ fn build_with_clause(
     // Agda issue #7759: "if the lhs is just an ellipsis, we can slip through
     // the cracks", so the count is enforced here as well as in the collector.
     if wps0.len() < bw.n {
-        return crate::rules::type_error(tc, TypeError::TooFewPatternsInWithClause);
+        // `setCurrentRange lhs`.
+        let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&c.lhs));
+        return tc.trace_range(r, |tc| crate::rules::type_error(tc, TypeError::TooFewPatternsInWithClause));
     }
 
     // `ps0 = map (updateNamedArg fromWithP) wps0`

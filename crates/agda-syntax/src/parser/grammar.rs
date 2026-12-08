@@ -239,11 +239,18 @@ pub struct Parser<S: TokenSource> {
     ahead: VecDeque<Token>,
     /// `True` once the lexer has produced `TokEOF`.
     at_eof: bool,
+    /// While a production this parser reads ahead of is reduced, the start
+    /// of the token Happy would have as its lookahead there: `parseError`
+    /// reports at it ([`Parser::reducing_before`]).
+    reduce_pos: Option<Position>,
 }
 
 impl<S: TokenSource> ParseCtx for Parser<S> {
     fn parse_error_msg(&mut self, msg: String) -> ParseError {
-        self.src.error(msg)
+        match self.reduce_pos {
+            Some(p) => self.src.error_at(p, msg),
+            None => self.src.error(msg),
+        }
     }
     fn parse_error_at_msg(&mut self, pos: Position, msg: String) -> ParseError {
         self.src.error_at(pos, msg)
@@ -276,24 +283,6 @@ impl<S: TokenSource> BracketCtx for Parser<S> {
 /* Token utilities                                                            */
 /* -------------------------------------------------------------------------- */
 
-/// The interval of a token, or `None` for the tokens that have none.
-fn token_interval(t: &Token) -> Option<Interval> {
-    match t {
-        Token::TokKeyword(_, i)
-        | Token::TokSymbol(_, i)
-        | Token::TokId(i, _)
-        | Token::TokString(i, _)
-        | Token::TokTeX(i, _)
-        | Token::TokMarkup(i, _)
-        | Token::TokComment(i, _)
-        | Token::TokEOF(i) => Some(*i),
-        Token::TokQId(parts) => parts.first().map(|p| p.0),
-        Token::TokQual_(q) => q.parts.first().map(|p| p.0).or(Some(q.keyword)),
-        Token::TokLiteral(l) => l.range.to_interval(),
-        Token::TokDummy => None,
-    }
-}
-
 impl<S: TokenSource> Parser<S> {
     /// Build a parser over a token source.
     pub fn new(src: S) -> Parser<S> {
@@ -301,6 +290,7 @@ impl<S: TokenSource> Parser<S> {
             src,
             ahead: VecDeque::new(),
             at_eof: false,
+            reduce_pos: None,
         }
     }
 
@@ -355,25 +345,27 @@ impl<S: TokenSource> Parser<S> {
         Ok(self.ahead.pop_front().expect("fill(1) guarantees a token"))
     }
 
-    /// The range of the next token.
-    fn peek_range(&mut self) -> ParseResult<Range> {
-        let f = self.src.src_file();
-        let t = self.peek()?;
-        Ok(match token_interval(t) {
-            Some(i) => Range::interval(f, i),
-            None => Range::None,
-        })
-    }
-
-    /// The position to report an error at: the start of the next token.
-    fn here(&mut self) -> ParseResult<Option<Position>> {
-        Ok(self.peek_range()?.start())
-    }
-
-    /// A parse error at the next token, with a message.
+    /// `parseError msg` in a grammar action: at `parseLastPos`, the start of
+    /// the last token the lexer read that set it (a virtual layout token
+    /// does not), which is the lookahead when that is a real token.
     fn fail<T>(&mut self, msg: impl Into<String>) -> ParseResult<T> {
-        let p = self.here()?;
-        parse_error_at(self, p, msg)
+        let e = self.parse_error_msg(msg.into());
+        Err(e)
+    }
+
+    /// Run `k`, which reduces a production that this parser only gets to
+    /// after reading past the token starting at `at`, with `parseError`
+    /// reporting at `at`, where Happy's lookahead was.
+    fn reducing_before<T>(
+        &mut self,
+        at: Option<Position>,
+        k: impl FnOnce(&mut Self) -> ParseResult<T>,
+    ) -> ParseResult<T> {
+        let new = at.or(self.reduce_pos);
+        let saved = std::mem::replace(&mut self.reduce_pos, new);
+        let r = k(self);
+        self.reduce_pos = saved;
+        r
     }
 
     /// Happy's `happyError = parseError ""`: an error with no message, which
@@ -1041,8 +1033,8 @@ enum GroupBody {
     Let(List1<Declaration>),
     /// `(e)`: an `Expr4`.
     Expr(Expr),
-    /// `(xs : A)`: binders and their type.
-    Typed(Expr, Expr),
+    /// `(xs : A)`: binders, the start of the `:`, and their type.
+    Typed(Expr, Option<Position>, Expr),
 }
 
 impl<S: TokenSource> Parser<S> {
@@ -1835,9 +1827,9 @@ impl<S: TokenSource> Parser<S> {
             Some(e) => self.expr4_tail(ru, e)?,
             None => self.expr4(ru)?,
         };
-        let body = if self.try_sym(Sym::SymColon)?.is_some() {
+        let body = if let Some(colon) = self.try_sym(Sym::SymColon)? {
             let t = self.expr(ru)?;
-            GroupBody::Typed(e, t)
+            GroupBody::Typed(e, Some(colon.start), t)
         } else {
             GroupBody::Expr(e)
         };
@@ -1994,13 +1986,14 @@ impl<S: TokenSource> Parser<S> {
                 }
                 return Ok(TypedBinding::TLet(open.fuse(&close), ds));
             }
-            GroupBody::Typed(binders, ty) => {
-                let bs = match kind {
+            GroupBody::Typed(binders, colon, ty) => {
+                // Happy reduces the binders with the `:` as lookahead.
+                let bs = self.reducing_before(colon, |p| match kind {
                     // `TBindWithHiding : BIdsWithHiding ':' Expr`
-                    GroupKind::Paren => self.bids_with_hiding(binders)?,
+                    GroupKind::Paren => p.bids_with_hiding(binders),
                     // `TBind : CommaBIds ':' Expr`
-                    GroupKind::Brace | GroupKind::DoubleBrace => self.comma_bids(binders)?,
-                };
+                    GroupKind::Brace | GroupKind::DoubleBrace => p.comma_bids(binders),
+                })?;
                 let bs = if attrs.is_empty() {
                     bs
                 } else {
@@ -2235,6 +2228,7 @@ impl<S: TokenSource> Parser<S> {
             return Ok(BinderItem::Typed(self.group_as_typed_binding(g, dot)?));
         }
         // A domain-free binding group.
+        let close = g.close.start();
         let GroupBody::Expr(e) = g.body else {
             return self.fail_unexpected();
         };
@@ -2249,11 +2243,12 @@ impl<S: TokenSource> Parser<S> {
                 simple_hole(),
             ))));
         }
-        let bs = match kind {
+        // Happy reduces the binders with the closing bracket as lookahead.
+        let bs = self.reducing_before(close, |p| match kind {
             // `"{{" CommaBIds "}}"`: the absurd case is not allowed.
-            GroupKind::DoubleBrace => Ok(self.comma_bids(e)?),
-            _ => self.comma_bid_and_absurds(e)?,
-        };
+            GroupKind::DoubleBrace => Ok(Ok(p.comma_bids(e)?)),
+            _ => Ok(p.comma_bid_and_absurds(e)?),
+        })?;
         let bs = match bs {
             Err(es) => return Ok(BinderItem::Exprs(es)),
             Ok(bs) => bs,

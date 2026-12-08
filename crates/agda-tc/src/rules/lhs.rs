@@ -318,13 +318,14 @@ pub struct LHSResult {
 /// [`check_left_hand_side_mf`].
 pub fn check_left_hand_side<R>(
     tc: &mut Tc<'_>,
+    call_range: crate::monad::base::CallRange,
     f: QNameId,
     ps: &[NamedArg<a::Pattern>],
     a: Type,
     with: Option<(crate::syntax_internal::SubstId, &[a::ProblemEq])>,
     k: impl FnOnce(&mut Tc<'_>, &LHSResult) -> TCM<R>,
 ) -> TCM<R> {
-    check_left_hand_side_mf(tc, LetOrClause::ClauseLHS(f), ps, a, with, k)
+    check_left_hand_side_mf(tc, call_range, LetOrClause::ClauseLHS(f), ps, a, with, k)
 }
 
 /// `LetOrClause` (`Rules/LHS.hs:101`): "Are we checking a let-pattern or a
@@ -339,9 +340,12 @@ pub enum LetOrClause {
 }
 
 /// [`check_left_hand_side`] with upstream's `LetOrClause` argument spelled
-/// out.
+/// out.  `call_range` is `getRange call` of the call it is traced under:
+/// the left-hand side's for `CheckLHS lhs`, the pattern's for a let's
+/// `CheckPattern p`.
 pub fn check_left_hand_side_mf<R>(
     tc: &mut Tc<'_>,
+    call_range: crate::monad::base::CallRange,
     mf: LetOrClause,
     ps: &[NamedArg<a::Pattern>],
     a: Type,
@@ -352,12 +356,11 @@ pub fn check_left_hand_side_mf<R>(
     // only.  The continuation runs under it here, which only makes rendering
     // refuse more.
     //
-    // `envRange`: the LHS's own range is not computed here, so a meta made
-    // directly under it has an unknown range; the continuation gets the
-    // range the call was entered with back (`traceCallCPS` restores
-    // `eRange` for `ret`), as a closure frame.
+    // `envRange`: the call's range; the continuation gets the range the
+    // call was entered with back (`traceCallCPS` restores `eRange` for
+    // `ret`), as a closure frame.
     let outer = tc.closure_range();
-    crate::error_pretty::opaque_call_ranged(tc, "CheckLHS", crate::monad::base::CallRange::Unknown, |tc| {
+    crate::error_pretty::opaque_call_ranged(tc, "CheckLHS", call_range, |tc| {
         check_left_hand_side_mf_(tc, mf, ps, a, with, move |tc, r| {
             tc.trace_range(crate::monad::base::CallRange::Base(outer), |tc| k(tc, r))
         })
@@ -1027,14 +1030,15 @@ pub(crate) fn insert_implicit_patterns_t(
             } = crate::monad::builtin::path_view(tc, ht)
             else {
                 if pending {
-                    return wrong_hiding_in_lhs(tc);
+                    // `setCurrentRange p` (`Implicit.hs:82`).
+                    return at_pattern(tc, it.peek(), wrong_hiding_in_lhs);
                 }
                 break;
             };
             match it.peek() {
                 None => break,
                 Some(p) if visible(p) => out.push(it.next().expect("peeked")),
-                Some(_) => return wrong_hiding_in_lhs(tc),
+                Some(p) => return at_pattern(tc, Some(p), wrong_hiding_in_lhs),
             }
             let name = match tc.st.terms.view(line) {
                 Term::Lam(_, lb) => lb.name,
@@ -1067,7 +1071,7 @@ pub(crate) fn insert_implicit_patterns_t(
                 Some(p) if visible(p) => out.push(it.next().expect("peeked")),
                 // A hidden pattern against a visible domain: upstream's
                 // `BadImplicits`.
-                Some(_) => return wrong_hiding_in_lhs(tc),
+                Some(p) => return at_pattern(tc, Some(p), wrong_hiding_in_lhs),
             }
         } else {
             // `bareNameWithDefault "_" dom`, not the binder name: they differ
@@ -1155,6 +1159,22 @@ pub(crate) fn try_soft<T>(
 /// `Issue3074`.
 fn wrong_hiding_in_lhs<T>(tc: &mut Tc<'_>) -> TCM<T> {
     crate::rules::type_error(tc, TypeError::WrongHidingInLHS)
+}
+
+/// `setCurrentRange p`, for an error about the pattern `p` (`getRange` of a
+/// `NamedArg` is its pattern's), or the current range when there is none.
+fn at_pattern<T>(
+    tc: &mut Tc<'_>,
+    p: Option<&NamedArg<a::Pattern>>,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+) -> TCM<T> {
+    match p {
+        Some(p) => {
+            let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&p.thing.thing));
+            tc.trace_range(r, k)
+        }
+        None => k(tc),
+    }
 }
 
 /// `useNamesFromPattern`: rename the telescope's binders after the patterns.
@@ -1246,7 +1266,8 @@ fn update_problem_rest(tc: &mut Tc<'_>, st: LHSState) -> TCM<LHSState> {
         for (p, e) in ps.iter().zip(gamma.entries.iter()) {
             let info = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
             if !same_hiding(p, &info) {
-                return wrong_hiding_in_lhs(tc);
+                // `setCurrentRange p` (`ProblemRest.hs:126`).
+                return at_pattern(tc, Some(p), wrong_hiding_in_lhs);
             }
         }
         let tel1 = use_names_from_pattern(tc, &ps[..n], &gamma);
@@ -1668,21 +1689,25 @@ fn check_constructor_args(
     ps: &[NamedArg<a::Pattern>],
     vs: &[(crate::syntax_internal::ArgInfoId, TermId)],
 ) -> TCM<()> {
-    if ps.len() != vs.len() {
-        // `Rules/LHS.hs:245`/`247`: both arms of `checkArgs`' length mismatch
-        // are `WrongNumberOfConstructorArguments (conName c) _ _`, differing
-        // only in the counts they print.  Was a `GenericError` with the counts
-        // spelled into the text, which `agda-cli` will not tag; the three
-        // goldens are `WrongNumberOfConstructorArguments`, `Issue1202` and
-        // `Issue2935`.
-        let q = tc.st.terms.con_head(c).name;
-        return crate::rules::type_error(tc, TypeError::WrongNumberOfConstructorArguments(q));
-    }
+    // Pairwise first: a hiding mismatch before the shorter list ends is
+    // `WrongHidingInLHS` at that pattern.
     for (p, (vi, _)) in ps.iter().zip(vs.iter()) {
         let info = tc.st.terms.arg_info(*vi).clone();
         if !same_hiding(p, &info) {
-            return wrong_hiding_in_lhs(tc);
+            return at_pattern(tc, Some(p), wrong_hiding_in_lhs);
         }
+    }
+    if ps.len() != vs.len() {
+        // `Rules/LHS.hs:245`/`247`: both arms of `checkArgs`' length mismatch
+        // are `WrongNumberOfConstructorArguments (conName c) _ _`, differing
+        // only in the counts they print; too many patterns is raised at the
+        // first extra one.  Was a `GenericError` with the counts spelled into
+        // the text, which `agda-cli` will not tag; the three goldens are
+        // `WrongNumberOfConstructorArguments`, `Issue1202` and `Issue2935`.
+        let q = tc.st.terms.con_head(c).name;
+        return at_pattern(tc, ps.get(vs.len()), |tc| {
+            crate::rules::type_error(tc, TypeError::WrongNumberOfConstructorArguments(q))
+        });
     }
     Ok(())
 }
@@ -2415,12 +2440,17 @@ fn check_lhs(
             .collect();
         let mut first_err: Option<TCErr> = None;
         let mut next: Option<LHSState> = None;
+        // The frame the successful split ran under: its `updateLHSState`
+        // runs under it too (`liftTCM $ updateLHSState …` inside `splitArg`
+        // and `splitRest`).
+        let mut chosen: Option<Result<crate::monad::base::CallRange, NamedArg<a::Pattern>>> = None;
         for k in candidates {
             // `traceCall (CheckPattern p tel a)` (`Rules/LHS.hs:1048`): `getRange p`.
             let pr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&st.eqs[k].pat));
-            match try_soft(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr, |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_arg(tc, mf, &st, k)))) {
+            match try_soft(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr.clone(), |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_arg(tc, mf, &st, k)))) {
                 Ok(s) => {
                     next = Some(s);
+                    chosen = Some(Ok(pr));
                     break;
                 }
                 Err(e) => {
@@ -2454,9 +2484,15 @@ fn check_lhs(
                     "a projection pattern in a let-bound pattern (Rules/LHS.hs:1118)",
                 ));
             };
-            match try_soft(tc, |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_rest(tc, f, &st, &p))) {
+            // `splitRest p = setCurrentRange p $ …` (`Rules/LHS.hs:1091`).
+            match try_soft(tc, |tc| {
+                at_pattern(tc, Some(&p), |tc| {
+                    crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_rest(tc, f, &st, &p))
+                })
+            }) {
                 Ok(s) => {
                     next = Some(s);
+                    chosen = Some(Err(p));
                 }
                 Err(e) => {
                     if matches!(e, TCErr::NotImplemented(_)) {
@@ -2469,7 +2505,16 @@ fn check_lhs(
             }
         }
         match next {
-            Some(s) => st = crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| update_lhs_state(tc, s))?,
+            Some(s) => {
+                let update = |tc: &mut Tc<'_>| {
+                    crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| update_lhs_state(tc, s))
+                };
+                st = match chosen.take() {
+                    Some(Ok(pr)) => crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr, update)?,
+                    Some(Err(p)) => at_pattern(tc, Some(&p), update)?,
+                    None => update(tc)?,
+                };
+            }
             None => return Err(first_err.expect("some attempt failed")),
         }
     }
@@ -4576,11 +4621,14 @@ fn check_pattern_linearity(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<Prob
                     // (`Rules/LHS.hs:543-546`): a comparison that cannot be
                     // decided here is an error, not a constraint a later
                     // meta solution may discharge.
-                    crate::constraints::no_constraints(tc, |tc| {
-                        crate::conversion::equal_type(tc, ty, b)
+                    // `traceCall (CheckPatternLinearityType/Value $
+                    // A.nameConcrete y)`: the repeated occurrence's range.
+                    let yr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(x.un_bind()));
+                    tc.trace_range(yr.clone(), |tc| {
+                        crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_type(tc, ty, b))
                     })?;
-                    crate::constraints::no_constraints(tc, |tc| {
-                        crate::conversion::equal_term(tc, ty, eq.term, v)
+                    tc.trace_range(yr, |tc| {
+                        crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_term(tc, ty, eq.term, v))
                     })?;
                 } else {
                     seen.push((id, eq.term, ty));
@@ -4832,7 +4880,7 @@ fn final_checks
         for eq in &st.eqs {
             no_shadowing_of_constructors(tc, mf, eq)?;
         }
-        let eqs = crate::error_pretty::opaque_call_ranged(tc, "CheckPatternLinearity", crate::monad::base::CallRange::Unknown, |tc| check_pattern_linearity(tc, st.eqs))?;
+        let eqs = crate::error_pretty::opaque_call_ranged(tc, "CheckPatternLinearity", crate::monad::base::CallRange::Inherit, |tc| check_pattern_linearity(tc, st.eqs))?;
         let lo = get_leftover_patterns(tc, &eqs)?;
         // `unless (null otherPats) __IMPOSSIBLE__` (`Rules/LHS.hs:789`): by
         // the time the problem is solved every pattern has been classified.
@@ -4908,13 +4956,12 @@ fn final_checks
         // as-variable: `f n@.n [] = …` (`test/Succeed/AsPatterns`).
         bind_as_patterns(tc, &result.as_bindings, |tc| {
             for d in &dots {
-                crate::error_pretty::opaque_call_ranged(tc, "CheckDotPattern", crate::monad::base::CallRange::Unknown, |tc| check_dot_pattern(tc, d))?;
+                crate::error_pretty::opaque_call_ranged(tc, "CheckDotPattern", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&d.expr)), |tc| check_dot_pattern(tc, d))?;
             }
             for x in &absurds {
                 // `ensureEmptyType r a`: an `IsEmpty r a` it posts has the
-                // pattern's range, which this port's constraint takes from
-                // its closure's `envRange`.
-                tc.trace_range(crate::monad::base::CallRange::of(x.range.clone()), |tc| ensure_empty_type(tc, x.ty))?;
+                // pattern's range; its `ShouldBeEmpty` is the clause's.
+                crate::empty::ensure_empty_type_at(tc, crate::monad::base::CallRange::of(x.range.clone()), x.ty)?;
             }
             Ok::<_, TCErr>(())
         })?;
@@ -5351,9 +5398,6 @@ fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
 /// upstream's two: a split on a fresh `_ : a` whose covering is empty (every
 /// constructor refuted by the unifier), or an eta record with an empty field.
 /// Every undecided answer is a refusal; see [`crate::empty`].
-fn ensure_empty_type(tc: &mut Tc<'_>, ty: Type) -> TCM<()> {
-    crate::empty::ensure_empty_type(tc, ty)
-}
 
 /* -------------------------------------------------------------------------- */
 /* Building the internal clause                                               */

@@ -2352,7 +2352,8 @@ fn check_clause_(
     // below gets the clause's own `aps`, as upstream's does, and a with-clause
     // built from them is expanded again by `stripWithClausePatterns`.
     let aps_lhs = crate::rules::expand_pattern_synonyms(tc, aps.clone())?;
-    lhs::check_left_hand_side(tc, fq, &aps_lhs, t, with, |tc, r| {
+    let lhs_call = crate::monad::base::CallRange::of(lhs_range.clone());
+    lhs::check_left_hand_side(tc, lhs_call, fq, &aps_lhs, t, with, |tc, r| {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
         //
         // `checkWhere` sits *here*, between `bindAsPatterns` and `checkRHS`,
@@ -4225,8 +4226,11 @@ fn check_with_function(
             agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, call_in_parent)),
         );
     }
-    crate::constraints::no_constraints(tc, |tc| {
-        crate::check_internal::check_type(tc, with_fun_type)
+    let cs_range = agda_syntax::position::fuse_ranges(
+        p.clauses.iter().map(agda_syntax::position::HasRange::range),
+    );
+    tc.trace_range(crate::monad::base::CallRange::of(cs_range), |tc| {
+        crate::constraints::no_constraints(tc, |tc| crate::check_internal::check_type(tc, with_fun_type))
     })?;
 
     // `df <- inTopContext $ makeOpen =<< withDisplayForm f aux delta1 delta2
