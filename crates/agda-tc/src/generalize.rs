@@ -1740,11 +1740,11 @@ fn do_prune(
 /// `Data.Nat.DivMod`'s `%-congˡ` — came out relevant, so `assign` could not
 /// put the irrelevant instance variable in its solution and `doPrune`'s
 /// `noConstraints` failed.
-fn in_meta_modality<R>(
+fn in_meta_modality<T>(
     tc: &mut Tc<'_>,
     x: MetaId,
-    k: impl FnOnce(&mut Tc<'_>) -> R,
-) -> R {
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+) -> TCM<T> {
     let m = tc.st.meta(x).info.modality.clone();
     // `newMetaFromOld mv ρ mA = setCurrentRange mv $ …` (`Generalize.hs:726`):
     // the fresh meta has the old one's range.

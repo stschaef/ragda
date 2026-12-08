@@ -596,7 +596,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 
         // `A.Primitive i x e -> meta $ checkPrimitive i x e`.
         a::Declaration::Primitive(p) => {
-            undo_on_error(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPrimitive", crate::monad::base::CallRange::Unknown, |tc| check_primitive(tc, &p.info, &p.name, &p.ty)))
+            undo_on_error(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPrimitive", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&p.info)), |tc| check_primitive(tc, &p.info, &p.name, &p.ty)))
         }
         // `A.Generalize s i info x e -> meta $ inConcreteMode $ checkGeneralize s i info x e`.
         //
@@ -615,7 +615,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         // signature, and a failure part-way through must not leave half a copy
         // behind for the next declaration to resolve against.
         a::Declaration::Apply(ap) => undo_on_error(tc, |tc| {
-            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", crate::monad::base::CallRange::Unknown, |tc| {
+            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&ap.info)), |tc| {
                 check_section_application(tc, &ap.erased, &ap.name, &ap.application, &ap.copy_info)
             })
         }),

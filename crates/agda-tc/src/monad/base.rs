@@ -2565,6 +2565,25 @@ pub fn call_chain_range(
     Some(agda_syntax::position::Range::None)
 }
 
+/// Give a type error built without an environment the call chain it was
+/// raised under.
+///
+/// Upstream's `typeError` always records `envCall`/`envRange` where it is
+/// thrown.  The builtin and primitive raisers here (`rules::builtin`,
+/// `monad::builtin`'s `BuiltinError`, `primitive`) build their errors from
+/// a name and a message alone, many from places that have no [`Tc`]
+/// (`getBuiltin'` over [`crate::monad::builtin::HasBuiltins`]).  The first
+/// frame such an error leaves is the innermost one it was raised in, so the
+/// chain at that frame, `call`, is `envCall` at the raise.
+#[cold]
+fn raised_under(e: &mut TCErr, call: &Option<Rc<CallNode>>) {
+    if let TCErr::TypeError(d) = e {
+        if d.call.is_none() && d.range == RangeId::NONE {
+            d.call = call.clone();
+        }
+    }
+}
+
 impl<'a> Tc<'a> {
     pub fn new(st: &'a mut crate::monad::state::TCState) -> Tc<'a> {
         Tc {
@@ -2619,7 +2638,13 @@ impl<'a> Tc<'a> {
                 |e| {
                     e.call = Some(Rc::new(CallNode::new(call, range, e.call.take())));
                 },
-                k,
+                |tc| {
+                    let mut r = k(tc);
+                    if let Err(e) = &mut r {
+                        raised_under(e, &tc.env.call);
+                    }
+                    r
+                },
             )
         })
     }
@@ -2649,15 +2674,19 @@ impl<'a> Tc<'a> {
     /// goes: a [`Call::Range`] frame, which error rendering skips (so no
     /// error body or position changes), read only by [`Tc::env_range`].
     /// Not pushed on an interaction load, whose metas take `cold.range`
-    /// ([`Tc::with_display_range`]).
+    /// ([`Tc::with_display_range`]).  A type error built without an
+    /// environment that leaves it gets its chain ([`raised_under`]).
     #[inline]
-    pub fn trace_range<R>(&mut self, range: CallRange, k: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn trace_range<T>(&mut self, range: CallRange, k: impl FnOnce(&mut Self) -> TCM<T>) -> TCM<T> {
         let Some(saved) = self.push_range_frame(range) else {
             return k(self);
         };
         // Only `envCall` is restored: the frame is all this added, and `k`
         // runs exactly as it would without it.
-        let r = k(self);
+        let mut r = k(self);
+        if let Err(e) = &mut r {
+            raised_under(e, &self.env.call);
+        }
         self.env.call = saved;
         r
     }
@@ -2723,7 +2752,7 @@ impl<'a> Tc<'a> {
     /// (from [`Tc::closure_range`]): `cold.range` on an interaction load, a
     /// [`CallRange::Base`] frame otherwise -- `cold.range` is the error
     /// range there and stays as it is.
-    pub fn enter_closure_range<R>(&mut self, r: RangeId, k: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn enter_closure_range<T>(&mut self, r: RangeId, k: impl FnOnce(&mut Self) -> TCM<T>) -> TCM<T> {
         if self.st.display.as_deref().is_some_and(|d| d.record_sites) {
             return self.scoped(
                 |e| Rc::make_mut(&mut e.cold).range = r,
@@ -2744,11 +2773,11 @@ impl<'a> Tc<'a> {
     /// [`Tc::trace_range`] frame: metas and closures read it through
     /// [`Tc::env_range`], and `cold.range` -- the range `type_error` records
     /// -- is left alone, so no error moves.
-    pub fn with_display_range<R>(
+    pub fn with_display_range<T>(
         &mut self,
         r: &agda_syntax::position::Range,
-        k: impl FnOnce(&mut Self) -> R,
-    ) -> R {
+        k: impl FnOnce(&mut Self) -> TCM<T>,
+    ) -> TCM<T> {
         if matches!(r, agda_syntax::position::Range::None) {
             return k(self);
         }

@@ -261,6 +261,10 @@ pub struct Imported {
     /// parser's and the nicifier's) carries it when `reportWarningsForModule`
     /// prints it (`Imports.hs:1374`).  `None` for a root or an interface.
     pub imported_from: Option<String>,
+    /// The range of that import statement (`scopeCheckImport r`'s `r`),
+    /// where an error the import raises at its importer is reported;
+    /// `Range::None` for a root or an interface.
+    pub import_range: agda_syntax::position::Range,
     /// The warning report recorded in the image this module was loaded from
     /// (`iWarnings`, `reportWarningsForModule` of `loadInterfaceFile`);
     /// empty for a module checked from source.
@@ -443,6 +447,8 @@ struct Frame {
     /// importer's scope check was in when it asked for this module
     /// (`ImportResolver::note_import_call`).
     call: Option<String>,
+    /// The range of that import statement (`ImportResolver::note_import_range`).
+    range: agda_syntax::position::Range,
     /// Whether this module's own front end refused it before its scope check
     /// (`FrontEnd::refusal`): upstream may have stopped at this module with
     /// an error of its own before reaching any of its imports.
@@ -483,6 +489,11 @@ pub struct FileImports {
     /// The modules whose load has been started and not finished: the cycle
     /// guard.  Short, so a `Vec` beats a set.
     loading: Vec<String>,
+    /// The module of the file this loader was made for, which is on
+    /// upstream's import path (`addImportCycleCheck`) below every import
+    /// it makes, though it is not loaded through [`Self::load`].  Empty
+    /// for a `--build-library` session ([`Self::root_at_library`]).
+    root_module: String,
     /// Every answer so far, `None` for "could not be loaded".  Keyed by the
     /// printed module name, which is what an `import` names it by.
     cache: HashMap<String, Option<ImportedScope>>,
@@ -496,6 +507,10 @@ pub struct FileImports {
     /// was recorded: `imported[..n]` is what upstream's chase, which stops at
     /// the first error, had checked in full before it reached this one.
     pub failure_at: Vec<usize>,
+    /// For each of [`Self::failures`], the range of the import statement it
+    /// was raised at, when that is where upstream raises it (the cycle
+    /// `getInterface` detects); `Range::None` otherwise.
+    pub failure_ranges: Vec<agda_syntax::position::Range>,
     /// The failures of [`Self::failures`] that are a module's own Agda scope
     /// error, by module name; see [`ImportScopeError`].
     pub scope_errors: HashMap<String, ImportScopeError>,
@@ -537,6 +552,10 @@ pub struct FileImports {
     /// is asked under (moved into its [`Frame`]).
     asked_under: Option<String>,
     loading_call: Option<String>,
+    /// [`Self::asked_under`] and [`Self::loading_call`]'s ranges
+    /// (`ImportResolver::note_import_range`).
+    asked_range: agda_syntax::position::Range,
+    loading_range: agda_syntax::position::Range,
     /// The import statements of the module whose interface is being tried
     /// (taken by `from_interface`, which resolves its imports before its
     /// scope check would).
@@ -725,10 +744,12 @@ impl FileImports {
             include_dirs,
             roots,
             loading: Vec::new(),
+            root_module: module_name.to_string(),
             cache: HashMap::new(),
             image_scopes: HashMap::new(),
             failures: Vec::new(),
             failure_at: Vec::new(),
+            failure_ranges: Vec::new(),
             scope_errors: HashMap::new(),
             chase_stopped: None,
             imported: Vec::new(),
@@ -736,6 +757,8 @@ impl FileImports {
             frames: vec![Frame::default()],
             asked_under: None,
             loading_call: None,
+            asked_range: agda_syntax::position::Range::None,
+            loading_range: agda_syntax::position::Range::None,
             attempt_imports: Vec::new(),
             iface_ids: HashMap::new(),
             implicit_primitive_importing: false,
@@ -879,6 +902,7 @@ impl FileImports {
         self.implicit_primitive_importing = false;
         self.failures.truncate(failures_before);
         self.failure_at.truncate(failures_before);
+        self.failure_ranges.truncate(failures_before);
         self.frames[0] = root;
         self.primitives_preloaded = all;
     }
@@ -1040,6 +1064,10 @@ impl FileImports {
     /// checked under the library's options: see [`FileImports::library_root`].
     pub fn root_at_library(&mut self) {
         self.library_root = true;
+        // `buildLibrary` checks each file as a module of its own, with
+        // nothing on the import path below it: the file this loader was
+        // made for is not an importer of the others.
+        self.root_module.clear();
     }
 
     /// `buildLibrary`'s sequential loop (`checkModule Nothing`,
@@ -1554,6 +1582,7 @@ impl FileImports {
         }
         self.frames.push(Frame {
             call: self.loading_call.take(),
+            range: std::mem::take(&mut self.loading_range),
             refused: front.refusal.is_some(),
             ..Frame::default()
         });
@@ -1586,7 +1615,7 @@ impl FileImports {
             // Whatever the attempt resolved stays loaded and cached; the scope
             // check below asks for it again and records its own order.
             if let Some(f) = self.frames.last_mut() {
-                *f = Frame { call: f.call.take(), ..Frame::default() };
+                *f = Frame { call: f.call.take(), range: std::mem::take(&mut f.range), ..Frame::default() };
             }
         }
         if self.probe_only {
@@ -1859,6 +1888,7 @@ impl FileImports {
             warned,
             scope_warnings,
             imported_from: frame.call,
+            import_range: frame.range,
             image_report: Vec::new(),
             warning_options: front.warning_options.clone(),
             whole: Some(whole),
@@ -2436,6 +2466,10 @@ impl ImportResolver for FileImports {
         self.asked_under = call;
     }
 
+    fn note_import_range(&mut self, r: agda_syntax::position::Range) {
+        self.asked_range = r;
+    }
+
     /// [`FileImports::resolve_import_go`], recording the edge in the
     /// importing module's [`Frame`]: `iImportedModules` is exactly the list of
     /// modules a module's scope check asked for.
@@ -2476,6 +2510,7 @@ impl FileImports {
     fn fail(&mut self, key: String, why: String) {
         self.failures.push((key, why));
         self.failure_at.push(self.imported.len());
+        self.failure_ranges.push(agda_syntax::position::Range::None);
         #[cfg(feature = "typecheck")]
         self.halt_library_chase();
     }
@@ -2483,6 +2518,7 @@ impl FileImports {
     fn resolve_import_go(&mut self, x: &CQName) -> ScopeResult<Option<ImportedScope>> {
         let key = x.to_string();
         let call = self.asked_under.take();
+        let range = std::mem::take(&mut self.asked_range);
         if let Some(e) = &self.chase_stopped {
             return Err(e.clone());
         }
@@ -2493,8 +2529,12 @@ impl FileImports {
         // break it by reporting the module as unfound, which makes the
         // *importer* fail with a name that is missing for a stated reason,
         // rather than recursing until the stack runs out.
-        if self.loading.contains(&key) {
+        if self.loading.contains(&key) || key == self.root_module {
             self.fail(key.clone(), "cyclic import".to_owned());
+            // `getInterface`'s cycle check raises at the importing statement.
+            if let Some(r) = self.failure_ranges.last_mut() {
+                *r = range;
+            }
             return Ok(None);
         }
         if self.loading.len() >= MAX_DEPTH {
@@ -2522,6 +2562,7 @@ impl FileImports {
         // Saved and restored: a load may resolve imports of its own (the
         // primitive modules) before it takes its call.
         let outer_call = std::mem::replace(&mut self.loading_call, call);
+        let outer_range = std::mem::replace(&mut self.loading_range, range);
         let loaded = match self.load(x, &found) {
             Ok(s) => Some(s),
             // A reason `crate::pipeline::unloadable_imports` has an Agda error
@@ -2543,6 +2584,7 @@ impl FileImports {
             }
         };
         self.loading_call = outer_call;
+        self.loading_range = outer_range;
         if loaded.is_none() {
             if let Some(e) = self.chase_stops(&key) {
                 self.cache.insert(key, None);
@@ -3114,8 +3156,12 @@ impl FileImports {
         for (d, _) in &deps {
             let q = cqname_from_dotted(d)?;
             // Asked under the importing statement, as its scope check would.
-            let call = stmts.iter().find(|(n, _)| n == d).map(|(_, s)| crate::chase::call_text(s));
+            let stmt = stmts.iter().find(|(n, _)| n == d).map(|(_, s)| s);
+            let call = stmt.map(crate::chase::call_text);
             self.note_import_call(call);
+            self.note_import_range(stmt.map_or(agda_syntax::position::Range::None, |s| {
+                agda_syntax::position::HasRange::range(s)
+            }));
             if !matches!(self.resolve_import(&q), Ok(Some(_))) {
                 say(&inv_for_trace, &format!("its import {d} did not load"));
                 return None;
@@ -3203,6 +3249,7 @@ impl FileImports {
             warned: false,
             scope_warnings: Vec::new(),
             imported_from: None,
+            import_range: agda_syntax::position::Range::None,
             image_report,
             warning_options: front.warning_options.clone(),
             whole: None,

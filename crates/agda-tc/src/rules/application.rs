@@ -1708,7 +1708,9 @@ fn univ_sort(
     // (`errorWarnings`), recorded at the current range while checking goes
     // on with the extra arguments ignored, as upstream does.
     let too_many = |tc: &mut Tc<'_>| {
-        let range = tc.env.cold.range;
+        // `warning` records `envRange`, which a batch run keeps on the call
+        // chain rather than in `cold.range`.
+        let range = tc.closure_range();
         tc.st.warn(crate::monad::state::TCWarning {
             name: "TooManyArgumentsToSort",
             range,

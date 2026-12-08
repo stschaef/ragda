@@ -133,7 +133,10 @@ pub enum ScopeError {
     /// `AmbiguousModule`.
     AmbiguousModule(CQName, List1<ModuleName>),
     /// `ConstructorNameOfNonRecord`.
-    ConstructorNameOfNonRecord(Box<ResolvedName>),
+    ///
+    /// The range is the name looked up: `resolveName'` raises it under
+    /// `setCurrentRange x`.
+    ConstructorNameOfNonRecord(Range, Box<ResolvedName>),
     /// `ClashingDefinition`.
     ClashingDefinition(CQName, Box<ClashingWith>),
     /// `ClashingModule`.
@@ -470,7 +473,7 @@ impl ScopeError {
             | ScopeError::CopatternHeadNotProjection(q)
             | ScopeError::ClashingDefinition(q, _) => q.range(),
             ScopeError::ShadowedModule(x, _) => x.range(),
-            ScopeError::ConstructorNameOfNonRecord(_) => Range::None,
+            ScopeError::ConstructorNameOfNonRecord(r, _) => r.clone(),
             ScopeError::ClashingModule(m, _) => m.range(),
             ScopeError::NeedOptionCopatterns(r)
             | ScopeError::QualifiedLocalModule(r)
@@ -519,7 +522,18 @@ impl ScopeError {
             ScopeError::UnusedVariableInPatternSynonym(x)
             | ScopeError::IllegalInstanceVariableInPatternSynonym(x)
             | ScopeError::PatternSynonymArgumentShadows(_, x, _) => x.range(),
-            ScopeError::FixityError(_) | ScopeError::NicifierError(_) => Range::None,
+            // `instance MonadFixityError ScopeM`: `setCurrentRange
+            // (theNameRange f2)` of the first clash, and `setCurrentRange
+            // (getRange x)` of the first name.
+            ScopeError::FixityError(e) => match &**e {
+                crate::concrete::fixity::FixityError::MultipleFixityDecls(ds) => {
+                    ds.head().1[1].name_range.clone()
+                }
+                crate::concrete::fixity::FixityError::MultiplePolarityPragmas(xs) => {
+                    xs.head().range()
+                }
+            },
+            ScopeError::NicifierError(_) => Range::None,
         }
     }
 
@@ -535,7 +549,7 @@ impl ScopeError {
             ScopeError::AmbiguousName(..) => "AmbiguousName",
             ScopeError::AmbiguousModule(..) => "AmbiguousModule",
             ScopeError::CopatternHeadNotProjection(_) => "CopatternHeadNotProjection",
-            ScopeError::ConstructorNameOfNonRecord(_) => "ConstructorNameOfNonRecord",
+            ScopeError::ConstructorNameOfNonRecord(..) => "ConstructorNameOfNonRecord",
             ScopeError::ClashingDefinition(..) => "ClashingDefinition",
             ScopeError::ClashingModule(..) => "ClashingModule",
             ScopeError::ShadowedModule(..) => "ShadowedModule",
@@ -633,7 +647,7 @@ impl std::fmt::Display for ScopeError {
             ScopeError::AmbiguousModule(..) => Ok(()),
             // `Errors.hs:1443`: "Only record types have constructor names,
             // but x is a <kind>."
-            ScopeError::ConstructorNameOfNonRecord(_) => Ok(()),
+            ScopeError::ConstructorNameOfNonRecord(..) => Ok(()),
             // `Errors.hs:968`: "Previous definition at …" / why in scope.
             ScopeError::ClashingDefinition(..) => Ok(()),
             ScopeError::ClashingModule(..) => Ok(()),
@@ -1091,6 +1105,13 @@ pub trait ImportResolver {
     /// any frame of its own carry it (`Imports.hs:1374`).  A resolver that
     /// loads nothing ignores it.
     fn note_import_call(&mut self, _call: Option<String>) {}
+
+    /// `envRange` the next `resolve_import` is asked under:
+    /// `scopeCheckImport r`'s `setCurrentRange r`.  An error the import
+    /// raises at the importer (`CyclicModuleDependency`, `InfectiveImport`,
+    /// `SolvedButOpenHoles`) is reported there.  A resolver that loads
+    /// nothing ignores it.
+    fn note_import_range(&mut self, _r: Range) {}
 }
 
 /// What [`ImportResolver::resolve_import`] hands back.
@@ -2238,7 +2259,7 @@ impl<'a> ScopeM<'a> {
             ),
             Err(crate::scope::base::NameResolutionError::ConstrOfNonRecord(q, r)) => match r {
                 ResolvedName::UnknownName => Err(self.not_in_scope(q)),
-                r => Err(ScopeError::ConstructorNameOfNonRecord(Box::new(r))),
+                r => Err(ScopeError::ConstructorNameOfNonRecord(x.range(), Box::new(r))),
             },
         }
     }

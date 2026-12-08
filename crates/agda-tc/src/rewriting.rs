@@ -75,7 +75,16 @@ pub fn add_rewrite_rules(
                 }
                 cold.warning_frame = frame.clone();
             },
-            |tc| check_rewrite_rule(tc, q),
+            // `setCurrentRange q` for `envRange` as well: an error raised
+            // without one (`getBuiltinRewriteRelations`'s
+            // `NoBindingForBuiltin`) takes it from the call chain.
+            |tc| match range {
+                Some(r) => {
+                    let r = tc.call_range_of(r);
+                    tc.trace_range(r, |tc| check_rewrite_rule(tc, q))
+                }
+                None => check_rewrite_rule(tc, q),
+            },
         )?;
         match checked {
             Checked::Illegal => {}

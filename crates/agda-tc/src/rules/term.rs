@@ -1140,11 +1140,12 @@ fn check_let_binding<R>(
     // continuation runs under it here, which only makes error rendering
     // refuse more.
     //
-    // `envRange`: the binding's own range is not computed here (unknown for a
-    // meta made directly under it); the continuation gets the entry range
-    // back, as `traceCallCPS'` restores it.
+    // `envRange`: the binding's range (`getRange (CheckLetBinding b) =
+    // getRange b`); the continuation gets the entry range back, as
+    // `traceCallCPS'` restores it.
     let outer = tc.closure_range();
-    crate::error_pretty::opaque_call_ranged(tc, "CheckLetBinding", crate::monad::base::CallRange::Unknown, |tc| {
+    let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(b));
+    crate::error_pretty::opaque_call_ranged(tc, "CheckLetBinding", r, |tc| {
         check_let_binding_(tc, b, move |tc| {
             tc.trace_range(crate::monad::base::CallRange::Base(outer), k)
         })
@@ -1251,7 +1252,9 @@ fn check_let_binding_<R>(
                 // upstream's subtraction does not anticipate either.
                 return crate::monad::base::impossible();
             };
-            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", crate::monad::base::CallRange::Unknown, |tc| {
+            // `traceCall (CheckSectionApplication (getRange i) …)`.
+            let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&la.info));
+            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", r, |tc| {
                 crate::rules::decl::check_section_application(
                     tc,
                     &la.erased,
