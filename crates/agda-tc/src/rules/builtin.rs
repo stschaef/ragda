@@ -2581,7 +2581,7 @@ fn bind_builtin_info(
                 // `| s == builtinList -> bindBuiltinData s v`
                 // `| s == builtinMaybe -> bindBuiltinData s v`
                 BuiltinId::BuiltinNat | BuiltinId::BuiltinList | BuiltinId::BuiltinMaybe => {
-                    bind_builtin_data(tc, b, cs, v)
+                    bind_builtin_data(tc, b, cs, v, agda_syntax::position::HasRange::range(e))
                 }
                 _ => bind_builtin_name(tc, b, v),
             }
@@ -2715,6 +2715,9 @@ fn bind_builtin_data(
     b: BuiltinId,
     bcs: &'static [BuiltinId],
     v: crate::syntax_internal::TermId,
+    // `getRange name`: the range of the data type's name as the pragma's
+    // checked expression `v` carries it, i.e. the pragma's expression.
+    name_range: agda_syntax::position::Range,
 ) -> TCM<()> {
     bind_builtin_name(tc, b, v)?;
     let name = head_symbol(tc, v)?.ok_or_else(|| {
@@ -2764,9 +2767,10 @@ fn bind_builtin_data(
     if cs.len() != bcis.len() {
         return crate::monad::base::impossible();
     }
-    // `zipWithM_ (\c bci -> bindBuiltinInfo bci (A.Con $ unambiguous c)) cs bcis`.
+    // `zipWithM_ (\ c bci -> bindBuiltinInfo bci
+    //   (A.Con $ unambiguous $ setRange (getRange name) c)) cs bcis`.
     for ((_, c), (_, bc, mk)) in cs.into_iter().zip(bcis) {
-        let qn = tc.st.terms.qname(c).clone();
+        let qn = agda_syntax::position::SetRange::set_range(tc.st.terms.qname(c).clone(), name_range.clone());
         let e = a::Expr::Con(Box::new(a::name::AmbiguousQName::unambiguous(qn)));
         bind_builtin_info(tc, bc, BuiltinDescriptor::DataCons(mk), &e)?;
     }

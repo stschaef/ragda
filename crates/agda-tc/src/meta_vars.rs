@@ -2197,7 +2197,13 @@ fn check_solution_sort(
     let bt = crate::reduce::whnf(tc, t2.term)?;
     if let Term::Sort(s) = tc.st.terms.view(*bt.value()) {
         let _ = sort_meta_only;
-        return crate::conversion::sorts::compare_sort(tc, Comparison::CmpEq, sv, s);
+        // `traceCall (CheckMetaSolution (getRange mvar) x (sort s) v) $
+        // compareSort cmp s' s` (`MetaVars.hs:906`): an error here is at the
+        // meta's range.
+        let r = tc.call_range_of(tc.st.meta(x).info.range);
+        return crate::error_pretty::opaque_call_ranged(tc, "CheckMetaSolution", r, |tc| {
+            crate::conversion::sorts::compare_sort(tc, Comparison::CmpEq, sv, s)
+        });
     }
     if let crate::syntax_internal::Blocked::Blocked(b, _) = &bt {
         return pattern_violation(b.clone());

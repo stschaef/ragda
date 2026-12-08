@@ -1140,11 +1140,12 @@ fn check_let_binding<R>(
     // continuation runs under it here, which only makes error rendering
     // refuse more.
     //
-    // `envRange`: the binding's own range is not computed here (unknown for a
-    // meta made directly under it); the continuation gets the entry range
-    // back, as `traceCallCPS'` restores it.
+    // `envRange`: the binding's range (`getRange (CheckLetBinding b) =
+    // getRange b`); the continuation gets the entry range back, as
+    // `traceCallCPS'` restores it.
     let outer = tc.closure_range();
-    crate::error_pretty::opaque_call_ranged(tc, "CheckLetBinding", crate::monad::base::CallRange::Unknown, |tc| {
+    let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(b));
+    crate::error_pretty::opaque_call_ranged(tc, "CheckLetBinding", r, |tc| {
         check_let_binding_(tc, b, move |tc| {
             tc.trace_range(crate::monad::base::CallRange::Base(outer), k)
         })
@@ -1251,7 +1252,9 @@ fn check_let_binding_<R>(
                 // upstream's subtraction does not anticipate either.
                 return crate::monad::base::impossible();
             };
-            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", crate::monad::base::CallRange::Unknown, |tc| {
+            // `traceCall (CheckSectionApplication (getRange i) …)`.
+            let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&la.info));
+            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", r, |tc| {
                 crate::rules::decl::check_section_application(
                     tc,
                     &la.erased,
@@ -1346,8 +1349,11 @@ fn check_let_pat_bind<R>(
     };
     // The LHS check, returning what the continuation needs to Γ (see the
     // deviation note).
+    // `CheckPattern p EmptyTel t`: the expanded pattern's range.
+    let call_range = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&p0[0].thing.thing));
     let (tel, pat, names, asb) = crate::rules::lhs::check_left_hand_side_mf(
         tc,
+        call_range,
         crate::rules::lhs::LetOrClause::LetLHS,
         &p0,
         t0,
@@ -1981,8 +1987,12 @@ pub fn check_lambda(
             // "Consume @tac@" (`Rules/Term.hs:548-553`, issue #6783): a
             // user-supplied tactic on a lambda binder is an error, not
             // dropped.
-            if !tb.info.tactic.is_empty() {
-                return crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed);
+            if let Some(tac) = tb.info.tactic.the_tactic_attribute() {
+                // `setCurrentRange r $ typeError TacticAttributeNotAllowed`.
+                let r = tac.range.clone();
+                return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                    crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed)
+                });
             }
             // ```haskell
             // checkLambda cmp b@(A.TBind r tac xps0 typ) body target = do
@@ -2135,9 +2145,11 @@ fn check_path(
     ty: Type,
 ) -> TCM<TermId> {
     if xp.thing.thing.pattern.is_some() {
-        // Upstream raises at `setCurrentRange xp`; the error is raised at
-        // the current range here (the tag is the same).
-        return crate::rules::type_error(tc, crate::monad::base::TypeError::PatternInPathLambda);
+        // `setCurrentRange xp $ typeError PatternInPathLambda`.
+        let r = agda_syntax::position::HasRange::range(xp);
+        return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+            crate::rules::type_error(tc, crate::monad::base::TypeError::PatternInPathLambda)
+        });
     }
     let crate::monad::builtin::PathView::PathType {
         sort: s,
@@ -2204,18 +2216,21 @@ fn check_path(
     // endpoint `_b i0` first, which nothing can solve
     // (`Cubical.ZCohomology.GroupStructure`, `rCancelₖ`).
     let pid = crate::constraints::new_problem(tc, |tc| {
-        // The endpoint errors are reported at the body (error rendering
-        // only).
-        crate::error_pretty::set_range_call(
-            tc,
-            || agda_syntax::position::HasRange::range(body),
-            |tc| {
-                let b0 = btyp(tc, i0);
-                crate::conversion::equal_term(tc, b0, lhs_v, lhs)?;
-                let b1 = btyp(tc, i1);
-                crate::conversion::equal_term(tc, b1, rhs_v, rhs)
-            },
-        )
+        // `setCurrentRange body`: the endpoint errors are reported at the
+        // body.
+        let br = agda_syntax::position::HasRange::range(body);
+        tc.trace_range(crate::monad::base::CallRange::of(br.clone()), |tc| {
+            crate::error_pretty::set_range_call(
+                tc,
+                || br,
+                |tc| {
+                    let b0 = btyp(tc, i0);
+                    crate::conversion::equal_term(tc, b0, lhs_v, lhs)?;
+                    let b1 = btyp(tc, i1);
+                    crate::conversion::equal_term(tc, b1, rhs_v, rhs)
+                },
+            )
+        })
     })?;
     // The blocked meta is made under `eRange = noRange`.
     tc.scoped(
@@ -2294,7 +2309,9 @@ fn split_implicit_binder_t(
         };
         // `NoSuchName x` / `BadImplicits` → `typeError WrongHidingInLHS`.
         let Some(k) = found else {
-            return type_error(tc, TypeError::WrongHidingInLHS);
+            // `setCurrentRange narg` (`Implicit.hs:61`).
+            let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&narg.thing.thing));
+            return tc.trace_range(r, |tc| type_error(tc, TypeError::WrongHidingInLHS));
         };
         k
     };

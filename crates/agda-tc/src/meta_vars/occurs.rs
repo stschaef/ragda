@@ -940,7 +940,7 @@ fn abort_var(tc: &Tc<'_>, c: &OccCtx, m: MetaId, i: u32) -> TCM<()> {
         Err(TCErr::TypeError(Box::new(
             crate::monad::base::TypeErrorData {
                 call: tc.env.call.clone(),
-                range: tc.env.cold.range,
+                range: tc.error_cold_range(),
                 context: crate::monad::context::ContextId::EMPTY,
                 checkpoint: tc.env.current_checkpoint,
                 site: 0,

@@ -825,8 +825,9 @@ Project configuration:
 Interface files:
 
   Checked modules are cached as .agdai files in ragda's own format (Agda's
-  are not read), in _build/ beside each source file, or under
-  $RAGDA_IFACE_DIR if it is set.  The primitive library's go under
+  are not read), in _build/ in the project root (the directory of the
+  .agda-lib), in _build/ beside the source for a file in no project, or
+  under $RAGDA_IFACE_DIR if it is set.  The primitive library's go under
   $RAGDA_PRIM_IFACE_DIR, else $XDG_CACHE_HOME/ragda/prim or
   ~/.cache/ragda/prim.  --ignore-interfaces, --ignore-all-interfaces and
   --no-write-interfaces behave as in Agda.

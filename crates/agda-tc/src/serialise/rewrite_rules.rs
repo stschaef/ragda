@@ -255,6 +255,7 @@ pub(super) fn decode(dec: &Dec<'_>, arg_infos: &[ArgInfoId], body: &[u8]) -> Res
             rhs: Persistent::assume(rhs),
             ty: Persistent::assume_ty(ty),
             top,
+            range: agda_syntax::position::Range::None,
         });
     }
     r.finish()?;

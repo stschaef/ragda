@@ -226,6 +226,11 @@ pub fn check_decls(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
 /// does not get its own final check — [`check_mutual`] does it for the block.
 pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
     let outside_mutual = tc.env.cold.mutual_block.is_none();
+    let hl_mark = if outside_mutual && crate::interaction::highlighting::logging(tc) {
+        Some(crate::interaction::highlighting::begin_declaration(tc))
+    } else {
+        None
+    };
     // `checkDecl d = setCurrentRange d $ …` (`Rules/Decl.hs:149`).
     let dr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(d));
     tc.st.decl_depth += 1;
@@ -282,18 +287,15 @@ pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         };
         eprintln!("UNDODEBUG decl {kind}");
     }
-    r?;
     // `whenNothingM (viewTC eMutualBlock) $ highlight_ DontHightlightModuleContents d`
     // (`Rules/Decl.hs:222`).  Interaction loads only: a no-op unless the
     // highlighting log is on.  Upstream runs it before the final checks; they
-    // change no name kind, so running it after them highlights the same.
-    if outside_mutual && crate::interaction::highlighting::logging(tc) {
-        crate::interaction::highlighting::highlight_(
-            tc,
-            crate::interaction::highlighting::HighlightModuleContents::DontHighlightModuleContents,
-            d,
-        );
+    // change no name kind, so running it after them highlights the same, and
+    // its events are placed before theirs.
+    if let Some(saved) = hl_mark {
+        crate::interaction::highlighting::highlight_before_final_checks(tc, r.is_ok().then_some(d), saved);
     }
+    r?;
     Ok(())
 }
 
@@ -319,6 +321,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
                 dd.positivity_check,
                 TerminationCheckMode::Check,
                 std::slice::from_ref(d),
+                None,
             )
         }
         a::Declaration::RecDef(r) if tc.env.cold.mutual_block.is_none() => {
@@ -327,6 +330,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
                 r.positivity_check,
                 TerminationCheckMode::Check,
                 std::slice::from_ref(d),
+                None,
             )
         }
         // `A.FunDef` is `impossible` upstream for the same reason, and it needs
@@ -353,6 +357,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
             common::PositivityCheck::YesPositivityCheck,
             TerminationCheckMode::Check,
             std::slice::from_ref(d),
+            None,
         ),
         // `A.UnquoteDef` is `impossible` outside a mutual block too: the
         // nicifier puts it beside its signature.  Should one arrive bare, it
@@ -363,6 +368,7 @@ fn check_decl_(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
             common::PositivityCheck::YesPositivityCheck,
             TerminationCheckMode::Check,
             std::slice::from_ref(d),
+            None,
         ),
 
         // A declaration with no undo scope of its own in [`check_decl_body`]
@@ -592,7 +598,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 
         // `A.Primitive i x e -> meta $ checkPrimitive i x e`.
         a::Declaration::Primitive(p) => {
-            undo_on_error(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPrimitive", crate::monad::base::CallRange::Unknown, |tc| check_primitive(tc, &p.info, &p.name, &p.ty)))
+            undo_on_error(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPrimitive", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&p.info)), |tc| check_primitive(tc, &p.info, &p.name, &p.ty)))
         }
         // `A.Generalize s i info x e -> meta $ inConcreteMode $ checkGeneralize s i info x e`.
         //
@@ -611,7 +617,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         // signature, and a failure part-way through must not leave half a copy
         // behind for the next declaration to resolve against.
         a::Declaration::Apply(ap) => undo_on_error(tc, |tc| {
-            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", crate::monad::base::CallRange::Unknown, |tc| {
+            crate::error_pretty::opaque_call_ranged(tc, "CheckSectionApplication", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&ap.info)), |tc| {
                 check_section_application(tc, &ap.erased, &ap.name, &ap.application, &ap.copy_info)
             })
         }),
@@ -1567,6 +1573,7 @@ pub fn check_mutual(tc: &mut Tc<'_>, m: &a::decl::Mutual) -> TCM<()> {
                 m.info.positivity_check,
                 termination_mode(&m.info.termination_check),
                 m.decls.as_slice(),
+                Some(agda_syntax::position::HasRange::range(&m.info)),
             )
         },
     )
@@ -1601,12 +1608,16 @@ fn termination_mode(t: &common::TerminationCheck<a::name::Name>) -> TerminationC
 /// of the block.  The nicifier has already folded each member's own pragma
 /// into it (`combine_positivity_checks`), which is why one flag suffices here
 /// where upstream reads `dataPositivityCheck` per definition.  `tcheck` is
-/// `Info.mutualTerminationCheck mi`, folded the same way.
+/// `Info.mutualTerminationCheck mi`, folded the same way.  `range` is the
+/// declaration's own for an explicit `mutual` block (its `MutualInfo`'s,
+/// which `checkDecl`'s `setCurrentRange d` installs); otherwise the
+/// declarations'.
 fn check_mutual_block(
     tc: &mut Tc<'_>,
     pc: common::PositivityCheck,
     tcheck: TerminationCheckMode,
     ds: &[a::Declaration],
+    range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
     // `inMutualBlock`: "Don't create a new mutual block if we're already
     // inside one."  The enclosing block's `mutualChecks` covers these names
@@ -1622,7 +1633,7 @@ fn check_mutual_block(
     // One undo scope around the block and its final checks, for an error
     // raised outside every member's own scope (a constraint woken by
     // `check_solved`, `mutual_checks`): see [`render_on_error`].
-    render_on_error(tc, ds.len() > 1, |tc| check_mutual_block_(tc, pc, tcheck, ds))
+    render_on_error(tc, ds.len() > 1, |tc| check_mutual_block_(tc, pc, tcheck, ds, range.clone()))
 }
 
 /// [`check_mutual_block`] outside any block.
@@ -1631,6 +1642,7 @@ fn check_mutual_block_(
     pc: common::PositivityCheck,
     tcheck: TerminationCheckMode,
     ds: &[a::Declaration],
+    range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
     let block = tc.st.new_mutual_block();
     // Until this block's own `mutualChecks` start, a member whose clauses
@@ -1656,8 +1668,10 @@ fn check_mutual_block_(
     // `whenJust finalChecks \ theMutualChecks -> ... theMutualChecks`.
     // The range of the block, for the warnings its checks record: upstream's
     // `envRange` there is the declaration's (`checkDecl`'s `setCurrentRange d`).
-    let block_range = ds.iter().fold(agda_syntax::position::Range::None, |acc, d| {
-        acc.fuse(&agda_syntax::position::HasRange::range(d))
+    let block_range = range.unwrap_or_else(|| {
+        ds.iter().fold(agda_syntax::position::Range::None, |acc, d| {
+            acc.fuse(&agda_syntax::position::HasRange::range(d))
+        })
     });
     let r = mutual_checks(tc, pc, tcheck, block, Some(block_range));
     if r.is_err() && std::env::var_os("RAGDA_DECL_DEBUG").is_some() { eprintln!("DECLDEBUG   (in mutual_checks)"); }
@@ -1765,6 +1779,7 @@ fn mutual_checks(
     block: MutualId,
     block_range: Option<agda_syntax::position::Range>,
 ) -> TCM<()> {
+    crate::interaction::highlighting::mark_final_checks(tc);
     // `(blockId, ) . mutualNames <$> lookupMutualBlock blockId`.
     let mut names: Vec<QNameId> = tc.st.mutual_block(block).iter().copied().collect();
     if names.is_empty() {
@@ -1934,10 +1949,10 @@ fn check_termination(
         // non-terminating functions as such" (`term_mutual`'s
         // `set_terminates(.., Some(false))`).
         BlockVerdict::TerminatesNot(errs) => {
-            let (message, terms) = match termination_issue_text(tc, policy, tcheck, block, &errs) {
-                Some(m) => (m, crate::monad::state::PrintedTerms::Body),
+            let (message, terms, sites) = match termination_issue_text(tc, policy, tcheck, block, &errs) {
+                Some((m, sites)) => (m, crate::monad::state::PrintedTerms::Body, Some(sites)),
                 // An empty body: the driver refuses to list it.
-                None => (String::new(), crate::monad::state::PrintedTerms::No),
+                None => (String::new(), crate::monad::state::PrintedTerms::No, None),
             };
             tc.st.warn(crate::monad::state::TCWarning {
                 context: None,
@@ -1947,6 +1962,24 @@ fn check_termination(
                 range,
                 message: message.into(),
             });
+            // `highlightWarning`'s `terminationErrorHighlighting termErrs`
+            // (`Generate.hs:647`): the failing functions' binding sites and
+            // every problematic call, as `TerminationProblem`.  Only where
+            // the body was rendered, which is where those ranges are known;
+            // otherwise nothing is logged and the load's highlighting is
+            // refused.
+            if let Some(rs) = sites {
+                let items = rs
+                    .into_iter()
+                    .flat_map(|r| {
+                        crate::interaction::highlighting::other_aspect(
+                            r,
+                            agda_syntax::common::aspect::OtherAspect::TerminationProblem,
+                        )
+                    })
+                    .collect();
+                crate::interaction::highlighting::log_warning(tc, "TerminationIssue", items);
+            }
             Ok(())
         }
         BlockVerdict::CannotDecide(..) => Err(TCErr::NotImplemented(
@@ -1990,7 +2023,7 @@ fn termination_issue_text(
     tcheck: TerminationCheckMode,
     block: MutualId,
     errs: &[crate::termination::term_check::TerminationError],
-) -> Option<String> {
+) -> Option<(String, Vec<agda_syntax::position::Range>)> {
     use agda_syntax::common::pretty::{fsep, nest, pwords, render, text, vcat, Doc};
     use agda_syntax::position::Range;
     let debug = |why: &str| {
@@ -2150,7 +2183,12 @@ fn termination_issue_text(
     }
     body.push(fsep(vec![text("Problematic"), text(format!("{}:", plural(calls.len(), "call")))]));
     body.push(nest(2, vcat(docs.iter().map(|d| vcat(d.lines().map(|l| text(l.to_string())).collect::<Vec<_>>())))));
-    Some(render(&vcat(body)))
+    // `terminationErrorHighlighting`'s ranges: `nameBindingSite` of each of
+    // `fs`, then `getRange` of every call (not `nub`bed).
+    let mut sites: Vec<Range> =
+        fs.iter().map(|&f| tc.st.terms.qname(f).name.binding_site.clone()).collect();
+    sites.extend(located.iter().map(|(_, r, _)| r.clone()));
+    Some((render(&vcat(body)), sites))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2576,7 +2614,13 @@ fn unguarded_record(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
             _ => None,
         });
     match eta {
-        Some(EtaEquality::Inferred(true)) => type_error(tc, TypeError::UnguardedEtaRecord(q)),
+        // `EtaFromOption -> setCurrentRange q $ typeError $ UnguardedEtaRecord q`.
+        Some(EtaEquality::Inferred(true)) => {
+            let r = agda_syntax::position::HasRange::range(tc.st.terms.qname(q));
+            tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                type_error(tc, TypeError::UnguardedEtaRecord(q))
+            })
+        }
         // `EtaFromDirective -> setCurrentRange q $ warning $ UnguardedEtaRecordW q`,
         // printed by `Pretty/Warning.hs:206-209`.
         Some(EtaEquality::Specified(true)) => {
@@ -2611,7 +2655,11 @@ fn check_induction(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
     if declared {
         return Ok(());
     }
-    type_error(tc, TypeError::RecursiveRecordNeedsInductivity(q))
+    // `setCurrentRange (nameBindingSite q) $ warning $ RecursiveRecordNeedsInductivity q`.
+    let r = agda_syntax::abstract_syntax::name::HasNameBindingSite::name_binding_site(tc.st.terms.qname(q));
+    tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+        type_error(tc, TypeError::RecursiveRecordNeedsInductivity(q))
+    })
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2981,12 +3029,18 @@ fn check_axiom_(
     // refused (the kept-tactic half needs record parameters' `domTactic`
     // threaded through `Rules/Record.hs`, which is not ported).
     if let Some(g) = tel {
-        let tac_at = g.telescope.iter().position(|b| {
-            matches!(b, a::TypedBinding::TBind(t) if !t.info.tactic.is_empty())
+        let tac_at = g.telescope.iter().enumerate().find_map(|(i, b)| match b {
+            a::TypedBinding::TBind(t) => t.info.tactic.the_tactic_attribute().map(|tac| (i, tac)),
+            _ => None,
         });
-        if let Some(i) = tac_at {
+        if let Some((i, tac)) = tac_at {
             if i == 0 && g.vars.is_empty() && kind == KindOfName::DataName {
-                return crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed);
+                // `checkTacticAttribute (LamNotPi ModTelData) (Ranged r e) =
+                // setCurrentRange r $ typeError TacticAttributeNotAllowed`.
+                let r = tac.range.clone();
+                return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                    crate::rules::type_error(tc, TypeError::TacticAttributeNotAllowed)
+                });
             }
             // A record signature's telescope is `LamNotPi ModTelNotData`:
             // the tactic is checked and kept, which is what the `Pi` below
@@ -3791,6 +3845,39 @@ pub fn check_section(
     ds: &[a::Declaration],
 ) -> TCM<()> {
     let m = tc.st.side.intern_module(name.clone());
+    // `tr = applyUnless (null tel) $ applyWhenJust mm $ \ m ->
+    //    traceCallCPS $ CheckModuleParameters m tel`: the telescope is checked
+    // under the call, at the telescope's range; the continuation gets the
+    // call and range the section was entered with back.
+    let body = |tc: &mut Tc<'_>| check_decls(tc, ds);
+    if gtel.telescope.is_empty() {
+        return check_section_(tc, m, gtel, &body);
+    }
+    let r = agda_syntax::position::fuse_ranges(
+        gtel.telescope.iter().map(agda_syntax::position::HasRange::range),
+    );
+    let outer = tc.env.call.clone();
+    crate::error_pretty::opaque_call_ranged(
+        tc,
+        "CheckModuleParameters",
+        crate::monad::base::CallRange::of(r),
+        |tc| {
+            check_section_(tc, m, gtel, &|tc: &mut Tc<'_>| {
+                let inner = std::mem::replace(&mut tc.env.call, outer.clone());
+                let res = body(tc);
+                tc.env.call = inner;
+                res
+            })
+        },
+    )
+}
+
+fn check_section_(
+    tc: &mut Tc<'_>,
+    m: crate::monad::base::ModuleId,
+    gtel: &a::GeneralizeTelescope,
+    ds: &dyn Fn(&mut Tc<'_>) -> TCM<()>,
+) -> TCM<()> {
     // `checkGeneralizeTelescope ModTelNotData (Just m) gtel $ \ _ tel' -> do
     //    addSection m; withCurrentModule m cont` with generalisable variables:
     // `generalizeTelescope` checks the telescope with the variables as metas,
@@ -3800,7 +3887,7 @@ pub fn check_section(
     if !gtel.vars.is_empty() {
         return crate::generalize::generalize_telescope(tc, gtel, true, |tc, _gen_vars, _ptel| {
             add_section(tc, m)?;
-            with_current_module(tc, m, |tc| check_decls(tc, ds))
+            with_current_module(tc, m, ds)
         });
     }
     // `checkGeneralizeTelescope ModTelNotData (Just m) gtel $ \ _ tel' -> do
@@ -3811,7 +3898,7 @@ pub fn check_section(
     check_section_telescope(tc, &gtel.telescope, |tc| {
         add_section(tc, m)?;
         // `withCurrentModule m cont`.
-        with_current_module(tc, m, |tc| check_decls(tc, ds))
+        with_current_module(tc, m, ds)
     })
 }
 
@@ -3955,7 +4042,17 @@ fn ensure_no_named_where_in_refined_context(
     tc: &mut Tc<'_>,
     m: &a::name::ModuleName,
 ) -> TCM<()> {
-    let _ = m;
+    // `traceCall (CheckNamedWhere m)`: `getRange m`.
+    let r = agda_syntax::position::HasRange::range(m);
+    crate::error_pretty::opaque_call_ranged(
+        tc,
+        "CheckNamedWhere",
+        crate::monad::base::CallRange::of(r),
+        ensure_no_named_where_in_refined_context_,
+    )
+}
+
+fn ensure_no_named_where_in_refined_context_(tc: &mut Tc<'_>) -> TCM<()> {
     let Some(cur) = tc.env.cold.current_module else {
         return Ok(());
     };

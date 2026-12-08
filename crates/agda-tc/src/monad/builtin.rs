@@ -542,7 +542,7 @@ pub fn get_term_(tc: &mut Tc<'_>, use_: &str, x: impl IsBuiltin) -> TCM<TermId> 
         Some(t) => Ok(t),
         None => Err(TCErr::TypeError(Box::new(TypeErrorData {
             call: tc.env.call.clone(),
-            range: tc.env.cold.range,
+            range: tc.error_cold_range(),
             context: ContextId::EMPTY,
             checkpoint: tc.env.current_checkpoint,
             site: 0,

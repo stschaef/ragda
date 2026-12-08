@@ -1620,7 +1620,7 @@ fn infer_application_(
     };
     let v = apply_head(tc, f, &st.elims)?;
     // `checkCubicalPrimitiveArgs mk st` in inference mode too (issue #8683).
-    let v = check_cubical_head(tc, hd, v)?;
+    let v = check_cubical_head(tc, hd, v, &st.ranges)?;
     // `checkHeadConstraints f` (`Rules/Application.hs:1569`).
     check_head_constraints(tc, f, &[], &st)?;
     // `unfoldInlined =<< checkHeadConstraints f =<< …`
@@ -1637,7 +1637,15 @@ fn infer_application_(
 /// Returns the application rebuilt on the spine the check hands back
 /// (``(`setACElims` st) . map' Apply <$> ck``, `Rules/Application.hs:485`):
 /// the checked argument may have become a blocked meta (`blockArg`).
-fn check_cubical_head(tc: &mut Tc<'_>, hd: &a::Expr, v: TermId) -> TCM<TermId> {
+///
+/// `ranges` are the `caRange`s of the checked spine's tail (a postponed
+/// spine's resumed prefix has none: `noRange` there).
+fn check_cubical_head(
+    tc: &mut Tc<'_>,
+    hd: &a::Expr,
+    v: TermId,
+    ranges: &[agda_syntax::position::Range],
+) -> TCM<TermId> {
     if !matches!(scoped_expr(hd), a::Expr::Def_(_)) {
         return Ok(v);
     }
@@ -1645,7 +1653,9 @@ fn check_cubical_head(tc: &mut Tc<'_>, hd: &a::Expr, v: TermId) -> TCM<TermId> {
         return Ok(v);
     };
     let es: Vec<Elim> = tc.st.terms.spine(v).to_vec();
-    match crate::rules::cubical_args::check_cubical_primitive_args(tc, q, &es)? {
+    let mut rs = vec![agda_syntax::position::Range::None; es.len().saturating_sub(ranges.len())];
+    rs.extend(ranges.iter().take(es.len()).cloned());
+    match crate::rules::cubical_args::check_cubical_primitive_args(tc, q, &es, &rs)? {
         Some(es2) if es2 != es => Ok(tc.st.terms.def(Tier::Scratch, q, &es2)),
         _ => Ok(v),
     }
@@ -1708,7 +1718,9 @@ fn univ_sort(
     // (`errorWarnings`), recorded at the current range while checking goes
     // on with the extra arguments ignored, as upstream does.
     let too_many = |tc: &mut Tc<'_>| {
-        let range = tc.env.cold.range;
+        // `warning` records `envRange`, which a batch run keeps on the call
+        // chain rather than in `cold.range`.
+        let range = tc.closure_range();
         tc.st.warn(crate::monad::state::TCWarning {
             name: "TooManyArgumentsToSort",
             range,
@@ -1851,6 +1863,9 @@ fn univ_type_of(tc: &mut Tc<'_>, s: SortId) -> TCM<Type> {
 pub struct ArgsState {
     /// `acCheckedArgs`.
     pub elims: Vec<Elim>,
+    /// The `caRange`s of `acCheckedArgs`, one per entry of `elims`: the
+    /// argument expression's range, `noRange` for an inserted implicit.
+    pub ranges: Vec<agda_syntax::position::Range>,
     /// `acType`: the type of the head after the spine.
     pub fun_type: Type,
     /// `acData :: CheckedTarget`: whether the target type was already
@@ -2108,7 +2123,7 @@ fn check_arguments_(
             // `st' <- checkCubicalPrimitiveArgs mk st`, before the coercion
             // (`Rules/Application.hs:445`).  A postponed spine resumes
             // through here with the whole prefix, so it is checked too.
-            let v = check_cubical_head(tc, hd, v)?;
+            let v = check_cubical_head(tc, hd, v, &st.ranges)?;
             // `v <- unfoldInlined =<< checkHeadConstraints f st'`
             // (`Rules/Application.hs:440`).
             check_head_constraints(tc, k.head(), prefix, &st)?;
@@ -2271,6 +2286,8 @@ fn check_arguments_e_go(
         }
     };
     let mut elims: Vec<Elim> = Vec::with_capacity(args.len());
+    // `caRange`s: see [`ArgsState::ranges`].
+    let mut ranges: Vec<agda_syntax::position::Range> = Vec::with_capacity(args.len());
     // `caConstraint`s: see [`ArgsState::locks`].
     let mut locks: Vec<LockArg> = Vec::new();
     let mut fun_type = t0;
@@ -2399,6 +2416,7 @@ fn check_arguments_e_go(
                                 crate::primitive::cubical::base::prim_interval_type(tc)?;
                             let u = term::check_expr(tc, term::scoped_expr(&arg.thing.thing), interval)?;
                             elims.push(Elim::IApply(x, y, u));
+                            ranges.push(agda_syntax::position::HasRange::range(&arg.thing.thing));
                             let info = tc
                                 .st
                                 .terms
@@ -2453,6 +2471,7 @@ fn check_arguments_e_go(
                     // `mc <- makeLockConstraint t0' v` (`Implicit.hs:141`).
                     make_lock_constraint(tc, &mut locks, elims.len(), fun_type, d, u)?;
                     elims.push(Elim::Apply(di, u));
+                    ranges.push(agda_syntax::position::Range::None);
                     fun_type = apply_cod(tc, cod, u);
                 }
             }
@@ -2586,6 +2605,8 @@ fn check_arguments_e_go(
         // `c <- lift $ makeLockConstraint sFunType u` (`Rules/Application.hs:830`).
         make_lock_constraint(tc, &mut locks, elims.len(), fun_type, d, u)?;
         elims.push(Elim::Apply(di, u));
+        // `caRange = getRange e`.
+        ranges.push(agda_syntax::position::HasRange::range(&arg.thing.thing));
         fun_type = apply_cod(tc, cod, u);
         i += 1;
     }
@@ -2661,6 +2682,7 @@ fn check_arguments_e_go(
             let (_, u) = inserted_meta(tc, d, a, cod.name)?;
             make_lock_constraint(tc, &mut locks, elims.len(), fun_type, d, u)?;
             elims.push(Elim::Apply(di, u));
+            ranges.push(agda_syntax::position::Range::None);
             fun_type = apply_cod(tc, cod, u);
         }
     }
@@ -2668,7 +2690,7 @@ fn check_arguments_e_go(
         tc.env.call = base_call;
     }
 
-    Ok(Ok(ArgsState { elims, fun_type, checked, locks }))
+    Ok(Ok(ArgsState { elims, ranges, fun_type, checked, locks }))
 }
 
 /// The meta that `implicitCheckedArgs` inserts for an omitted argument.

@@ -708,7 +708,22 @@ fn mk_binding(b: Binder) -> LamBinding {
 /* -------------------------------------------------------------------------- */
 
 /// `mkArg` from `argsP`.
+///
+/// ```haskell
+/// mkArg e = case exprView e of
+///   HiddenArgV   e -> hide (defaultArg e)
+///   InstanceArgV e -> makeInstance (defaultArg e)
+///   _              -> defaultArg (unnamed e)
+/// ```
+///
+/// The default case keeps the argument `e` itself, not `unExprView` of its
+/// view: that would re-derive the range of the top node, and a lambda
+/// argument (`f λ x → e`) would lose its `λ` (`LamV bs e` rebuilds the range
+/// as `fuseRange bs e`).
 pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
+    if !e.is_hiding_wrapper() {
+        return default_named_arg(e);
+    }
     match e.expr_view() {
         ExprView::HiddenArgV(e) => {
             let mut a = default_arg(e);
@@ -720,7 +735,7 @@ pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
             make_instance(&mut a);
             a
         }
-        v => default_named_arg(E::un_expr_view(v)),
+        _ => unreachable!("mkArg: is_hiding_wrapper disagrees with expr_view"),
     }
 }
 
@@ -735,18 +750,15 @@ pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
 /// so the answer is `defaultNamedArg` without forcing anything.
 ///
 /// This is what keeps `mkArg` `O(1)`; forcing here would reintroduce the deep
-/// copy that [`super::Val`] exists to avoid.  For the same reason the default
-/// case — `unExprView . exprView`, which is *not* the identity, since it
-/// re-derives the range of the top node — is deferred as
-/// [`Val::ReView`](super::Val::ReView) rather than performed, and only the two
-/// rare hiding cases copy the token to strip its wrapper.
+/// copy that [`super::Val`] exists to avoid.  The default case keeps the
+/// argument as it is, so only the two rare hiding cases copy the token to
+/// strip its wrapper.
 pub(crate) fn mk_arg_v<E: IsExpr>(v: &V<E>) -> NamedArg<V<E>> {
     match &**v {
         super::Val::Done(e) if e.is_hiding_wrapper() => crate::common::update_named_arg(
             |e| Rc::new(super::Val::Done(Rc::new(e))),
             mk_arg((**e).clone()),
         ),
-        super::Val::Done(e) => default_named_arg(Rc::new(super::Val::ReView(Rc::clone(e)))),
         _ => default_named_arg(v.clone()),
     }
 }

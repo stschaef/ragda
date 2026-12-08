@@ -103,11 +103,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// # Two source files can be called the same thing
 ///
 /// The name under the build root is `<stem>-<hash of the absolute source
-/// path>.agdai`, not `<stem>.agdai`.  With the default build root — `_build`
-/// beside the source — the directory already separates them, but the root is
+/// path>.agdai`, not `<stem>.agdai`.  The default build root is the project
+/// root's `_build`, shared by every source of the project, and the root is
 /// configurable (`$RAGDA_IFACE_DIR`, for a benchmark that must not write into
-/// a reference checkout) and then every `Nat.agda` in a corpus lands on the
-/// same name.  That is not a wrong accept, because the source hash is checked
+/// a reference checkout); in both every `Nat.agda` of the tree would otherwise
+/// land on the same name.  That is not a wrong accept, because the source hash is checked
 /// and would not match, but it is a cache that thrashes to zero on exactly the
 /// workload it exists for.
 #[must_use]

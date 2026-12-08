@@ -2048,7 +2048,10 @@ fn check_fun_def_s_(
     //   checkConfluenceOfClauses confChk name
     // ```
     if let Some(chk) = tc.st.pragma_options().confluence_check {
-        tc.in_top_context(|tc| crate::confluence::check_confluence_of_clauses(tc, chk, qid))?;
+        // `clauseQName name i` keeps `qnameModule name`, and with it the
+        // range its declaration set there.
+        let r = agda_syntax::position::HasRange::range(&name.module_name);
+        tc.in_top_context(|tc| crate::confluence::check_confluence_of_clauses(tc, chk, qid, r))?;
     }
     Ok(())
 }
@@ -2352,7 +2355,8 @@ fn check_clause_(
     // below gets the clause's own `aps`, as upstream's does, and a with-clause
     // built from them is expanded again by `stripWithClausePatterns`.
     let aps_lhs = crate::rules::expand_pattern_synonyms(tc, aps.clone())?;
-    lhs::check_left_hand_side(tc, fq, &aps_lhs, t, with, |tc, r| {
+    let lhs_call = crate::monad::base::CallRange::of(lhs_range.clone());
+    lhs::check_left_hand_side(tc, lhs_call, fq, &aps_lhs, t, with, |tc, r| {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
         //
         // `checkWhere` sits *here*, between `bindAsPatterns` and `checkRHS`,
@@ -3695,7 +3699,11 @@ fn infer_expr_for_with(
     // `WithOnFreeVariable`.
     if let Term::Var(i, es) = tc.st.terms.view(v) {
         if tc.st.terms.elims(Tier::of(v.raw()), es).is_empty() && (i as usize) >= n_local {
-            return type_error(tc, crate::monad::base::TypeError::WithOnFreeVariable);
+            // Raised inside `traceCall (InferExpr e)`: at the with-expression.
+            let r = agda_syntax::position::HasRange::range(e);
+            return tc.trace_range(crate::monad::base::CallRange::of(r), |tc| {
+                type_error(tc, crate::monad::base::TypeError::WithOnFreeVariable)
+            });
         }
     }
 
@@ -4225,8 +4233,11 @@ fn check_with_function(
             agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, call_in_parent)),
         );
     }
-    crate::constraints::no_constraints(tc, |tc| {
-        crate::check_internal::check_type(tc, with_fun_type)
+    let cs_range = agda_syntax::position::fuse_ranges(
+        p.clauses.iter().map(agda_syntax::position::HasRange::range),
+    );
+    tc.trace_range(crate::monad::base::CallRange::of(cs_range), |tc| {
+        crate::constraints::no_constraints(tc, |tc| crate::check_internal::check_type(tc, with_fun_type))
     })?;
 
     // `df <- inTopContext $ makeOpen =<< withDisplayForm f aux delta1 delta2

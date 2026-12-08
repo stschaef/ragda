@@ -515,8 +515,6 @@ fn subst_pattern_vars<E: Clone>(s: &[(Name, Pattern<E>)], p: Pattern<E>) -> Patt
 ///
 /// # Deviations
 ///
-/// * `killRange` is not applied to the definition.  It only affects the
-///   ranges error messages point at inside an expansion.
 /// * `raiseWarningsOnUsage` is not run: it needs the `WARNING_ON_USAGE`
 ///   table, which `agda-syntax` does not have.  A warning, never a verdict,
 ///   unless a `-W error` turns it into one; see the callers.
@@ -524,10 +522,26 @@ pub fn expand_pattern_synonyms<E: Clone>(
     lookup: &dyn Fn(&QName) -> Option<PatternSynDefn>,
     p: Pattern<E>,
 ) -> Result<Pattern<E>, PatSynError> {
+    expand_pattern_synonyms_at(lookup, p).map_err(|(_, e)| e)
+}
+
+/// [`expand_pattern_synonyms`], with the error's `setCurrentRange i`: the
+/// range of the `PatternSynP` being expanded when it was raised, which is
+/// where upstream reports it.  An error inside the stored definition (whose
+/// ranges upstream has `killRange`d) is at the use's range too.
+pub fn expand_pattern_synonyms_at<E: Clone>(
+    lookup: &dyn Fn(&QName) -> Option<PatternSynDefn>,
+    p: Pattern<E>,
+) -> Result<Pattern<E>, (Range, PatSynError)> {
     post_traverse_pattern(p, &mut |q| match q {
         Pattern::PatternSynP(b) => {
             let pat::PatternSynP { info, name, args } = *b;
-            let def = lookup_pattern_syn(lookup, &name)?;
+            let at = |e: PatSynError| (info.range(), e);
+            // `killRange <$> lookupPatternSyn x`: nothing in the expansion
+            // points back at the definition, so an error about a part of it
+            // is reported at the enclosing range (`setCurrentRange i`, or the
+            // left-hand side's).
+            let def = lookup_pattern_syn(lookup, &name).map_err(at)?.kill_range();
             // "Must expand arguments before instantiating otherwise pattern
             //  synonyms could get into dot patterns (which is __IMPOSSIBLE__)."
             // The arguments were expanded first by the post-order traversal; a
@@ -535,11 +549,13 @@ pub fn expand_pattern_synonyms<E: Clone>(
             // `ep`), so this nested call is upstream's belt-and-braces and
             // finds nothing to do.
             let body: Pattern<E> =
-                expand_pattern_synonyms(lookup, vacuous_pattern(def.pattern))?;
+                expand_pattern_synonyms(lookup, vacuous_pattern(def.pattern)).map_err(at)?;
             let wild = |_h: Hiding, r: Range| Pattern::WildP(Box::new(PatInfo(r)));
             match insert_implicit_pat_syn_args(&wild, name.range(), &def.params, &args) {
-                None => Err(PatSynError::BadArguments(name)),
-                Some((_, rest)) if !rest.is_empty() => Err(PatSynError::TooFewArguments(name)),
+                None => Err(at(PatSynError::BadArguments(name))),
+                Some((_, rest)) if !rest.is_empty() => {
+                    Err(at(PatSynError::TooFewArguments(name)))
+                }
                 Some((s, _)) => Ok(subst_pattern_vars(&s, body).set_range(info.range())),
             }
         }
@@ -549,16 +565,19 @@ pub fn expand_pattern_synonyms<E: Clone>(
 
 /// [`expand_pattern_synonyms`] over a list of named-argument patterns
 /// (`instance ExpandPatternSynonyms [a]`, `(Arg a)`, `(Named n a)`).
+///
+/// The error comes with the range upstream raises it at
+/// ([`expand_pattern_synonyms_at`]).
 pub fn expand_pattern_synonyms_args<E: Clone>(
     lookup: &dyn Fn(&QName) -> Option<PatternSynDefn>,
     ps: Vec<NamedArg<Pattern<E>>>,
-) -> Result<Vec<NamedArg<Pattern<E>>>, PatSynError> {
+) -> Result<Vec<NamedArg<Pattern<E>>>, (Range, PatSynError)> {
     ps.into_iter()
         .map(|a| {
             let Arg { info, thing: Named { name, thing } } = a;
             Ok(Arg {
                 info,
-                thing: Named { name, thing: expand_pattern_synonyms(lookup, thing)? },
+                thing: Named { name, thing: expand_pattern_synonyms_at(lookup, thing)? },
             })
         })
         .collect()
@@ -603,9 +622,10 @@ pub fn mentions_pattern_synonym<E>(p: &Pattern<E>) -> bool {
 /// `substExpr` are fused into one iterative walk: `substExpr` only ever
 /// replaces the `Var`s that `patternToExpr` made out of `VarP`s, and it does
 /// not descend into what it substitutes, so substituting at the `VarP` is the
-/// same thing.  The ranges `setRange`/`killRange` adjust are discarded by
-/// `patternToExpr` anyway ("the result has no range information except inside
-/// identifiers").
+/// same thing.  `patternToExpr` keeps no range information except inside
+/// identifiers, and those are what `killRange` clears: without it the
+/// constructors of the expansion point at the synonym's definition, and an
+/// error about them is reported there rather than at the use.
 pub fn expand_pattern_synonym_expr(
     def: PatternSynDefn,
     name: &AmbiguousQName,
@@ -622,7 +642,10 @@ pub fn expand_pattern_synonym_expr(
     else {
         return Err(PatSynError::BadArguments(name.clone()));
     };
-    let body = synonym_body_to_expr(def.pattern, &s);
+    // `p = setRange (getRange n) $ killRange $ vacuous p0`
+    // (`Rules/Application.hs:163`): the expansion is at the use.
+    let p = def.pattern.kill_range().set_range(name.range());
+    let body = synonym_body_to_expr(p, &s);
     Ok(lambda_lift_expr(&left, body))
 }
 

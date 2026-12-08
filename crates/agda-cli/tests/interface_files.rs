@@ -178,6 +178,32 @@ fn a_cold_check_writes_an_interface_and_a_warm_one_reads_it() {
     assert!(!wrote(&lines), "a warm run rewrote the interface: {lines:?}");
 }
 
+/// `toIFile`: the interfaces of a project's modules, in whatever directory
+/// under its root, go to one `_build` beside its `.agda-lib`, and a second
+/// run reads them from there.
+#[test]
+fn a_project_keeps_its_interfaces_in_one_build_directory_at_its_root() {
+    let s = Scratch::new("project-root");
+    std::fs::create_dir_all(s.dir.join("src/Sub")).expect("temp dir");
+    s.write("p.agda-lib", "name: p\ninclude: src\n");
+    s.write("src/Sub/B.agda", "module Sub.B where\n\ndata N : Set where\n  z : N\n");
+    s.write("src/A.agda", "module A where\n\nopen import Sub.B\n\ndata M : Set where\n  m : N -> M\n");
+    // Empty is unset: the default location.
+    let unset = [("RAGDA_IFACE_DIR", "")];
+
+    let (code, lines) = s.run_env(&["src/A.agda"], &unset);
+    assert_eq!(code, 0, "the fixture must certify: {lines:?}");
+    assert!(wrote(&lines), "nothing was written: {lines:?}");
+    assert!(s.dir.join("_build").is_dir(), "no _build at the project root");
+    for d in ["src/_build", "src/Sub/_build"] {
+        assert!(!s.dir.join(d).exists(), "an interface went to {d}");
+    }
+
+    let (code, lines) = s.run_env(&["src/A.agda"], &unset);
+    assert_eq!(code, 0);
+    assert!(loaded(&lines), "the interface was not used: {lines:?}");
+}
+
 #[test]
 fn the_warm_run_reports_the_original_checks_post_passes() {
     // A warm run has not run a single post-pass, so the only honest thing it

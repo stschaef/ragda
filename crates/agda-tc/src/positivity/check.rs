@@ -884,12 +884,20 @@ fn plan_constructor(
         }
     };
 
+    // A constructor whose type was not checked against its data type's
+    // parameters (it failed, and the declaration is being rolled back) can
+    // have fewer binders than the data type has parameters.
+    let Some(locals) = u32::try_from(tel.entries.len()).ok().and_then(|n| n.checked_sub(n_pars)) else {
+        return Ok(Err(Incompleteness::NotNormalised(
+            "constructor telescope shorter than the data type's parameters",
+        )));
+    };
     Ok(Ok(ConPlan {
         name: c,
         arguments,
         parameters,
         target_indices: indices,
-        locals: u32::try_from(tel.entries.len()).unwrap_or(0) - n_pars,
+        locals,
         endpoints,
     }))
 }

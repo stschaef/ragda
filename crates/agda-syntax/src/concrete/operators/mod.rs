@@ -585,14 +585,6 @@ pub(crate) enum Val<E> {
     /// contain — which, for the last operand of a nested application, is the
     /// whole rest of the expression.
     Done(Rc<E>),
-    /// A deferred `unExprView . exprView` on an input token: the default case
-    /// of `mkArg`.  It looks like the identity and is not — it re-derives the
-    /// range of the top node, dropping a `Paren`'s brackets from its range, as
-    /// upstream's `unExprView (ParenV e) = Paren (getRange e) e` does — so it
-    /// has to happen, but it only rewrites that one node, and deferring it to
-    /// [`force`] means it rewrites a node this thread already owns instead of
-    /// copying the token to get at it.  See [`parser::mk_arg_v`].
-    ReView(Rc<E>),
     /// A deferred [`OpMatch::build`].
     Op {
         /// Index into [`Grammar::sections`].
@@ -646,10 +638,6 @@ pub(crate) fn force<E: IsExpr>(g: &Grammar, v: V<E>) -> E {
     let v = Rc::try_unwrap(v).unwrap_or_else(|rc| rc.shallow_clone());
     match v {
         Val::Done(e) => Rc::try_unwrap(e).unwrap_or_else(|rc| (*rc).clone()),
-        Val::ReView(e) => {
-            let e = Rc::try_unwrap(e).unwrap_or_else(|rc| (*rc).clone());
-            E::un_expr_view(e.expr_view())
-        }
         Val::Op {
             sect,
             kind,
@@ -709,7 +697,6 @@ impl<E> Val<E> {
     fn shallow_clone(&self) -> Val<E> {
         match self {
             Val::Done(e) => Val::Done(Rc::clone(e)),
-            Val::ReView(e) => Val::ReView(Rc::clone(e)),
             Val::Op {
                 sect,
                 kind,

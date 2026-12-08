@@ -195,9 +195,14 @@ pub fn repl<F: Frontend>(
         let iotcm = cmd.with_top_level_module_name(None);
         let is_exit = matches!(iotcm.interaction, Interaction::Cmd_exit);
 
-        let (responses, raised) = match session.run_interaction(&iotcm, loader) {
-            Ok(rs) => (rs, session.raised()),
-            Err(u) => (u.into_responses(session.status()), Some(Raised::Unimplemented)),
+        let (responses, raised) = match run_catching_panics(session, &iotcm, loader) {
+            Ok(Ok(rs)) => (rs, session.raised()),
+            Ok(Err(u)) => (u.into_responses(session.status()), Some(Raised::Unimplemented)),
+            Err(panic) => {
+                session.forget_after_internal_error();
+                let command = iotcm.interaction.constructor_name();
+                (session.internal_error_responses(command, &panic), Some(Raised::Unimplemented))
+            }
         };
         let responses = frontend.prepare(session, responses);
         for r in &responses {
@@ -225,6 +230,52 @@ pub fn repl<F: Frontend>(
             return Ok(Outcome::Done);
         }
     }
+}
+
+thread_local! {
+    /// The message and location of the last panic on this thread, recorded
+    /// by the hook [`run_catching_panics`] installs.
+    static LAST_PANIC: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// [`Session::run_interaction`], with a panic in the command caught and
+/// returned as its message.
+///
+/// A crash must not end the session: the editor would lose its Agda process
+/// for one bad file or command.  While the command runs, a panic is
+/// recorded instead of printed, because the editor reads stderr from the
+/// same pipe as the responses (`RUST_BACKTRACE` set: printed as well).
+fn run_catching_panics(
+    session: &mut Session,
+    iotcm: &crate::interaction::base::IOTCM<agda_syntax::position::Range>,
+    loader: &mut dyn FileLoader,
+) -> Result<Result<Vec<Response>, crate::interaction::interaction_top::Unimplemented>, String> {
+    let previous = std::sync::Arc::new(std::panic::take_hook());
+    let chained = previous.clone();
+    let print = std::env::var_os("RUST_BACKTRACE").is_some_and(|v| !v.is_empty() && v != "0");
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let msg = payload
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".to_owned());
+        let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+        LAST_PANIC.with(|p| *p.borrow_mut() = Some(format!("panicked{at}: {msg}")));
+        if print {
+            chained(info);
+        }
+    }));
+    LAST_PANIC.with(|p| p.borrow_mut().take());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.run_interaction(iotcm, loader)));
+    // Put back the hook this replaced (`take_hook` leaves the default in
+    // place, and `previous` may be shared with the hook being dropped).
+    let _ = std::panic::take_hook();
+    match std::sync::Arc::try_unwrap(previous) {
+        Ok(h) => std::panic::set_hook(h),
+        Err(shared) => std::panic::set_hook(Box::new(move |info| shared(info))),
+    }
+    r.map_err(|_| LAST_PANIC.with(|p| p.borrow_mut().take()).unwrap_or_else(|| "panicked".to_owned()))
 }
 
 /// `mimicGHCi`: the Emacs frontend on stdin/stdout.
@@ -395,8 +446,53 @@ mod tests {
                 message: "F.agda:1,1-2: error: [NotInScope]\nNot in scope: x".to_owned(),
                 jump_to: None,
                 highlighting: None,
+                warnings: Vec::new(),
+                error_range: None,
+                pragma_status: None,
             }
         }
+    }
+
+    /// A loader with a bug: every load panics.
+    struct PanickingLoader;
+
+    impl FileLoader for PanickingLoader {
+        fn load(
+            &mut self,
+            _file: &str,
+            _argv: &[String],
+        ) -> crate::interaction::interaction_top::LoadResult {
+            panic!("index out of bounds: the len is 0 but the index is 1")
+        }
+    }
+
+    /// A panic in a command is reported as an internal error and the session
+    /// goes on: the editor keeps its Agda process.
+    #[test]
+    fn a_panicking_command_does_not_end_the_session() {
+        let script = concat!(
+            "IOTCM \"F.agda\" None Indirect (Cmd_load \"F.agda\" [])\n",
+            "IOTCM \"F.agda\" None Indirect Cmd_show_version\n",
+        );
+        let mut session = Session::new("2.9.0");
+        let mut out: Vec<u8> = Vec::new();
+        let mut input = std::io::Cursor::new(script.as_bytes().to_vec());
+        let outcome =
+            repl(&mut session, &mut Emacs::default(), &mut PanickingLoader, &mut input, &mut out, false).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        delete_highlighting_temp_files(&out);
+        assert_eq!(outcome, Outcome::Done);
+        assert!(out.contains("Internal error: Cmd_load crashed"), "{out}");
+        assert!(out.contains("index out of bounds: the len is 0 but the index is 1"), "{out}");
+        assert!(out.contains("Agda version 2.9.0"), "{out}");
+        assert!(session.loaded.is_none());
+    }
+
+    /// Under `--interaction-exit-on-error` a panic is never a verdict.
+    #[test]
+    fn exit_on_error_never_turns_a_panic_into_a_verdict() {
+        let (outcome, _) = run_exiting("IOTCM \"F.agda\" None Indirect (Cmd_load \"F.agda\" [])\n", &mut PanickingLoader);
+        assert_eq!(outcome, Outcome::Unimplemented);
     }
 
     /// Runs `script` with exit-on-error set; the outcome and the transcript.

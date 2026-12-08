@@ -47,8 +47,10 @@ Agda 2.9.0's primitive library is bundled. A Cargo build reads it from the
 checkout; set `Agda_datadir` to use another copy.
 
 Interface files use ragda's own format, which Agda can't read. They are
-written to `_build/<format-id>/` beside each source file, separate from
-Agda's `_build/2.9.0/`; `RAGDA_IFACE_DIR` overrides the location.
+written to `_build/ragda-<format-id>/` in the project root (the directory
+holding the `.agda-lib`), or beside the source for a file in no project,
+separate from Agda's `_build/2.9.0/`; `RAGDA_IFACE_DIR` overrides the
+location.
 
 | Exit code | Meaning |
 |---|---|

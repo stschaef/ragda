@@ -299,6 +299,24 @@ pub fn lookup(terms: &mut Terms, tier: Tier, rho: SubstId, i: u32) -> TermId {
     }
 }
 
+/// [`lookup`], or `None` where upstream's `lookupS` is `throwImpossible`
+/// (a `Strengthen` met by a variable it removes), for a caller whose
+/// upstream counterpart builds the entry lazily and may never demand it.
+pub fn try_lookup(terms: &mut Terms, tier: Tier, rho: SubstId, i: u32) -> Option<TermId> {
+    Some(match terms.try_lookup_subst(rho, i)? {
+        SubstLookup::Var(j) => terms.var(tier, j, &[]),
+        SubstLookup::Term { term, shift } => raise(terms, tier, shift, term),
+        SubstLookup::Composed { compose, i, shift } => {
+            let Subst::Compose { outer, inner } = terms.subst(compose) else {
+                unreachable!("SubstLookup::Composed names a composition")
+            };
+            let u = try_lookup(terms, tier, inner, i)?;
+            let v = apply_subst_term(terms, tier, outer, u);
+            raise(terms, tier, shift, v)
+        }
+    })
+}
+
 /// [`lookup`] through `Compose outer inner`: `raise shift (applySubst outer
 /// (lookupS inner i))`.  Out of line: eager mode never builds a composition.
 #[cold]

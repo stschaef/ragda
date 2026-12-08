@@ -2019,6 +2019,11 @@ pub struct RewriteRule {
     /// module being checked does not (transitively) import is not used
     /// (#4343, `getFilteredGlobalRewriteRulesFor`, `Monad/Signature.hs:1126`).
     pub top: ModuleNameHash,
+    /// `getRange grName`: the name as written in the `REWRITE` pragma
+    /// (`checkRewriteRule q` keeps the scope checker's occurrence range).
+    /// Read only for `getRange (CheckConfluence rule1 rule2)`.  An imported
+    /// rule's is `noRange`: interfaces do not carry it.
+    pub range: agda_syntax::position::Range,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -5177,6 +5182,13 @@ impl TCState {
 
     pub fn constraint(&self, c: ConstraintId) -> &ProblemConstraint {
         &self.constraints.arena[c.0 as usize]
+    }
+
+    /// [`TCState::constraint`], or `None` for an id a rollback has since
+    /// taken out of the arena (one an error carried out of the rolled-back
+    /// state).
+    pub fn try_constraint(&self, c: ConstraintId) -> Option<&ProblemConstraint> {
+        self.constraints.arena.get(c.0 as usize)
     }
 
     /// How many constraints are on the **awake** queue, i.e. woken and not yet

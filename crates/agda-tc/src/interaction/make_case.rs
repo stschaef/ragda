@@ -520,7 +520,8 @@ fn recheck_clause(
             };
             // `clauseEllipsis = lhsEllipsis $ A.spLhsInfo $ A.clauseLHS acl`.
             let ell = clause.lhs.info.ellipsis.clone();
-            crate::rules::lhs::check_left_hand_side(tc, f, &aps, ty, with, |tc, r| {
+            let lhs_range = crate::monad::base::CallRange::of(clause.lhs.info.range.clone());
+            crate::rules::lhs::check_left_hand_side(tc, lhs_range, f, &aps, ty, with, |tc, r| {
                 let cl = crate::rules::def::build_clause(
                     tc,
                     &cxt,

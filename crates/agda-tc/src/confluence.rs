@@ -129,6 +129,26 @@ pub struct GRule {
     pub rhs: TermId,
     /// `grType`, in `tel`.
     pub ty: Type,
+    /// `getRange grName`, for `getRange (CheckConfluence rule1 rule2)`.  A
+    /// clause's fresh name is `QName (qnameModule f) (freshName noRange _)`
+    /// (`clauseQName`, `Clause.hs:35`), so its range is that of `f`'s
+    /// module part: `f`'s own range where it was declared.
+    pub range: agda_syntax::position::Range,
+}
+
+/// `traceCall (CheckConfluence (grName rew1) (grName rew2))`: its range is
+/// `max (getRange rule1) (getRange rule2)` (`Monad/Base.hs:4131`), and a
+/// `noRange` call keeps the enclosing range (`traceCall`).
+fn check_confluence_call<R>(tc: &mut Tc<'_>, rew1: &GRule, rew2: &GRule, k: impl FnOnce(&mut Tc<'_>) -> TCM<R>) -> TCM<R> {
+    let r = std::cmp::max(&rew1.range, &rew2.range).clone();
+    if matches!(r, agda_syntax::position::Range::None) {
+        return k(tc);
+    }
+    let id = tc.st.side.intern_range_cached(r.clone());
+    tc.scoped(
+        |e| std::rc::Rc::make_mut(&mut e.cold).range = id,
+        |tc| tc.trace_range(crate::monad::base::CallRange::Set(r), k),
+    )
 }
 
 fn same_rule_name(a: &GRule, b: &GRule) -> bool {
@@ -192,6 +212,7 @@ fn rule_type(tc: &mut Tc<'_>, r: &RewriteRule) -> TCM<Type> {
 fn grule_of(tc: &mut Tc<'_>, r: &RewriteRule) -> TCM<GRule> {
     let ty = rule_type(tc, r)?;
     Ok(GRule {
+        range: r.range.clone(),
         name: Some(r.name),
         from_clause: false,
         tel: r.tel.clone(),
@@ -395,7 +416,8 @@ pub fn clauses_as_rules(tc: &mut Tc<'_>, f: QNameId) -> TCM<Vec<GRule>> {
                 }
             }
         }
-        out.push(GRule { name: None, from_clause: true, tel: cl.tel.clone(), head: f, pats, rhs: body, ty });
+        let range = agda_syntax::position::HasRange::range(&tc.st.terms.qname(f).module_name);
+        out.push(GRule { name: None, from_clause: true, tel: cl.tel.clone(), head: f, pats, rhs: body, ty, range });
     }
     Ok(out)
 }
@@ -1773,7 +1795,7 @@ fn check_critical_pair(
 
 /// `checkConfluenceTop hd rew1 rew2` (`Confluence.hs:191`).
 fn check_top(tc: &mut Tc<'_>, hd: Head, rew1: &GRule, rew2: &GRule) -> TCM<()> {
-    saving_warnings(tc, |tc| {
+    check_confluence_call(tc, rew1, rew2, |tc| saving_warnings(tc, |tc| {
         let sub1 = make_meta_subst(tc, &rew1.tel)?;
         let sub2 = make_meta_subst(tc, &rew2.tel)?;
         let f = rew1.head;
@@ -1812,7 +1834,7 @@ fn check_top(tc: &mut Tc<'_>, hd: Head, rew1: &GRule, rew2: &GRule) -> TCM<()> {
             check_critical_pair(tc, a, hd, lhs1_es, r1, r2)?;
         }
         Ok(())
-    })
+    }))
 }
 
 /// One layer of the eta-expansion `forceEtaExpansion` wraps a hole in, outer
@@ -2019,6 +2041,10 @@ fn bvs_mention_rule_vars(tc: &mut Tc<'_>, bvs: &Telescope) -> bool {
 
 /// `checkConfluenceSub hdf hdg rew1 rew2 hole0` (`Confluence.hs:255`).
 fn check_sub(tc: &mut Tc<'_>, hdf: Head, rew1: &GRule, rew2: &GRule, top_es: &[Elim], hole0: &Hole) -> TCM<()> {
+    check_confluence_call(tc, rew1, rew2, |tc| check_sub_(tc, hdf, rew1, rew2, top_es, hole0))
+}
+
+fn check_sub_(tc: &mut Tc<'_>, hdf: Head, rew1: &GRule, rew2: &GRule, top_es: &[Elim], hole0: &Hole) -> TCM<()> {
     // A constructor-headed hole is compared at `defType <$> getConstInfo g`
     // as upstream, the constructor's type with its parameters.
     saving_warnings(tc, |tc| {
@@ -2250,12 +2276,28 @@ fn check_rule(tc: &mut Tc<'_>, rew: &GRule, rest: &[GRule]) -> TCM<()> {
 }
 
 /// `checkConfluenceOfClauses confChk f` (`Confluence.hs:96`).
-pub fn check_confluence_of_clauses(tc: &mut Tc<'_>, chk: ConfluenceCheck, f: QNameId) -> TCM<()> {
-    raising(tc, |tc| check_confluence_of_clauses_(tc, chk, f))
+///
+/// `range` is `getRange (qnameModule f)` of the `f` the caller holds: the
+/// range of the rules `clauseQName` names (see [`GRule::range`]).
+pub fn check_confluence_of_clauses(
+    tc: &mut Tc<'_>,
+    chk: ConfluenceCheck,
+    f: QNameId,
+    range: agda_syntax::position::Range,
+) -> TCM<()> {
+    raising(tc, |tc| check_confluence_of_clauses_(tc, chk, f, range))
 }
 
-fn check_confluence_of_clauses_(tc: &mut Tc<'_>, chk: ConfluenceCheck, f: QNameId) -> TCM<()> {
-    let rews = clauses_as_rules(tc, f)?;
+fn check_confluence_of_clauses_(
+    tc: &mut Tc<'_>,
+    chk: ConfluenceCheck,
+    f: QNameId,
+    range: agda_syntax::position::Range,
+) -> TCM<()> {
+    let mut rews = clauses_as_rules(tc, f)?;
+    for r in &mut rews {
+        r.range = range.clone();
+    }
     // `noMetasInPats`: the patterns of the clause with metas are dropped,
     // with a (non-error) warning.
     let mut kept = Vec::with_capacity(rews.len());
@@ -2351,15 +2393,24 @@ fn raising(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<()>) -> TCM<()> {
     let before = tc.st.warning_count() as usize;
     k(tc)?;
     let ws = tc.st.warnings();
-    let first = ws[before.min(ws.len())..].iter().find_map(|w| match w.name {
-        "RewriteNonConfluent" => Some(TypeError::RewriteNonConfluent),
-        "RewriteMaybeNonConfluent" => Some(TypeError::RewriteMaybeNonConfluent),
-        "RewriteAmbiguousRules" => Some(TypeError::RewriteAmbiguousRules),
-        "RewriteMissingRule" => Some(TypeError::RewriteMissingRule),
-        _ => None,
+    let first = ws[before.min(ws.len())..].iter().find_map(|w| {
+        let kind = match w.name {
+            "RewriteNonConfluent" => TypeError::RewriteNonConfluent,
+            "RewriteMaybeNonConfluent" => TypeError::RewriteMaybeNonConfluent,
+            "RewriteAmbiguousRules" => TypeError::RewriteAmbiguousRules,
+            "RewriteMissingRule" => TypeError::RewriteMissingRule,
+            _ => return None,
+        };
+        Some((kind, w.range))
     });
     match first {
-        Some(kind) => crate::rules::type_error(tc, kind),
+        // The error is reported where the warning was raised (its
+        // `tcWarningRange`).
+        Some((kind, range)) if !range.is_none() => tc.scoped(
+            |e| std::rc::Rc::make_mut(&mut e.cold).range = range,
+            |tc| crate::rules::type_error(tc, kind),
+        ),
+        Some((kind, _)) => crate::rules::type_error(tc, kind),
         None => Ok(()),
     }
 }
@@ -2379,6 +2430,7 @@ fn as_rewrite_rule(tc: &mut Tc<'_>, r: &GRule) -> TCM<RewriteRule> {
         rhs: tc.st.terms.promote(r.rhs),
         ty: tc.st.terms.promote_ty(r.ty),
         top: tc.st.tc_name_space,
+        range: r.range.clone(),
     })
 }
 
