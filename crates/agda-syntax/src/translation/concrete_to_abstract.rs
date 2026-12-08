@@ -1801,7 +1801,7 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
         // The qualifier is resolved **before** the block is desugared, in
         // upstream's order: `M.do` with no module `M` in scope is a
         // `NotInScope` for `M`, not a complaint about `M._>>=_`.
-        c::Expr::DoBlock(kw, b) => {
+        c::Expr::DoBlock(_, b) => {
             let c::DoBlock { name, stmts } = *b;
             let m = match &name {
                 None => None,
