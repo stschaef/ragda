@@ -361,8 +361,12 @@ impl<'n> AbsToCon<'n> {
         // (`lookupQName`, `AbstractToConcrete.hs`), which for a name the
         // checkers generated (`.extendedlambda3`, `with-12`, an anonymous
         // module's `_`) shows a number or a spelling this port does not
-        // reproduce: refuse rather than print a different name.
-        if x.module_name.to_list().iter().any(|n| is_generated_name(&n.concrete))
+        // reproduce: refuse rather than print a different name.  An
+        // anonymous module (`module _ … where`) is the exception: it prints
+        // as nothing at all (`instance Pretty QName`: "don't print anonymous
+        // modules", `isUnderscore m`), so `Cubical.Foo._.bar` is shown as
+        // `Cubical.Foo.bar` whatever its number.
+        if x.module_name.to_list().iter().any(|n| !n.concrete.is_underscore() && is_generated_name(&n.concrete))
             || is_generated_name(&x.name.concrete)
         {
             return Err(ni("printing a generated name that is not in scope"));

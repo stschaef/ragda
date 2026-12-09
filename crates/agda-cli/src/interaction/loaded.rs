@@ -806,8 +806,11 @@ impl LoadedModule for Loaded {
                     let norm = tc_rewrite(norm);
                     p.check_goal_sections(mi)?;
                     let ctx = p.context_of_meta(mi, norm)?;
-                    // `getResponseContext` is not under `liftLocalState`:
-                    // the concrete names it picks stay.
+                    // `B.getConstraintsMentioning norm`, after the context.
+                    let constraints = p.constraints_mentioning(mi, norm)?;
+                    // `getResponseContext` and `getConstraintsMentioning`
+                    // are not under `liftLocalState`: the concrete names
+                    // they pick stay.
                     kept_names = Some(p.ps.concrete_names.clone());
                     let aux = match (aux, &hole) {
                         (GoalTypeAux::GoalOnly, _) => GoalAux::GoalOnly,
@@ -819,7 +822,7 @@ impl LoadedModule for Loaded {
                             "a goal command whose expression was not parsed",
                         )),
                     };
-                    p.goal_type_doc(mi, norm, aux, &ctx)?
+                    p.goal_type_doc(mi, norm, aux, &ctx, constraints)?
                 }
                 GoalQuery::Infer { norm, .. } => match &hole {
                     Some(h) => p.type_in_meta(mi, tc_rewrite(norm), &h.ae)?,
@@ -1764,8 +1767,9 @@ impl Loaded {
         // The constraints the load left (`DisplaySites::deferred_constraints`)
         // stay live across a give, as upstream (`giveExpr` has no
         // `noConstraints`); the listing that follows prints them.  A
-        // constraint the give itself leaves is still refused below: it may be
-        // one this port fails to solve where upstream solves it or fails.
+        // constraint the give itself leaves is still refused below (but for
+        // `Cmd_autoOne`): it may be one this port fails to solve where
+        // upstream solves it or fails.
         let live_before: std::collections::HashSet<agda_tc::monad::state::ConstraintId> =
             st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
         // A warning the give raises is `addWarning`'s: kept in
@@ -1889,7 +1893,25 @@ impl Loaded {
                         .collect::<String>()
                     ))
                 }
-                Ok(_) if live > 0 || st.awake_constraint_count() > 0 => {
+                Ok(_) if st.awake_constraint_count() > 0 => {
+                    st.rollback(mark);
+                    st.truncate_interaction_points(points_before);
+                    return Err(refuse("a give that leaves a constraint awake"));
+                }
+                // `giveExpr` has no `noConstraints`: a give whose check
+                // leaves constraints succeeds, and the `Cmd_metas` listing
+                // that follows prints them (`UnsolvedConstraints`).  Whether
+                // that listing can be printed as upstream does is checked
+                // here, on a copy of the printing state, so that a refusal
+                // still undoes the give instead of following its answer.
+                // A constraint the give itself leaves is refused: the
+                // `Cmd_metas` listing that follows would print it, and where
+                // this port leaves one upstream may solve it or fail.
+                // `Cmd_autoOne` prints no listing after its give (`give
+                // WithForce`, then `Resp_GiveAction` alone,
+                // `InteractionTop.hs:676`), so its answer does not depend on
+                // the constraints left.
+                Ok(_) if live > 0 && mode != GiveRefine::AutoGive => {
                     st.rollback(mark);
                     st.truncate_interaction_points(points_before);
                     return Err(refuse("a give that leaves a constraint unsolved"));

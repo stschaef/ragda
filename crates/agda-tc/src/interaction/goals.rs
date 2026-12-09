@@ -1296,8 +1296,8 @@ pub fn render_unsolved_constraints(
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> TCM<Option<(agda_syntax::position::Range, String)>> {
-    use crate::monad::state::{CompareAsKind, Constraint};
-    use agda_syntax::common::pretty::{fsep, hang, parens_non_empty, pwords, vcat};
+    use crate::monad::state::Constraint;
+    use agda_syntax::common::pretty::{fsep, pwords, vcat};
     let mut cs: Vec<crate::monad::state::ConstraintId> =
         st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
     if st.awake_constraint_count() > 0 {
@@ -1385,17 +1385,6 @@ pub fn render_unsolved_constraints(
         agda_syntax::position::Range::None => "error: [UnsolvedConstraints]".to_owned(),
         r => format!("{r}: error: [UnsolvedConstraints]"),
     };
-    let meta_base = crate::interaction::goals::meta_number_base(st);
-    // `prettyTCM (x :: MetaId)`: `NamedMeta` of its suggestion.
-    let meta_doc = |st: &TCState, m: MetaId| -> TCM<Doc> {
-        if !meta_number_printable(st, m) {
-            return Err(ni(
-                "a constraint blocked on a meta whose number this port does not reproduce",
-            ));
-        }
-        let s = st.meta_suggestion(m);
-        Ok(text(super::abs_to_con::named_meta(s, m.id.saturating_sub(meta_base))))
-    };
     let mut docs: Vec<Doc> = Vec::new();
     for c in cs {
         let pc = st.constraint(c).clone();
@@ -1418,269 +1407,7 @@ pub fn render_unsolved_constraints(
                 _ => continue,
             }
         }
-        // `blockedOn unblock`, refusing what `stripPids` would print.
-        let blocked = blocker_doc(st, &pc.unblocker, &meta_doc)?;
-        let env = constraint_env(st, c, ps, &iis)?;
-        let pt = |st: &mut TCState, ps: &mut PrintState, v: crate::syntax_internal::TermId| -> TCM<Doc> {
-            let mut tc = Tc::new(st);
-            let v = with_meta_info(&mut tc, &env, |tc| {
-                crate::meta_vars::instantiate_full::instantiate_full(tc, v)
-            })?;
-            let mut ms = Vec::new();
-            crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
-            if ms.iter().any(|m| {
-                !matches!(
-                    tc.st.meta(*m).instantiation,
-                    MetaInstantiation::OpenMeta(_) | MetaInstantiation::InstV(_)
-                )
-            }) {
-                return Err(ni("printing a constraint that mentions a blocked meta (stInstantiateBlocking)"));
-            }
-            let e = reify_term_in_meta(&mut tc, &env, opts, ps, v)?;
-            Ok(a2c_in_meta(st, &env, opts, ps, &e)?.pretty())
-        };
-        let cmp_doc = |cmp: crate::monad::base::Comparison| match cmp {
-            crate::monad::base::Comparison::CmpEq => text("="),
-            crate::monad::base::Comparison::CmpLeq => text("=<"),
-        };
-        // `getRange c` (`instance HasRange Constraint`): `noRange` but for
-        // `IsEmpty` and `FindInstance`.
-        let mut range = crate::monad::base::RangeId::NONE;
-        // `prettyCmp cmp x y = prettyTCMCtx TopCtx x <?> (cmp <+> prettyTCMCtx TopCtx y)`.
-        let body = match &pc.constraint.value {
-            // `ValueCmp cmp ty s t -> prettyCmp (prettyTCM cmp) s t <?> prettyTCM ty`.
-            Constraint::ValueCmp { cmp, as_kind, ty, lhs, rhs } => {
-                // Which terms upstream parks depends on which `catchConstraint`
-                // (`compareTerm'`, `compareAtom`) caught the block, and on how
-                // far the caller had reduced them; this port's conversion
-                // parks at its own sites.  Two sides in weak head normal form
-                // are what both park for a stuck comparison; a side that still
-                // reduces may have been parked reduced upstream
-                // (`interaction/Issue2286`: `?0 (x = n)` there, `f n` here),
-                // so refuse.
-                //
-                // Orientation: when exactly one side is a blocked non-meta
-                // application, upstream's `compareAtom` hands it to
-                // `useInjectivity` *first* (`Conversion.hs:644-645`), whose
-                // `fallback` parks `ValueCmp cmp ty blk neu`
-                // (`Injectivity.hs:396`): for `CmpEq` the blocked side is on
-                // the left whatever the original order.  This port parks the
-                // original order (`compareAtom`'s `catchConstraint`), so a
-                // `CmpEq` with the blocked side on the right is refused
-                // (oracle row `RejGoalUnsolvedConstraint`).
-                // A side `_F es` whose arguments mention another unsolved
-                // meta, parked on `_F` alone: upstream's failed `assign`
-                // blocks on the arguments' metas as well (`Fail/Issue2993`:
-                // `blocked on any(_B_164, _F_180)`), so this port's blocker
-                // is not the one `agda` prints.
-                if let crate::syntax_internal::Blocker::UnblockOnMeta(b) = &pc.unblocker {
-                    for side in [lhs.get(), rhs.get()] {
-                        let mut tc = Tc::new(st);
-                        let v = with_meta_info(&mut tc, &env, |tc| {
-                            crate::meta_vars::instantiate_full::instantiate_full(tc, side)
-                        })?;
-                        if let crate::syntax_internal::Term::MetaV(h, _) = tc.st.terms.view(v) {
-                            let mut ms = Vec::new();
-                            crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
-                            if h == *b && ms.iter().any(|m| *m != h) {
-                                return Err(ni(
-                                    "printing an unsolved comparison of a meta applied to \
-                                     unsolved metas, parked on the head meta alone (upstream \
-                                     blocks on the arguments' metas too)",
-                                ));
-                            }
-                        }
-                    }
-                }
-                let mut blocked_app = [false; 2];
-                for (k, side) in [lhs.get(), rhs.get()].into_iter().enumerate() {
-                    let mut tc = Tc::new(st);
-                    let (same, bl) = with_meta_info(&mut tc, &env, |tc| {
-                        let v = crate::meta_vars::instantiate_full::instantiate_full(tc, side)?;
-                        let b = crate::reduce::whnf(tc, v)?;
-                        let w = *b.value();
-                        let is_meta =
-                            matches!(tc.st.terms.view(w), crate::syntax_internal::Term::MetaV(..));
-                        let blocked =
-                            matches!(b, crate::syntax_internal::Blocked::Blocked(..)) && !is_meta;
-                        Ok((w == v, blocked))
-                    })?;
-                    if !same {
-                        return Err(ni(
-                            "printing an unsolved comparison whose side still reduces \
-                             (upstream may have parked it reduced)",
-                        ));
-                    }
-                    blocked_app[k] = bl;
-                }
-                if *cmp == crate::monad::base::Comparison::CmpEq && !blocked_app[0] && blocked_app[1] {
-                    return Err(ni(
-                        "printing an unsolved equation whose blocked side is on the right \
-                         (upstream's useInjectivity fallback parks it on the left)",
-                    ));
-                }
-                let l = pt(st, ps, lhs.get())?;
-                let r = pt(st, ps, rhs.get())?;
-                let d = hang(l, 2, cmp_doc(*cmp).beside_sp(r));
-                match as_kind {
-                    CompareAsKind::TermsOf => {
-                        let t = pt(st, ps, ty.get().term)?;
-                        hang(d, 2, text(":").beside_sp(t))
-                    }
-                    // `AsTypes -> empty`; `hang d 2 empty` is `d`.
-                    CompareAsKind::Types => d,
-                    CompareAsKind::Sizes => {
-                        return Err(ni("printing an unsolved constraint compared as sizes"))
-                    }
-                }
-            }
-            Constraint::SortCmp { cmp, lhs, rhs } | Constraint::LevelCmp { cmp, lhs, rhs } => {
-                let l = pt(st, ps, lhs.get())?;
-                let r = pt(st, ps, rhs.get())?;
-                hang(l, 2, cmp_doc(*cmp).beside_sp(r))
-            }
-            // `IsEmpty r t -> "Is empty:" <?> prettyTCMCtx TopCtx t`.
-            Constraint::IsEmpty(r, t) => {
-                range = *r;
-                hang(text("Is empty:"), 2, pt(st, ps, t.get().term)?)
-            }
-            // ```haskell
-            // FindInstance _ m mcands -> do
-            //   t <- getMetaTypeInContext m
-            //   TelV tel _ <- telViewUpTo' (-1) notVisible t
-            //   sep [ "Resolve instance argument" <?> prettyCmp ":" m t
-            //       , addContext tel cands ]
-            // ```
-            //
-            // `r` is `getMetaRange x` (`newInstanceMetaCtx`).
-            Constraint::FindInstance { meta, candidates, .. } => {
-                range = st.meta(*meta).info.range;
-                let t = {
-                    let mut tc = Tc::new(st);
-                    with_meta_info(&mut tc, &env, |tc| {
-                        crate::instance_arguments::meta_type_in_constraint_context(tc, *meta)
-                    })?
-                };
-                let head = hang(
-                    text("Resolve instance argument"),
-                    2,
-                    hang(meta_doc(st, *meta)?, 2, text(":").beside_sp(pt(st, ps, t.term)?)),
-                );
-                let cands = match candidates {
-                    // A search that parks before computing its candidates
-                    // files `Nothing` on the meta blocking it.  This port
-                    // also parks without a list, on `neverUnblock`, where its
-                    // fused peel added binders (`find_instance_`): upstream
-                    // has a list there, and `canDropRecursiveInstance`'s
-                    // `Nothing` cannot be told apart from it.
-                    None if pc.unblocker.is_never() => {
-                        return Err(ni(
-                            "printing an instance constraint stuck without its candidates \
-                             (this port parks a goal with a telescope without them)",
-                        ))
-                    }
-                    None => text("No candidates yet"),
-                    // The list is only stored when the goal's type is not a
-                    // `Pi` (`find_instance_`), so `tel` is empty and
-                    // `addContext tel` changes nothing.
-                    Some(cs) => {
-                        let mut rows = Vec::with_capacity(cs.len());
-                        for c in cs.iter() {
-                            use agda_syntax::common::OverlapMode as O;
-                            let overlap = match c.overlap {
-                                O::FieldOverlap => text("overlap"),
-                                O::Incoherent => text("[incoherent]"),
-                                O::Overlappable => text("[overlappable]"),
-                                O::Overlapping => text("[overlapping]"),
-                                O::Overlaps => text("[overlaps]"),
-                                O::DefaultOverlap => agda_syntax::common::pretty::empty(),
-                            };
-                            // `prettyTCM Candidate` (`Pretty.hs:715`).
-                            let name = match c.kind {
-                                crate::instance_arguments::CandidateKind::GlobalCandidate(q) => {
-                                    qname_doc(st, &env, opts, ps, q)?
-                                }
-                                crate::instance_arguments::CandidateKind::LocalCandidate => {
-                                    pt(st, ps, c.term.get())?
-                                }
-                            };
-                            let ty = pt(st, ps, c.ty.get().term)?;
-                            rows.push(hang(overlap.beside_sp(name).beside_sp(text(":")), 2, ty));
-                        }
-                        hang(text("Candidates"), 2, vcat(rows))
-                    }
-                };
-                sep([head, cands])
-            }
-            // `CheckDataSort q s -> hsep [ "Sort", prettyTCM s, "of",
-            // prettyTCM q, "admits data/record definitions." ]`.
-            Constraint::CheckDataSort { name, sort } => {
-                let s = pt(st, ps, sort.get())?;
-                let q = qname_doc(st, &env, opts, ps, *name)?;
-                agda_syntax::common::pretty::hsep([
-                    text("Sort"),
-                    s,
-                    text("of"),
-                    q,
-                    text("admits data/record definitions."),
-                ])
-            }
-            // `UsableAtModality _ ms mod t -> "Is usable at" <+> text
-            // (verbalize mod) <+> "modality:" <+> prettyTCM t`, for the
-            // `verbalize` case `mod == defaultModality || mod ==
-            // defaultCheckModality = "default"` only.
-            Constraint::UsableAtModality { modality, term, .. } => {
-                use agda_syntax::common::{default_check_modality, default_modality};
-                if *modality != default_modality() && *modality != default_check_modality() {
-                    return Err(ni("printing a usability constraint at a non-default modality"));
-                }
-                text("Is usable at default modality:").beside_sp(pt(st, ps, term.get())?)
-            }
-            // `UnquoteTactic v _ _ -> do e <- reify v; prettyTCM (A.App
-            // A.defaultAppInfo_ (A.Unquote A.exprNoRange) (defaultNamedArg
-            // e))`.
-            Constraint::UnquoteTactic { tac, .. } => {
-                let mut tc = Tc::new(st);
-                let v = with_meta_info(&mut tc, &env, |tc| {
-                    crate::meta_vars::instantiate_full::instantiate_full(tc, tac.get())
-                })?;
-                let mut ms = Vec::new();
-                crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
-                if ms.iter().any(|m| {
-                    !matches!(
-                        tc.st.meta(*m).instantiation,
-                        MetaInstantiation::OpenMeta(_) | MetaInstantiation::InstV(_)
-                    )
-                }) {
-                    return Err(ni("printing a constraint that mentions a blocked meta (stInstantiateBlocking)"));
-                }
-                let e = reify_term_in_meta(&mut tc, &env, opts, ps, v)?;
-                let e = super::reify::app(
-                    a::Expr::Unquote(Box::new(agda_syntax::info::expr_no_range())),
-                    super::reify::default_named(e),
-                );
-                a2c_in_meta(st, &env, opts, ps, &e)?.pretty()
-            }
-            _ => return Err(ni("printing an unsolved constraint of this kind")),
-        };
-        // `prettyRangeConstraint noRange pids unblock c`: `c <?> sep [prange
-        // r, parensNonEmpty $ sep [blockedOn unblock, prPids pids]]`, the
-        // range and (stripped) pids empty.
-        let suffix = sep([agda_syntax::common::pretty::empty(), parens_non_empty(sep([blocked]))]);
-        let mut d = hang(body, 2, suffix);
-        // `prettyConstraint`: `d $$ nest 4 ("[ at" <+> prettyTCM r <+> "]")`
-        // unless `getRange c` is empty.
-        if range.is_unknown() {
-            return Err(ni("printing the range of an unsolved constraint whose range this port does not compute"));
-        }
-        let r = st.side.range(range).clone();
-        if !matches!(r, agda_syntax::position::Range::None) {
-            d = d.above(nest(
-                4,
-                text("[ at").beside_sp(text(r.to_string())).beside_sp(text("]")),
-            ));
-        }
-        docs.push(d);
+        docs.push(constraint_doc(st, c, ConstraintStyle::Warning, None, opts, ps, &iis)?);
     }
     if docs.is_empty() {
         let d = fsep(pwords("Unsolved constraints"));
@@ -1698,6 +1425,452 @@ pub fn render_unsolved_constraints(
     }
     let d = vcat([fsep(pwords("Failed to solve the following constraints:")), nest(2, vcat(kept))]);
     Ok(Some((warning_range, format!("{header}\n{}", render(&d)))))
+}
+
+/// How [`constraint_doc`] prints a constraint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConstraintStyle {
+    /// `prettyConstraint` (`Pretty/Constraint.hs`): `prettyTCM` of the
+    /// `ProblemConstraint` under `stInstantiateBlocking`, as the
+    /// `UnsolvedConstraints` warning lists it.
+    Warning,
+    /// `prettyTCM` of the `OutputForm C.Expr C.Expr` that
+    /// `getConstraintsMentioning norm` (`BasicOps.hs:655`) builds: the
+    /// constraint `normalForm norm`ed, reified (`instance Reify
+    /// Constraint`), converted to concrete syntax in its closure and printed
+    /// by `instance Pretty (OutputConstraint a b)` (`BasicOps.hs:536`).
+    OutputForm(Rewrite),
+}
+
+/// `prettyTCM (x :: MetaId)`: `NamedMeta` of its suggestion.
+fn constraint_meta_doc(st: &TCState, m: MetaId) -> TCM<Doc> {
+    if !meta_number_printable(st, m) {
+        return Err(ni(
+            "a constraint blocked on a meta whose number this port does not reproduce",
+        ));
+    }
+    let meta_base = crate::interaction::goals::meta_number_base(st);
+    let s = st.meta_suggestion(m);
+    Ok(text(super::abs_to_con::named_meta(s, m.id.saturating_sub(meta_base))))
+}
+
+/// `hasHeadMeta (clValue c)` (`BasicOps.hs:672`) of the `normalForm norm`ed
+/// constraint: the eliminations of the first side that is `MetaV m es`
+/// (`MetaS m es` for a sort), `ValueCmp`'s left side first.
+fn has_head_meta(
+    st: &mut TCState,
+    env: &MetaEnv,
+    c: &crate::monad::state::Constraint,
+    m: MetaId,
+    norm: Rewrite,
+) -> TCM<Option<Vec<crate::syntax_internal::Elim>>> {
+    use crate::monad::state::Constraint;
+    use crate::syntax_internal::{Sort, Term};
+    let sides: Vec<crate::syntax_internal::TermId> = match c {
+        Constraint::ValueCmp { lhs, rhs, .. } | Constraint::ValueCmpOnFace { lhs, rhs, .. } => {
+            vec![lhs.get(), rhs.get()]
+        }
+        Constraint::IsEmpty(_, t) => vec![t.get().term],
+        Constraint::CheckSizeLtSat(t) => vec![t.get()],
+        Constraint::CheckDataSort { sort, .. } => vec![sort.get()],
+        // `caseMaybe ms (isMeta t) $ \ s -> isMetaS s `mplus` isMeta t`.
+        Constraint::UsableAtModality { sort, term, .. } => {
+            sort.iter().map(|s| s.get()).chain([term.get()]).collect()
+        }
+        _ => vec![],
+    };
+    for v in sides {
+        let mut tc = Tc::new(st);
+        let w = with_meta_info(&mut tc, env, |tc| normal_form(tc, norm, v))?;
+        let es = match tc.st.terms.term(w) {
+            Term::MetaV(y, _) if y == m => tc.st.terms.spine(w).to_vec(),
+            Term::Sort(s) => match tc.st.terms.sort(s) {
+                Sort::MetaS(y, _) if y == m => tc.st.terms.sort_spine(s).to_vec(),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        return Ok(Some(es));
+    }
+    Ok(None)
+}
+
+/// `unifyElimsMeta m es_m cl k` (`IApplyConfluence.hs:210`) under
+/// `--cubical`, as far as printing goes: the environment the constraint is
+/// printed in.
+///
+/// Upstream enters the meta's closure `Γ`, extends it by the rest `mTel1`
+/// of the meta's type up to `size es_m` and by the constraint's context
+/// `Δ`, and `unifyElims` binds each variable of `Δ` that is an argument
+/// `Var j []` to the corresponding variable of `Γ`, dropping it from the
+/// context.  Ported for the case where that is the identity: `es_m` is the
+/// constraint's whole context, in order, and `Γ` is as long (so `mTel1` is
+/// empty and every variable of `Δ` is bound); the constraint is then the
+/// same term, printed in the meta's environment (its names and scope).
+/// Anything else refuses.
+fn unify_elims_meta_env(
+    st: &mut TCState,
+    env: &MetaEnv,
+    m: MetaId,
+    es: &[crate::syntax_internal::Elim],
+    ps: &mut PrintState,
+    iis: &FxHashMap<MetaId, InteractionId>,
+) -> TCM<MetaEnv> {
+    use crate::syntax_internal::{Elim, Term};
+    let refuse = || {
+        ni("printing a constraint on the goal applied to arguments that are not its context \
+            under --cubical (unifyElimsMeta)")
+    };
+    let n = es.len();
+    let delta = env.teletype.tel.entries.len();
+    let (gamma, permuted) = {
+        let mv = st.meta(m);
+        let gamma = st.contexts.entries(mv.info.context).len();
+        let permuted = st
+            .meta_aux(mv.aux)
+            .and_then(|a| a.permutation.clone())
+            .is_some_and(|p| !p.iter().enumerate().all(|(i, &q)| q as usize == i) || p.len() != gamma);
+        (gamma, permuted)
+    };
+    if permuted || n != gamma || n != delta {
+        return Err(refuse());
+    }
+    for (k, e) in es.iter().enumerate() {
+        let Elim::Apply(_, t) = *e else { return Err(refuse()) };
+        match st.terms.term(t) {
+            Term::Var(j, _) if j as usize == n - 1 - k && st.terms.spine(t).is_empty() => {}
+            _ => return Err(refuse()),
+        }
+    }
+    meta_env(st, m, ps, iis)
+}
+
+/// One live constraint `c`, printed in `style`, with its `(blocked on …)`
+/// suffix (the problem ids stripped: the caller refuses when `stripPids`
+/// would keep any).  `head_meta`: under `--cubical`, the goal of
+/// `getConstraintsMentioning`, whose `hasHeadMeta` / `unifyElimsMeta` may
+/// move the constraint into the goal's context.
+pub fn constraint_doc(
+    st: &mut TCState,
+    c: crate::monad::state::ConstraintId,
+    style: ConstraintStyle,
+    head_meta: Option<MetaId>,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    iis: &FxHashMap<MetaId, InteractionId>,
+) -> TCM<Doc> {
+    use crate::monad::base::MetaInstantiation;
+    use crate::monad::state::{CompareAsKind, Constraint};
+    use agda_syntax::common::pretty::{hang, parens_non_empty, vcat};
+    let meta_doc = constraint_meta_doc;
+    let pc = st.constraint(c).clone();
+    // `blockedOn unblock`, refusing what `stripPids` would print.
+    let blocked = blocker_doc(st, &pc.unblocker, &meta_doc)?;
+    let mut env = constraint_env(st, c, ps, iis)?;
+    if let (Some(m), ConstraintStyle::OutputForm(norm)) = (head_meta, style) {
+        if let Some(es) = has_head_meta(st, &env, &pc.constraint.value, m, norm)? {
+            env = unify_elims_meta_env(st, &env, m, &es, ps, iis)?;
+        }
+    }
+    let env = env;
+    let pt = |st: &mut TCState, ps: &mut PrintState, v: crate::syntax_internal::TermId| -> TCM<Doc> {
+        let mut tc = Tc::new(st);
+        let v = with_meta_info(&mut tc, &env, |tc| {
+            crate::meta_vars::instantiate_full::instantiate_full(tc, v)
+        })?;
+        let mut ms = Vec::new();
+        crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
+        if ms.iter().any(|m| {
+            !matches!(
+                tc.st.meta(*m).instantiation,
+                MetaInstantiation::OpenMeta(_) | MetaInstantiation::InstV(_)
+            )
+        }) {
+            return Err(ni("printing a constraint that mentions a blocked meta (stInstantiateBlocking)"));
+        }
+        // `getConstraintsMentioning`: `instantiateFull` (and so `etaOnce`),
+        // then `normalForm norm c`.
+        let v = match style {
+            ConstraintStyle::Warning => v,
+            ConstraintStyle::OutputForm(norm) => with_meta_info(&mut tc, &env, |tc| normal_form(tc, norm, v))?,
+        };
+        let e = reify_term_in_meta(&mut tc, &env, opts, ps, v)?;
+        Ok(a2c_in_meta(st, &env, opts, ps, &e)?.pretty())
+    };
+    let output_form = matches!(style, ConstraintStyle::OutputForm(_));
+    let cmp_doc = |cmp: crate::monad::base::Comparison| match cmp {
+        crate::monad::base::Comparison::CmpEq => text("="),
+        crate::monad::base::Comparison::CmpLeq => text("=<"),
+    };
+    // `getRange c` (`instance HasRange Constraint`): `noRange` but for
+    // `IsEmpty` and `FindInstance`.
+    let mut range = crate::monad::base::RangeId::NONE;
+    // `prettyCmp cmp x y = prettyTCMCtx TopCtx x <?> (cmp <+> prettyTCMCtx TopCtx y)`.
+    let body = match &pc.constraint.value {
+        // `ValueCmp cmp ty s t -> prettyCmp (prettyTCM cmp) s t <?> prettyTCM ty`.
+        Constraint::ValueCmp { cmp, as_kind, ty, lhs, rhs } => {
+            // Which terms upstream parks depends on which `catchConstraint`
+            // (`compareTerm'`, `compareAtom`) caught the block, and on how
+            // far the caller had reduced them; this port's conversion
+            // parks at its own sites.  Two sides in weak head normal form
+            // are what both park for a stuck comparison; a side that still
+            // reduces may have been parked reduced upstream
+            // (`interaction/Issue2286`: `?0 (x = n)` there, `f n` here),
+            // so refuse.
+            //
+            // Orientation: when exactly one side is a blocked non-meta
+            // application, upstream's `compareAtom` hands it to
+            // `useInjectivity` *first* (`Conversion.hs:644-645`), whose
+            // `fallback` parks `ValueCmp cmp ty blk neu`
+            // (`Injectivity.hs:396`): for `CmpEq` the blocked side is on
+            // the left whatever the original order.  This port parks the
+            // original order (`compareAtom`'s `catchConstraint`), so a
+            // `CmpEq` with the blocked side on the right is refused
+            // (oracle row `RejGoalUnsolvedConstraint`).
+            // A side `_F es` whose arguments mention another unsolved
+            // meta, parked on `_F` alone: upstream's failed `assign`
+            // blocks on the arguments' metas as well (`Fail/Issue2993`:
+            // `blocked on any(_B_164, _F_180)`), so this port's blocker
+            // is not the one `agda` prints.
+            if let crate::syntax_internal::Blocker::UnblockOnMeta(b) = &pc.unblocker {
+                for side in [lhs.get(), rhs.get()] {
+                    let mut tc = Tc::new(st);
+                    let v = with_meta_info(&mut tc, &env, |tc| {
+                        crate::meta_vars::instantiate_full::instantiate_full(tc, side)
+                    })?;
+                    if let crate::syntax_internal::Term::MetaV(h, _) = tc.st.terms.view(v) {
+                        let mut ms = Vec::new();
+                        crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
+                        if h == *b && ms.iter().any(|m| *m != h) {
+                            return Err(ni(
+                                "printing an unsolved comparison of a meta applied to \
+                                 unsolved metas, parked on the head meta alone (upstream \
+                                 blocks on the arguments' metas too)",
+                            ));
+                        }
+                    }
+                }
+            }
+            let mut blocked_app = [false; 2];
+            for (k, side) in [lhs.get(), rhs.get()].into_iter().enumerate() {
+                let mut tc = Tc::new(st);
+                let (same, bl) = with_meta_info(&mut tc, &env, |tc| {
+                    let v = crate::meta_vars::instantiate_full::instantiate_full(tc, side)?;
+                    let b = crate::reduce::whnf(tc, v)?;
+                    let w = *b.value();
+                    let is_meta =
+                        matches!(tc.st.terms.view(w), crate::syntax_internal::Term::MetaV(..));
+                    let blocked =
+                        matches!(b, crate::syntax_internal::Blocked::Blocked(..)) && !is_meta;
+                    Ok((w == v, blocked))
+                })?;
+                if !same {
+                    return Err(ni(
+                        "printing an unsolved comparison whose side still reduces \
+                         (upstream may have parked it reduced)",
+                    ));
+                }
+                blocked_app[k] = bl;
+            }
+            if *cmp == crate::monad::base::Comparison::CmpEq && !blocked_app[0] && blocked_app[1] {
+                return Err(ni(
+                    "printing an unsolved equation whose blocked side is on the right \
+                     (upstream's useInjectivity fallback parks it on the left)",
+                ));
+            }
+            let l = pt(st, ps, lhs.get())?;
+            let r = pt(st, ps, rhs.get())?;
+            let d = hang(l, 2, cmp_doc(*cmp).beside_sp(r));
+            match as_kind {
+                CompareAsKind::TermsOf => {
+                    let t = pt(st, ps, ty.get().term)?;
+                    hang(d, 2, text(":").beside_sp(t))
+                }
+                // `AsTypes -> empty`; `hang d 2 empty` is `d`.
+                CompareAsKind::Types => d,
+                CompareAsKind::Sizes => {
+                    return Err(ni("printing an unsolved constraint compared as sizes"))
+                }
+            }
+        }
+        Constraint::SortCmp { cmp, lhs, rhs } | Constraint::LevelCmp { cmp, lhs, rhs } => {
+            let l = pt(st, ps, lhs.get())?;
+            let r = pt(st, ps, rhs.get())?;
+            hang(l, 2, cmp_doc(*cmp).beside_sp(r))
+        }
+        // `IsEmpty r t -> "Is empty:" <?> prettyTCMCtx TopCtx t`.
+        Constraint::IsEmpty(r, t) => {
+            range = *r;
+            let t = pt(st, ps, t.get().term)?;
+            if output_form {
+                // `IsEmptyType a -> "Is empty:" <+> pretty a`.
+                text("Is empty:").beside_sp(t)
+            } else {
+                hang(text("Is empty:"), 2, t)
+            }
+        }
+        // ```haskell
+        // FindInstance _ m mcands -> do
+        //   t <- getMetaTypeInContext m
+        //   TelV tel _ <- telViewUpTo' (-1) notVisible t
+        //   sep [ "Resolve instance argument" <?> prettyCmp ":" m t
+        //       , addContext tel cands ]
+        // ```
+        //
+        // `r` is `getMetaRange x` (`newInstanceMetaCtx`).
+        Constraint::FindInstance { meta, candidates, .. } => {
+            // `FindInstanceOF s t cs` reifies the meta's own type and lists
+            // `Candidate:` rows; not ported.
+            if output_form {
+                return Err(ni("printing an instance constraint in the goal buffer (FindInstanceOF)"));
+            }
+            range = st.meta(*meta).info.range;
+            let t = {
+                let mut tc = Tc::new(st);
+                with_meta_info(&mut tc, &env, |tc| {
+                    crate::instance_arguments::meta_type_in_constraint_context(tc, *meta)
+                })?
+            };
+            let head = hang(
+                text("Resolve instance argument"),
+                2,
+                hang(meta_doc(st, *meta)?, 2, text(":").beside_sp(pt(st, ps, t.term)?)),
+            );
+            let cands = match candidates {
+                // A search that parks before computing its candidates
+                // files `Nothing` on the meta blocking it.  This port
+                // also parks without a list, on `neverUnblock`, where its
+                // fused peel added binders (`find_instance_`): upstream
+                // has a list there, and `canDropRecursiveInstance`'s
+                // `Nothing` cannot be told apart from it.
+                None if pc.unblocker.is_never() => {
+                    return Err(ni(
+                        "printing an instance constraint stuck without its candidates \
+                         (this port parks a goal with a telescope without them)",
+                    ))
+                }
+                None => text("No candidates yet"),
+                // The list is only stored when the goal's type is not a
+                // `Pi` (`find_instance_`), so `tel` is empty and
+                // `addContext tel` changes nothing.
+                Some(cs) => {
+                    let mut rows = Vec::with_capacity(cs.len());
+                    for c in cs.iter() {
+                        use agda_syntax::common::OverlapMode as O;
+                        let overlap = match c.overlap {
+                            O::FieldOverlap => text("overlap"),
+                            O::Incoherent => text("[incoherent]"),
+                            O::Overlappable => text("[overlappable]"),
+                            O::Overlapping => text("[overlapping]"),
+                            O::Overlaps => text("[overlaps]"),
+                            O::DefaultOverlap => agda_syntax::common::pretty::empty(),
+                        };
+                        // `prettyTCM Candidate` (`Pretty.hs:715`).
+                        let name = match c.kind {
+                            crate::instance_arguments::CandidateKind::GlobalCandidate(q) => {
+                                qname_doc(st, &env, opts, ps, q)?
+                            }
+                            crate::instance_arguments::CandidateKind::LocalCandidate => {
+                                pt(st, ps, c.term.get())?
+                            }
+                        };
+                        let ty = pt(st, ps, c.ty.get().term)?;
+                        rows.push(hang(overlap.beside_sp(name).beside_sp(text(":")), 2, ty));
+                    }
+                    hang(text("Candidates"), 2, vcat(rows))
+                }
+            };
+            sep([head, cands])
+        }
+        // `CheckDataSort q s -> hsep [ "Sort", prettyTCM s, "of",
+        // prettyTCM q, "admits data/record definitions." ]`.
+        Constraint::CheckDataSort { name, sort } => {
+            let s = pt(st, ps, sort.get())?;
+            // `DataSort q s -> "Sort" <+> pretty s <+> "allows data/record
+            // definitions"`.
+            if output_form {
+                agda_syntax::common::pretty::hsep([text("Sort"), s, text("allows data/record definitions")])
+            } else {
+            let q = qname_doc(st, &env, opts, ps, *name)?;
+            agda_syntax::common::pretty::hsep([
+                text("Sort"),
+                s,
+                text("of"),
+                q,
+                text("admits data/record definitions."),
+            ])
+            }
+        }
+        // `UsableAtModality _ ms mod t -> "Is usable at" <+> text
+        // (verbalize mod) <+> "modality:" <+> prettyTCM t`, for the
+        // `verbalize` case `mod == defaultModality || mod ==
+        // defaultCheckModality = "default"` only.
+        Constraint::UsableAtModality { modality, term, .. } => {
+            use agda_syntax::common::{default_check_modality, default_modality};
+            if *modality != default_modality() && *modality != default_check_modality() {
+                return Err(ni("printing a usability constraint at a non-default modality"));
+            }
+            text("Is usable at default modality:").beside_sp(pt(st, ps, term.get())?)
+        }
+        // `UnquoteTactic v _ _ -> do e <- reify v; prettyTCM (A.App
+        // A.defaultAppInfo_ (A.Unquote A.exprNoRange) (defaultNamedArg
+        // e))`.
+        Constraint::UnquoteTactic { tac, .. } => {
+            // `OfType tac goal`; `mentionsMeta` never keeps it.
+            if output_form {
+                return Err(ni("printing a tactic constraint in the goal buffer"));
+            }
+            let mut tc = Tc::new(st);
+            let v = with_meta_info(&mut tc, &env, |tc| {
+                crate::meta_vars::instantiate_full::instantiate_full(tc, tac.get())
+            })?;
+            let mut ms = Vec::new();
+            crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
+            if ms.iter().any(|m| {
+                !matches!(
+                    tc.st.meta(*m).instantiation,
+                    MetaInstantiation::OpenMeta(_) | MetaInstantiation::InstV(_)
+                )
+            }) {
+                return Err(ni("printing a constraint that mentions a blocked meta (stInstantiateBlocking)"));
+            }
+            let e = reify_term_in_meta(&mut tc, &env, opts, ps, v)?;
+            let e = super::reify::app(
+                a::Expr::Unquote(Box::new(agda_syntax::info::expr_no_range())),
+                super::reify::default_named(e),
+            );
+            a2c_in_meta(st, &env, opts, ps, &e)?.pretty()
+        }
+        _ => return Err(ni("printing an unsolved constraint of this kind")),
+    };
+    if range.is_unknown() {
+        return Err(ni("printing the range of an unsolved constraint whose range this port does not compute"));
+    }
+    let r = st.side.range(range).clone();
+    if output_form {
+        // `prettyRangeConstraint r pids unblock c`, `r` the `OutputForm`'s
+        // `getRange c`: `prange r = text $ " [ at " ++ prettyShow r ++ " ]"`
+        // unless empty.
+        let prange = match r {
+            agda_syntax::position::Range::None => agda_syntax::common::pretty::empty(),
+            r => text(format!(" [ at {r} ]")),
+        };
+        return Ok(hang(body, 2, sep([prange, parens_non_empty(sep([blocked]))])));
+    }
+    // `prettyRangeConstraint noRange pids unblock c`: `c <?> sep [prange
+    // r, parensNonEmpty $ sep [blockedOn unblock, prPids pids]]`, the
+    // range and (stripped) pids empty.
+    let suffix = sep([agda_syntax::common::pretty::empty(), parens_non_empty(sep([blocked]))]);
+    let mut d = hang(body, 2, suffix);
+    // `prettyConstraint`: `d $$ nest 4 ("[ at" <+> prettyTCM r <+> "]")`
+    // unless `getRange c` is empty.
+    if !matches!(r, agda_syntax::position::Range::None) {
+        d = d.above(nest(
+            4,
+            text("[ at").beside_sp(text(r.to_string())).beside_sp(text("]")),
+        ));
+    }
+    Ok(d)
 }
 
 /// `prettyTCM (q :: QName)` (`Pretty.hs`): `prettyA =<< abstractToConcrete_

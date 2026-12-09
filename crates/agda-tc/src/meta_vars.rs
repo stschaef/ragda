@@ -303,6 +303,128 @@ pub fn all_metas_in_ty(tc: &mut Tc<'_>, ty: Type, out: &mut Vec<MetaId>) {
     });
 }
 
+/// `mentionsMeta x` (`MetaVars/Mention.hs`) over terms and sorts, as
+/// `getConstraintsMentioning`'s `filter (mentionsMeta m)` (`BasicOps.hs:655`)
+/// reads a constraint: `DontCare`, irrelevant arguments and projections are
+/// not looked into, nor a domain's tactic (`instance MentionsMeta (Dom t)` is
+/// `unDom`); a meta's arguments are.
+///
+/// `None` when the answer is not known here and no mention was found: the
+/// walk met a `BlockedConst` meta (upstream filters after `instantiateFull`
+/// under `stInstantiateBlocking`, which replaces it by its term) or a domain
+/// whose sort is not recorded (upstream's `El s t` is read whole).
+pub fn mentions_meta(tc: &mut Tc<'_>, roots: &[TermId], sorts: &[SortId], x: MetaId) -> Option<bool> {
+    for &r in roots {
+        tc.st.terms.force_deep(r);
+    }
+    let mut seen: FxHashSet<u32> = FxHashSet::default();
+    let mut stack: Vec<Item> = roots.iter().map(|&t| Item::T(t)).collect();
+    stack.extend(sorts.iter().map(|&s| Item::S(s)));
+    let mut unknown = false;
+    let push_elims = |tc: &Tc<'_>, stack: &mut Vec<Item>, es: &[Elim]| {
+        for e in es {
+            match *e {
+                Elim::Apply(ai, t) => {
+                    if !agda_syntax::common::is_irrelevant(tc.st.terms.arg_info(ai)) {
+                        stack.push(Item::T(t))
+                    }
+                }
+                Elim::Proj(..) => {}
+                Elim::IApply(a, b, r) => {
+                    stack.push(Item::T(a));
+                    stack.push(Item::T(b));
+                    stack.push(Item::T(r));
+                }
+            }
+        }
+    };
+    let meta = |tc: &Tc<'_>, y: MetaId, unknown: &mut bool| -> bool {
+        if y == x {
+            return true;
+        }
+        if matches!(tc.st.meta(y).instantiation, MetaInstantiation::BlockedConst(_)) {
+            *unknown = true;
+        }
+        false
+    };
+    while let Some(it) = stack.pop() {
+        let key = match it {
+            Item::T(t) => t.raw(),
+            Item::S(s) => s.raw() ^ 0x4000_0000,
+            Item::L(l) => l.raw() ^ 0x2000_0000,
+            Item::D(d) => d.0 ^ 0x1000_0000,
+        };
+        if !seen.insert(key) {
+            continue;
+        }
+        match it {
+            Item::T(t) => {
+                match tc.st.terms.term(t) {
+                    Term::MetaV(y, _) => {
+                        if meta(tc, y, &mut unknown) {
+                            return Some(true);
+                        }
+                    }
+                    Term::Lam(_, b) => stack.push(Item::T(b.body)),
+                    Term::Pi(d, cod) => {
+                        stack.push(Item::D(d));
+                        stack.push(Item::T(cod.body.term));
+                        stack.push(Item::S(cod.body.sort));
+                    }
+                    Term::Sort(s) => stack.push(Item::S(s)),
+                    Term::Level(l) => stack.push(Item::L(l)),
+                    // `DontCare v -> False`; `Dummy{} -> False`.
+                    Term::DontCare(_) | Term::Dummy(..) => continue,
+                    Term::Lit(_) | Term::Var(..) | Term::Def(..) | Term::Con(..) => {}
+                }
+                let es: Vec<Elim> = tc.st.terms.spine(t).to_vec();
+                push_elims(tc, &mut stack, &es);
+            }
+            Item::S(s) => {
+                match tc.st.terms.sort(s) {
+                    Sort::Univ(_, l) => stack.push(Item::L(l)),
+                    Sort::MetaS(y, _) => {
+                        if meta(tc, y, &mut unknown) {
+                            return Some(true);
+                        }
+                    }
+                    Sort::PiSort(d, s1, cod) => {
+                        stack.push(Item::D(d));
+                        stack.push(Item::S(s1));
+                        stack.push(Item::S(cod.body));
+                    }
+                    Sort::FunSort(a, b) => {
+                        stack.push(Item::S(a));
+                        stack.push(Item::S(b));
+                    }
+                    Sort::UnivSort(a) => stack.push(Item::S(a)),
+                    _ => {}
+                }
+                let es: Vec<Elim> = tc.st.terms.sort_spine(s).to_vec();
+                push_elims(tc, &mut stack, &es);
+            }
+            Item::L(l) => {
+                for p in tc.st.terms.level_plus(l) {
+                    stack.push(Item::T(p.atom));
+                }
+            }
+            Item::D(d) => {
+                let dom = tc.st.terms.dom(d);
+                stack.push(Item::T(dom.value));
+                match dom.sort {
+                    Some(s) => stack.push(Item::S(s)),
+                    None => unknown = true,
+                }
+            }
+        }
+    }
+    if unknown {
+        None
+    } else {
+        Some(false)
+    }
+}
+
 /// Does `root` mention the definition `q` syntactically (a `Def q` head or a
 /// `DefS q` sort)?  Metas are *not* looked through: `instantiate_full` first
 /// when solved metas must count.  The same iterative walk as

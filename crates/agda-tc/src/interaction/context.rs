@@ -12,8 +12,9 @@
 //! * A `let` in the hole's context (`mkLet` is not ported).
 //! * A context entry with a non-default cohesion or polarity (the
 //!   `attribute` prefix and the polarity extra are not ported).
-//! * `--cubical` (`getIPBoundary`'s faces) and an unsolved constraint
-//!   (`getConstraintsMentioning`'s section).
+//! * `--cubical` (`getIPBoundary`'s faces), and a constraint
+//!   `getConstraintsMentioning` lists that is not printed as upstream does
+//!   ([`GoalPrinter::constraints_mentioning`]).
 //! * The `Simplified` rewrite mode ([`super::goals::normal_form`]).
 
 use agda_syntax::abstract_syntax as a;
@@ -272,30 +273,173 @@ impl GoalPrinter<'_> {
         type_of_meta_doc(self.st, m, norm, self.opts, self.ps, &iis)
     }
 
-    /// The checks `cmd_goal_type_context_and` makes before it prints, for the
-    /// sections this port does not render.
+    /// The check `cmd_goal_type_context_and` needs before it prints, for the
+    /// section this port does not render: `getIPBoundary`'s faces.
     pub fn check_goal_sections(&mut self, m: MetaId) -> TCM<()> {
         if self.st.pragma_options().cubical.is_some() && !ip_boundary_provably_empty(self.st, m)? {
             return Err(ni("the goal buffer under --cubical (getIPBoundary)"));
         }
-        // `getConstraintsMentioning norm m`: the `———— Constraints ———`
-        // section is not rendered, so the buffer is printed only when that
-        // section is provably empty, i.e. no constraint passes its `filter
-        // (mentionsMeta m)`.
+        Ok(())
+    }
+
+    /// `getConstraintsMentioning norm m` (`BasicOps.hs:655`), each
+    /// `OutputForm` printed by `prettyTCM` (`EmacsTop.hs`'s
+    /// `constraintsDoc`):
+    ///
+    /// ```haskell
+    /// getConstrs g f = do
+    ///   cs <- stripConstraintPids . filter f <$> (mapM g =<< M.getAllConstraints)
+    ///   cs <- … filterM (not . isRedundant) cs   -- the interaction point's boundary
+    ///   forM cs $ \(PConstr s ub c) -> do
+    ///     c <- normalForm norm c
+    ///     case allApplyElims =<< hasHeadMeta (clValue c) of
+    ///       Just as_m -> unifyElimsMeta m as_m c $ \ eqs c -> … reify …
+    ///       _ -> do cl <- reify $ PConstr s ub c; enterClosure cl abstractToConcrete_
+    /// ```
+    ///
+    /// Refused, besides what [`super::goals::constraint_doc`] refuses: an
+    /// awake constraint; a constraint whose `mentionsMeta m` is not known
+    /// here (see [`crate::meta_vars::mentions_meta`]; `ElimCmp`,
+    /// `CheckLockedVars`); any problem id `stripConstraintPids` would keep
+    /// (this port's problem numbers are not upstream's).  Under `--cubical`
+    /// `unifyElimsMeta` is ported only where it is the identity
+    /// (`goals::unify_elims_meta_env`).
+    /// `isRedundant` drops nothing: [`Self::check_goal_sections`] has made
+    /// sure the point's boundary is empty.
+    pub fn constraints_mentioning(&mut self, m: MetaId, norm: Rewrite) -> TCM<Vec<Doc>> {
+        use crate::monad::state::Constraint;
+        use crate::syntax_internal::Blocker;
         if self.st.awake_constraint_count() > 0 {
-            return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+            return Err(ni("the goal buffer with an awake constraint (getConstraintsMentioning)"));
         }
-        let live: Vec<_> = self
+        // `getAllConstraints`: the sleeping ones most recently parked first.
+        let mut cs: Vec<_> = self
             .st
             .sleeping_constraints()
             .filter(|c| self.st.constraint_is_live(*c))
             .collect();
-        for c in live {
-            if constraint_may_mention_meta(self.st, c, m)? {
-                return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+        cs.sort_by_key(|c| std::cmp::Reverse(self.st.constraint_sleep_seq(*c)));
+        // `stripConstraintPids`: `interestingPids`, the problems some
+        // constraint is blocked on (`allBlockingProblems`).
+        fn blocking_problems(b: &Blocker, out: &mut Vec<agda_syntax::common::ProblemId>) {
+            match b {
+                Blocker::UnblockOnAll(bs) | Blocker::UnblockOnAny(bs) => {
+                    for b in bs.iter() {
+                        blocking_problems(b, out)
+                    }
+                }
+                Blocker::UnblockOnProblem(p) => out.push(*p),
+                Blocker::UnblockOnMeta(_) | Blocker::UnblockOnDef(_) => {}
             }
         }
-        Ok(())
+        let mut interesting = Vec::new();
+        for c in &cs {
+            blocking_problems(&self.st.constraint(*c).unblocker, &mut interesting);
+        }
+        let cubical = self.st.pragma_options().cubical.is_some();
+        let mut docs = Vec::new();
+        for c in cs {
+            let pc = self.st.constraint(c).clone();
+            // `filter (mentionsMeta m)` after `instantiateBlockingFull`.
+            let mut terms: Vec<crate::syntax_internal::TermId> = Vec::new();
+            let mut types: Vec<crate::syntax_internal::Type> = Vec::new();
+            let always = match &pc.constraint.value {
+                Constraint::ValueCmp { as_kind, ty, lhs, rhs, .. } => {
+                    // `instance MentionsMeta CompareAs`: only `AsTermsOf a`.
+                    if *as_kind == crate::monad::state::CompareAsKind::TermsOf {
+                        types.push(ty.get());
+                    }
+                    terms.extend([lhs.get(), rhs.get()]);
+                    false
+                }
+                Constraint::ValueCmpOnFace { phi, ty, lhs, rhs, .. } => {
+                    types.push(ty.get());
+                    terms.extend([phi.get(), lhs.get(), rhs.get()]);
+                    false
+                }
+                Constraint::SortCmp { lhs, rhs, .. } | Constraint::LevelCmp { lhs, rhs, .. } => {
+                    terms.extend([lhs.get(), rhs.get()]);
+                    false
+                }
+                Constraint::IsEmpty(_, t) => {
+                    types.push(t.get());
+                    false
+                }
+                Constraint::CheckSizeLtSat(t) => {
+                    terms.push(t.get());
+                    false
+                }
+                Constraint::HasBiggerSort(s) | Constraint::HasPTSRule(s) => {
+                    terms.push(s.get());
+                    false
+                }
+                Constraint::CheckDataSort { sort, .. } => {
+                    terms.push(sort.get());
+                    false
+                }
+                Constraint::UsableAtModality { sort, term, .. } => {
+                    if let Some(s) = sort {
+                        terms.push(s.get());
+                    }
+                    terms.push(term.get());
+                    false
+                }
+                // `UnquoteTactic tac hole goal -> False`.
+                Constraint::UnquoteTactic { .. } => continue,
+                Constraint::UnBlock(_)
+                | Constraint::FindInstance { .. }
+                | Constraint::ResolveInstanceHead { .. }
+                | Constraint::CheckFunDef { .. }
+                | Constraint::CheckMetaInst(_) => true,
+                _ => {
+                    return Err(ni(
+                        "the goal buffer beside a constraint whose mention of the goal is not \
+                         computed (getConstraintsMentioning)",
+                    ))
+                }
+            };
+            let mut tc = Tc::new(self.st);
+            if !always {
+                let mut roots = Vec::with_capacity(terms.len() + 2 * types.len());
+                let mut sorts = Vec::new();
+                for t in &terms {
+                    roots.push(crate::meta_vars::instantiate_full::instantiate_full(&mut tc, *t)?);
+                }
+                for t in &types {
+                    let t = crate::meta_vars::instantiate_full::instantiate_full_type(&mut tc, *t)?;
+                    roots.push(t.term);
+                    sorts.push(t.sort);
+                }
+                match crate::meta_vars::mentions_meta(&mut tc, &roots, &sorts, m) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => {
+                        return Err(ni(
+                            "the goal buffer beside a constraint that may mention the goal \
+                             through a blocked meta (getConstraintsMentioning)",
+                        ))
+                    }
+                }
+            }
+            // `stripPids`: the constraint's problems that some constraint is
+            // blocked on would print as `belongs to problem …`.
+            if pc.problems.iter().any(|p| interesting.contains(p)) {
+                return Err(ni(
+                    "the goal buffer beside a constraint that belongs to a problem (this port's \
+                     problem numbers are not upstream's)",
+                ));
+            }
+            docs.push(super::goals::constraint_doc(
+                self.st,
+                c,
+                super::goals::ConstraintStyle::OutputForm(norm),
+                cubical.then_some(m),
+                self.opts,
+                self.ps,
+                &self.iis,
+            )?);
+        }
+        Ok(docs)
     }
 
     /// `Goal_GoalType norm aux ctx [] []`, rendered (`EmacsTop.hs`).
@@ -309,6 +453,7 @@ impl GoalPrinter<'_> {
         norm: Rewrite,
         aux: GoalAux<'_>,
         ctx: &[ResponseContextEntry],
+        constraints: Vec<Doc>,
     ) -> TCM<Doc> {
         let ctx_doc = self.pretty_response_context(m, true, ctx)?;
         let goal_doc = self.pretty_type_of_meta(m, norm)?;
@@ -326,6 +471,11 @@ impl GoalPrinter<'_> {
             parts.push(text(delimiter("Context")));
         }
         parts.push(ctx_doc);
+        // `constraintsDoc`.
+        if !constraints.is_empty() {
+            parts.push(text(delimiter("Constraints")));
+            parts.push(vcat(constraints));
+        }
         Ok(vcat(parts))
     }
 
@@ -467,60 +617,4 @@ pub fn ip_boundary_provably_empty(st: &mut TCState, m: MetaId) -> TCM<bool> {
         }
     }
     Ok(false)
-}
-
-/// May `getConstraintsMentioning`'s `filter (mentionsMeta m)`
-/// (`BasicOps.hs:655`) keep the constraint `c`?  `false` only when it
-/// provably does not.
-///
-/// Upstream filters the constraints after `instantiateFull` with
-/// `stInstantiateBlocking` on, by `instance MentionsMeta Constraint`
-/// (`MetaVars/Mention.hs`): a comparison mentions `m` when `MetaV m _`
-/// occurs in its sides or type (not under `DontCare`); `UnBlock`,
-/// `FindInstance`, `CheckFunDef`, `CheckMetaInst` and `ResolveInstanceHead`
-/// always do.  Here the sides are `instantiateFull`ed and every meta in them
-/// collected (`DontCare` included, which can only keep more); a
-/// `BlockedConst` meta among them, which `stInstantiateBlocking` would look
-/// through, counts as a mention, and so does any constraint whose shape is
-/// not taken apart below.
-pub fn constraint_may_mention_meta(
-    st: &mut TCState,
-    c: crate::monad::state::ConstraintId,
-    m: MetaId,
-) -> TCM<bool> {
-    use crate::monad::base::MetaInstantiation;
-    use crate::monad::state::Constraint;
-    let pc = st.constraint(c).clone();
-    let mut terms: Vec<crate::syntax_internal::TermId> = Vec::new();
-    let mut types: Vec<crate::syntax_internal::Type> = Vec::new();
-    match &pc.constraint.value {
-        Constraint::ValueCmp { ty, lhs, rhs, .. } => {
-            types.push(ty.get());
-            terms.extend([lhs.get(), rhs.get()]);
-        }
-        Constraint::ValueCmpOnFace { phi, ty, lhs, rhs, .. } => {
-            types.push(ty.get());
-            terms.extend([phi.get(), lhs.get(), rhs.get()]);
-        }
-        Constraint::SortCmp { lhs, rhs, .. } | Constraint::LevelCmp { lhs, rhs, .. } => {
-            terms.extend([lhs.get(), rhs.get()]);
-        }
-        Constraint::IsEmpty(_, t) => types.push(t.get()),
-        Constraint::HasBiggerSort(s) => terms.push(s.get()),
-        Constraint::CheckDataSort { sort, .. } => terms.push(sort.get()),
-        _ => return Ok(true),
-    }
-    let mut tc = Tc::new(st);
-    let mut ms: Vec<MetaId> = Vec::new();
-    for t in terms {
-        let t = crate::meta_vars::instantiate_full::instantiate_full(&mut tc, t)?;
-        crate::meta_vars::all_metas_in(&mut tc, t, &mut ms);
-    }
-    for t in types {
-        let t = crate::meta_vars::instantiate_full::instantiate_full_type(&mut tc, t)?;
-        crate::meta_vars::all_metas_in_ty(&mut tc, t, &mut ms);
-    }
-    Ok(ms.iter().any(|&y| {
-        y == m || matches!(tc.st.meta(y).instantiation, MetaInstantiation::BlockedConst(_))
-    }))
 }
