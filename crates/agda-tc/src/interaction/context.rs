@@ -274,8 +274,8 @@ impl GoalPrinter<'_> {
 
     /// The checks `cmd_goal_type_context_and` makes before it prints, for the
     /// sections this port does not render.
-    pub fn check_goal_sections(&self) -> TCM<()> {
-        if self.st.pragma_options().cubical.is_some() {
+    pub fn check_goal_sections(&mut self, m: MetaId) -> TCM<()> {
+        if self.st.pragma_options().cubical.is_some() && !ip_boundary_provably_empty(self.st, m)? {
             return Err(ni("the goal buffer under --cubical (getIPBoundary)"));
         }
         let live = self
@@ -387,3 +387,75 @@ pub fn delimiter(s: &str) -> String {
 
 #[allow(dead_code)]
 fn _pretty<T: Pretty>(_: &T) {}
+
+/// Whether `getIPBoundary` (`BasicOps.hs:770`) is provably `[]` for the
+/// interaction point whose meta is `m`, so that `Goal_GoalType`'s
+/// `boundaryDoc` sections (`EmacsTop.hs:278`, both "Boundary (wanted)" and
+/// `typeAndFacesInMeta`'s "Boundary (actual)") are empty and the goal buffer
+/// is the one printed without `--cubical`.
+///
+/// `ipBoundary` starts `IPBoundary mempty` and is only ever extended by
+/// `tryAddBoundary` (`MetaVars.hs:1898`), which needs `isFaceConstraint x
+/// args` (`MetaVars.hs:1830`) to succeed, and that `guard`s `not (IntMap.null
+/// endps)`: some `Apply` argument of the interaction meta is `i0` or `i1` by
+/// `intervalView'`.  Those arguments instantiate the meta's own type
+/// `jMetaType` — its telescope, then the Π-domains of the type itself (the
+/// `isInteractionMetaB` route through `instantiateBlockingFull` lands on the
+/// same meta's arguments).  An endpoint is a term of the interval type `I`,
+/// whose sort is `IntervalUniv`, so if every such domain has a sort that
+/// reduces, unblocked, to a sort no inhabitant of which is `I` (`Prop`,
+/// `Type`, `SSet`, their `ω` forms, `SizeUniv`, `LockUniv`, `LevelUniv`), no
+/// argument can ever be an endpoint and the boundary stays empty.
+///
+/// Anything else is `false` (the caller refuses): an interval-typed or
+/// blocked domain, a type whose spine is blocked (it could become a Π over
+/// `I`), or a domain without a recorded sort.  Whether the meta has since
+/// been instantiated does not matter: `ipBoundary` is read as recorded, and
+/// whatever was recorded was an argument list of this same type.
+pub fn ip_boundary_provably_empty(st: &mut TCState, m: MetaId) -> TCM<bool> {
+    use crate::monad::base::Judgement;
+    use crate::syntax_internal::{Blocked, Sort, Term};
+    let mv = st.meta(m);
+    let Judgement::HasType { ty, .. } = &mv.judgement else {
+        return Ok(false);
+    };
+    let ty = ty.clone();
+    let mut tc = Tc::new(st);
+    let not_interval = |tc: &mut Tc<'_>, dom: crate::syntax_internal::DomId| -> TCM<bool> {
+        let Some(s) = tc.st.terms.dom(dom).sort else {
+            return Ok(false);
+        };
+        let s = match crate::conversion::sorts::reduce_sort(tc, s)? {
+            Blocked::NotBlocked(_, s) => s,
+            Blocked::Blocked(..) => return Ok(false),
+        };
+        Ok(matches!(
+            tc.st.terms.sort(s),
+            Sort::Univ(..) | Sort::Inf(..) | Sort::SizeUniv | Sort::LockUniv | Sort::LevelUniv
+        ))
+    };
+    for en in &ty.tel.entries {
+        if !not_interval(&mut tc, en.dom)? {
+            return Ok(false);
+        }
+    }
+    let mut t = ty.ty.term;
+    // A bound on the Π-spine walked; a longer one refuses.
+    for _ in 0..256 {
+        let w = match crate::reduce::whnf(&mut tc, t)? {
+            Blocked::NotBlocked(_, w) => w,
+            Blocked::Blocked(..) => return Ok(false),
+        };
+        match tc.st.terms.term(w) {
+            Term::Pi(dom, b) => {
+                if !not_interval(&mut tc, dom)? {
+                    return Ok(false);
+                }
+                t = b.body.term;
+            }
+            Term::MetaV(..) => return Ok(false),
+            _ => return Ok(true),
+        }
+    }
+    Ok(false)
+}

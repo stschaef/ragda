@@ -432,23 +432,30 @@ impl LoadedModule for Loaded {
     ) -> Result<agda_driver::interaction::interaction_top::AutoOutcome, CommandFailure> {
         use agda_driver::interaction::interaction_top::AutoOutcome;
         use agda_tc::interaction::mimer::{self, MimerResult};
-        // `rng <- syncInteractionRange ii rng`: only the hole's own range.
-        if !matches!(rng, Range::None) {
-            return Err(refuse("Cmd_autoOne with a range of its own (syncInteractionRange)"));
-        }
+        // `rng <- syncInteractionRange ii rng`.  Mimer reads the range only
+        // to parse its hints (`parseOptions ii range`) and the solution
+        // (`parseExprFromAuto ii rng`), and both take it here; the point's
+        // own range is replaced once the command has succeeded (a failed
+        // command restores it), as for a give.
         let (tii, mi) = self.open_point(ii, "running Mimer in")?;
         // `parseOptions ii range argStr`.
         let tokens = mimer::read_tokens(s);
         let hints = self.mimer_hints(ii, rng, &tokens)?;
         let opts = mimer::options(&tokens, hints).map_err(refuse)?;
         match self.run_mimer(tii, mi, norm, &opts)? {
-            MimerResult::NoResult => Ok(AutoOutcome::NoResult),
-            MimerResult::List(sols) => Ok(AutoOutcome::List(sols)),
+            MimerResult::NoResult => {
+                self.sync_interaction_range(tii, rng);
+                Ok(AutoOutcome::NoResult)
+            }
+            MimerResult::List(sols) => {
+                self.sync_interaction_range(tii, rng);
+                Ok(AutoOutcome::List(sols))
+            }
             MimerResult::Expr(str_) => {
                 // `parseExprFromAuto ii rng str $ \ e -> … B.give WithForce
                 // ii e`: parsed and scope-checked at the hole, and checked
                 // against it like any give.
-                self.auto_give(ii, &str_, true)?;
+                self.auto_give(ii, rng, &str_, true)?;
                 Ok(AutoOutcome::Given(str_))
             }
         }
@@ -496,7 +503,7 @@ impl LoadedModule for Loaded {
                     // $ Right []`.
                     MimerResult::NoResult | MimerResult::List(_) => {}
                     MimerResult::Expr(str_) => {
-                        self.auto_give(ii, &str_, false)?;
+                        self.auto_give(ii, &Range::None, &str_, false)?;
                         solved.push((ii, str_));
                     }
                 }
@@ -527,12 +534,14 @@ impl LoadedModule for Loaded {
         rng: &Range,
         s: &str,
     ) -> Result<(agda_driver::interaction::response::MakeCaseVariant, Vec<String>), CommandFailure> {
-        // `rng <- syncInteractionRange ii rng`: only an empty range is
-        // handled (the hole's own).
-        if !matches!(rng, Range::None) {
-            return Err(refuse("Cmd_make_case with a range of its own (syncInteractionRange)"));
-        }
-        let (_, mi) = self.open_point(ii, "splitting in")?;
+        // `rng <- syncInteractionRange ii rng`.  `makeCase` reads the range
+        // only in `parseVariables`' `updateMetaVarRange mId rng`, which moves
+        // the location of an error raised in the meta's closure; the clauses
+        // it answers with do not depend on it.  So a split with a range of its
+        // own is answered on success, which then replaces the point's range,
+        // and refuses on every error path, whose location might be either.
+        let (tii, mi) = self.open_point(ii, "splitting in")?;
+        let ranged = !matches!(rng, Range::None);
         let s_ = &mut self.state;
         let names_before = s_.print.concrete_names.clone();
         let mark = s_.st.undo_mark();
@@ -541,15 +550,27 @@ impl LoadedModule for Loaded {
         s_.st.rollback(mark);
         s_.st.truncate_interaction_points(points);
         s_.print.concrete_names = names_before;
+        if ranged
+            && r.is_err()
+            && !matches!(r, Err(MakeCaseError::Tc(agda_tc::monad::base::TCErr::NotImplemented(_))))
+        {
+            return Err(refuse(
+                "an error from Cmd_make_case with a range of its own (which of the hole's ranges \
+                 updateMetaVarRange leaves its location at is not tracked)",
+            ));
+        }
         match r {
-            Ok(out) => Ok((
-                if out.ext_lam {
-                    agda_driver::interaction::response::MakeCaseVariant::ExtendedLambda
-                } else {
-                    agda_driver::interaction::response::MakeCaseVariant::Function
-                },
-                out.clauses,
-            )),
+            Ok(out) => {
+                self.sync_interaction_range(tii, rng);
+                Ok((
+                    if out.ext_lam {
+                        agda_driver::interaction::response::MakeCaseVariant::ExtendedLambda
+                    } else {
+                        agda_driver::interaction::response::MakeCaseVariant::Function
+                    },
+                    out.clauses,
+                ))
+            }
             Err(MakeCaseError::CaseSplitError(msg)) => self.case_split_error(ii, mi, &msg),
             // `typeError $ SplitError err` under `withInteractionId ii`: the
             // hole's range and `CheckExprCall`, as for a `CaseSplitError`.
@@ -783,7 +804,7 @@ impl LoadedModule for Loaded {
                 GoalQuery::GoalType { norm, .. } => p.pretty_type_of_meta(mi, tc_rewrite(norm))?,
                 GoalQuery::GoalTypeContext { norm, aux, .. } => {
                     let norm = tc_rewrite(norm);
-                    p.check_goal_sections()?;
+                    p.check_goal_sections(mi)?;
                     let ctx = p.context_of_meta(mi, norm)?;
                     // `getResponseContext` is not under `liftLocalState`:
                     // the concrete names it picks stay.
@@ -901,13 +922,13 @@ impl Loaded {
     /// The solution goes through the ordinary give path — parsed and
     /// scope-checked at the hole, checked against its type — so a wrong
     /// search can only make a wrong transcript, never a wrong accept.
-    fn auto_give(&mut self, ii: InteractionId, s: &str, force: bool) -> Result<(), CommandFailure> {
+    fn auto_give(&mut self, ii: InteractionId, rng: &Range, s: &str, force: bool) -> Result<(), CommandFailure> {
         // A `?` in the solution would register an interaction point that
         // `Cmd_autoOne` does not add to the list; refuse before giving.
         if s.contains('?') || s.contains("{!") {
             return Err(refuse("a Mimer solution with a question mark in it"));
         }
-        let g = self.give_gen(ii, &Range::None, s, force, GiveRefine::AutoGive)?;
+        let g = self.give_gen(ii, rng, s, force, GiveRefine::AutoGive)?;
         if !g.new_points.is_empty() {
             return Err(refuse("a Mimer solution that made an interaction point"));
         }
@@ -1095,6 +1116,16 @@ impl Loaded {
         let message = render(&doc);
         let jump_to = crate::interaction::jump_target(&message);
         Err(CommandFailure::Error { message, jump_to })
+    }
+
+    /// `syncInteractionRange ii rng` after a command succeeded: a given
+    /// range replaces the point's (`setInteractionRange`); an empty one is
+    /// the point's own and changes nothing.
+    fn sync_interaction_range(&mut self, tii: agda_tc::monad::state::InteractionId, rng: &Range) {
+        if !matches!(rng, Range::None) {
+            let r = self.state.st.side.intern_range(rng.clone());
+            self.state.st.set_interaction_point_range(tii, r);
+        }
     }
 
     /// `lookupInteractionId ii`: the open point and its meta.

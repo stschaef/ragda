@@ -104,7 +104,12 @@ fn unfold_once(tc: &mut Tc<'_>, v: &Unfolding) -> TCM<Result<Option<Unfolding>, 
             _ => return Ok(Err(())),
         }
     }
-    if cl.tel.len() != m || pat_index.iter().any(|i| *i as usize >= m) {
+    // `nvars = size $ clauseTel cl`, which can exceed the number of
+    // patterns: `makeProjection`'s `dropArgs` drops a projection-like
+    // copy's parameter patterns and leaves the telescope intact
+    // (`DropArgs.hs:40`).
+    let nvars = cl.tel.len();
+    if nvars < m || pat_index.iter().any(|i| *i as usize >= nvars) {
         return Ok(Err(()));
     }
     let Some(body) = cl.body else { return Ok(Err(())) };
@@ -125,13 +130,27 @@ fn unfold_once(tc: &mut Tc<'_>, v: &Unfolding) -> TCM<Result<Option<Unfolding>, 
     }
     // `appDefE_` on the one clause: the body under the matched patterns,
     // applied to what is left.
-    let mut us: Vec<Option<TermId>> = vec![None; m];
+    //
+    // `buildSubstitution impossible nvars vs` (`Reduce.hs:1049`): a
+    // variable of the telescope no pattern binds is `__IMPOSSIBLE__`, an
+    // error only if the body mentions it, so such a body is not taken apart
+    // (`makeProjection`'s `nonOccur` keeps the dropped parameters out of a
+    // projection-like copy's body).
+    let mut us: Vec<Option<TermId>> = vec![None; nvars];
     for (j, i) in pat_index.iter().enumerate() {
+        if us[*i as usize].is_some() {
+            return Ok(Err(()));
+        }
         us[*i as usize] = Some(es[j].1);
     }
-    let Some(us) = us.into_iter().collect::<Option<Vec<TermId>>>() else {
+    let unbound: Vec<u32> = (0..nvars as u32).filter(|i| us[*i as usize].is_none()).collect();
+    if !unbound.is_empty()
+        && crate::free::any_free_var(&mut tc.st.terms, |x| unbound.contains(&x), &body)
+    {
         return Ok(Err(()));
-    };
+    }
+    let filler = tc.st.terms.var(Tier::Scratch, 0, &[]);
+    let us: Vec<TermId> = us.into_iter().map(|u| u.unwrap_or(filler)).collect();
     let rho = crate::substitute::parallel_s(&mut tc.st.terms, &us);
     let mut t = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, body);
     let rest: Vec<Elim> = es[m..].iter().map(|(i, u)| Elim::Apply(*i, *u)).collect();
@@ -220,7 +239,7 @@ pub fn add_display_forms(tc: &mut Tc<'_>, y: QNameId) -> TCM<bool> {
     if let Defn::Function(f) = &def.the_def {
         // `npars <- subtract (projectionArgs def) <$> getContextSize`, and
         // a projection's unfoldings are `unSpine`d.
-        if let Some(p) = f.projection.as_deref() {
+        if let Some(p) = f.projection.as_deref().filter(|p| p.orig.is_some()) {
             // A copy that stays a projection: the module application's last
             // argument is the record value and it is `var 0`
             // (`copyDef`'s `isVar0`, `Monad/Signature.hs:745`; all of the
@@ -244,7 +263,7 @@ pub fn add_display_forms(tc: &mut Tc<'_>, y: QNameId) -> TCM<bool> {
             // `Display k [@0] (y @0)`.  For `k > 1` it binds variables its
             // pattern does not mention and never matches (#5294), as
             // upstream's.
-            let Some(orig) = p.orig else { return Ok(false) };
+            let Some(orig) = p.orig else { return crate::monad::base::impossible() };
             let cxt = tc.env.context.len();
             if p.index < cxt {
                 return Ok(false);
@@ -266,7 +285,24 @@ pub fn add_display_forms(tc: &mut Tc<'_>, y: QNameId) -> TCM<bool> {
             return Ok(true);
         }
     }
-    let npars = tc.env.context.len() as i64;
+    // `npars <- subtract (projectionArgs def) <$> getContextSize`, with
+    // `projectionArgs = maybe 0 (max 0 . pred . projIndex) .
+    // isRelevantProjection_` (`Monad/Signature.hs:1667`): for a relevant
+    // projection-like copy (`copyDef`'s `makeProjection y`), whose
+    // applications are stored without the parameters its clause dropped.
+    let proj_args = match &def.the_def {
+        Defn::Function(f) => match f.projection.as_deref() {
+            Some(p) if !agda_syntax::common::is_irrelevant(&def.modality) => {
+                (p.index as i64 - 1).max(0)
+            }
+            _ => 0,
+        },
+        _ => 0,
+    };
+    let npars = tc.env.context.len() as i64 - proj_args;
+    if npars < 0 {
+        return Ok(false);
+    }
     // `v = Con h{ conName = x } ConOSystem []` or `Def x []`.
     let top_con = match &def.the_def {
         Defn::Constructor(cd) => {
