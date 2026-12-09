@@ -631,8 +631,21 @@ thread_local! {
     /// (`displayDebugMessage`'s `cb $ Resp_RunningInfo n msg`,
     /// TypeChecking/Monad/Debug.hs:174), in the order they were reported.
     /// The interaction loader takes them when the load returns.
-    static RUNNING_INFO: std::cell::RefCell<Vec<(u32, String)>> =
+    static RUNNING_INFO: std::cell::RefCell<Vec<(u32, String, InfoKind)>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What a [`RUNNING_INFO`] message is, for placing an imported module's
+/// warning report among them ([`insert_running_reports`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InfoKind {
+    /// Any other `alwaysReportSLn`.
+    Plain,
+    /// `chaseMsg`.
+    Chase,
+    /// `reportWarningsForModule`'s `alwaysReportSDoc "warning" 1`: a
+    /// rendered report, whose warning headers the info buffer annotates.
+    Report,
 }
 
 thread_local! {
@@ -647,8 +660,48 @@ thread_local! {
 /// The running info reported since the last call; the next load starts
 /// with nothing reported.
 pub fn take_running_info() -> Vec<(u32, String)> {
+    take_running_info_kinds().into_iter().map(|(l, m, _)| (l, m)).collect()
+}
+
+/// [`take_running_info`], with each message's [`InfoKind`].
+pub fn take_running_info_kinds() -> Vec<(u32, String, InfoKind)> {
     CHASED.with(|c| c.borrow_mut().clear());
     RUNNING_INFO.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// How many running-info messages the load in progress has reported so far:
+/// the position of a message reported now.
+pub fn running_info_len() -> usize {
+    RUNNING_INFO.with(|r| r.borrow().len())
+}
+
+/// The kinds of the running-info messages reported so far.
+pub fn running_info_kinds() -> Vec<InfoKind> {
+    RUNNING_INFO.with(|r| r.borrow().iter().map(|(_, _, k)| *k).collect())
+}
+
+/// Insert level-1 [`InfoKind::Report`] messages, each at the position
+/// ([`running_info_len`]) it had when upstream prints it.  `reports` is in
+/// printing order, and positions never decrease along it.
+pub fn insert_running_reports(reports: Vec<(usize, String)>) {
+    RUNNING_INFO.with(|r| {
+        let old = std::mem::take(&mut *r.borrow_mut());
+        let mut out = Vec::with_capacity(old.len() + reports.len());
+        let mut reports = reports.into_iter().peekable();
+        for (i, m) in old.into_iter().enumerate() {
+            while let Some((_, msg)) = reports.next_if(|(p, _)| *p <= i) {
+                out.push((1, msg, InfoKind::Report));
+            }
+            out.push(m);
+        }
+        out.extend(reports.map(|(_, msg)| (1, msg, InfoKind::Report)));
+        *r.borrow_mut() = out;
+    });
+}
+
+/// Report `msg` now, as a level-1 [`InfoKind::Report`].
+pub fn push_running_report(msg: String) {
+    RUNNING_INFO.with(|r| r.borrow_mut().push((1, msg, InfoKind::Report)));
 }
 
 /// `alwaysReportSLn key level msg` (TypeChecking/Monad/Debug.hs:253): the
@@ -660,11 +713,15 @@ pub fn take_running_info() -> Vec<(u32, String)> {
 ///
 /// Not under a `--dump-...`: that stdout is this port's own.
 pub fn always_report_s_ln(inv: &Invocation, key: &[&str], level: u32, msg: String) {
+    report_running(inv, key, level, msg, InfoKind::Plain);
+}
+
+fn report_running(inv: &Invocation, key: &[&str], level: u32, msg: String, kind: InfoKind) {
     if TRACE_SUPPRESSED.with(std::cell::Cell::get) || level > verbosity_at(inv, key) {
         return;
     }
     if inv.ragda.interaction_load {
-        RUNNING_INFO.with(|r| r.borrow_mut().push((level, msg)));
+        RUNNING_INFO.with(|r| r.borrow_mut().push((level, msg, kind)));
     } else if inv.ragda.dump.is_none() {
         use std::io::Write;
         let out = std::io::stdout();
@@ -714,11 +771,12 @@ pub fn chase_msg(inv: &Invocation, kind: &str, module: &str, file: Option<&str>,
         None => ".".to_owned(),
         Some(f) => format!(" ({f})."),
     };
-    always_report_s_ln(
+    report_running(
         inv,
         &["import", "chase"],
         level,
         format!("{}{kind} {module}{maybe_file}", prefix.unwrap_or_else(|| " ".repeat(depth))),
+        InfoKind::Chase,
     );
 }
 

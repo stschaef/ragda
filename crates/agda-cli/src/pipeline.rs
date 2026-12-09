@@ -1374,14 +1374,31 @@ fn interface_records(
         ..Default::default()
     };
     if inv.ragda.interaction_load && inv.ragda.interaction_highlighting {
-        if let Some(info) = load_syntax_info(inv, input, tc, acc) {
+        if let Some(info) = load_syntax_info(inv, input, c, tc, acc) {
             records.highlighting = info.encode();
             MAIN_VISIT.with(|x| {
                 if let Some(v) = x.borrow_mut().as_mut() {
                     v.info = Some(info);
                 }
             });
-            records.answer_report = crate::warnings::encode_report(&acc.all);
+            // The order a load answered from this interface reaches the
+            // cone in (`loadDecodedModule`: each import in
+            // `iImportedModules` order), every module from its interface.
+            let mut roots = c.own_deps.0.clone();
+            roots.sort_by_key(|n| agda_syntax::top_level_module_name::hash_dotted_module_name(n).0);
+            let order: Vec<crate::warnings::ConeModule> = chase_order(&roots, &c.imported, true)
+                .into_iter()
+                .filter_map(|k| {
+                    let i = &c.imported[k];
+                    let p = i.path?;
+                    Some((
+                        agda_syntax::top_level_module_name::hash_dotted_module_name(&i.name).0,
+                        p.as_str().to_owned(),
+                        i.text_hash,
+                    ))
+                })
+                .collect();
+            records.answer_report = crate::warnings::encode_answer_report(&acc.all, &order);
         }
     }
     records
@@ -1399,11 +1416,25 @@ fn interface_records(
 fn load_syntax_info(
     inv: &Invocation,
     input: &std::path::Path,
+    c: &Checked,
     tc: &[crate::warnings::Named],
     acc: &crate::warnings::Accumulated,
 ) -> Option<agda_driver::interaction::highlighting::precise::HighlightingInfo> {
     use agda_driver::interaction::options::warnings::WarningName;
-    if !acc.all.iter().all(|e| crate::warnings::highlighting_is_empty(&e.name)) {
+    // An imported module's warning highlights its own file, which is not
+    // this one's `iHighlighting` (`printHighlightingInfo` keeps the ranges
+    // of the file it is for).
+    let imported: Vec<u64> = c
+        .imported
+        .iter()
+        .map(|i| agda_syntax::top_level_module_name::hash_dotted_module_name(&i.name).0)
+        .collect();
+    if !acc
+        .all
+        .iter()
+        .filter(|e| !e.key.is_some_and(|k| imported.contains(&k)))
+        .all(|e| crate::warnings::highlighting_is_empty(&e.name))
+    {
         return None;
     }
     // The type checker's, rendered or not: each enabled one is in the
@@ -1496,6 +1527,138 @@ fn chase_order(roots: &[String], imported: &[crate::imports::Imported], all_load
     out
 }
 
+/// The `LibraryWarning`s of the load (`crate::libraries::LibWarned`), as the
+/// main module's warnings.
+///
+/// A library file is read, and its warnings raised, once per load
+/// (`stLibCache`; `parseLibFiles` raises nothing for a cached file):
+///
+/// * by `setLibraryPaths`, with no range: the batch run's
+///   `setCommandLineOptions` reads the working directory's project file
+///   (and the installed libraries) before anything is parsed, and an
+///   interaction load's `cmd_load'` reads them after parsing the main file;
+/// * by `parseSource`'s `getAgdaLibFiles` for a source file, under
+///   `setCurrentRange (beginningOfFile rf)` (`Imports.hs:206-210`): the
+///   warning is at the file's first character, and is that module's.
+///
+/// So a range-less warning about a library file a parse also read is the
+/// cached second read's, which raises nothing.  One raised by an imported
+/// module's parse belongs to that module's report and interface, which this
+/// port does not carry: `Err`.  `LibraryWarning`'s highlighting is empty
+/// (`Generate.hs:509`).
+#[cfg(all(feature = "libraries", feature = "warnings", feature = "scope"))]
+fn library_warnings(inv: &Invocation, input: &std::path::Path) -> Result<Vec<crate::warnings::Named>, String> {
+    use agda_driver::interaction::options::warnings::WarningName;
+    let ws = crate::libraries::take_library_warnings();
+    if ws.is_empty() {
+        return Ok(Vec::new());
+    }
+    let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let main = canon(input);
+    let parsed: Vec<Option<std::path::PathBuf>> =
+        ws.iter().filter(|w| w.file.is_some()).map(|w| w.lib.clone()).collect();
+    let main_range = || {
+        use agda_syntax::position::{Range, RangeFile, SrcFile};
+        agda_utils::AbsolutePath::new(&main).ok().map_or(Range::None, |path| {
+            Range::beginning_of_file(SrcFile::register(RangeFile { path, name: None }))
+        })
+    };
+    let enabled = crate::warnings::warning_mode(&inv.agda.pragma_options).contains(WarningName::LibUnknownField);
+    let mut out: Vec<crate::warnings::Named> = Vec::new();
+    let mut seen: Vec<(bool, String)> = Vec::new();
+    for w in ws {
+        let range = match &w.file {
+            Some(f) if canon(f) == main => main_range(),
+            Some(f) => {
+                return Err(format!(
+                    "the library file read for the imported module {} raised a warning ({}), which \
+                     belongs to that module's report and interface, and is not carried here",
+                    f.display(),
+                    w.text
+                ))
+            }
+            None if parsed.contains(&w.lib) => continue,
+            None => agda_syntax::position::Range::None,
+        };
+        if !enabled || seen.contains(&(w.file.is_some(), w.text.clone())) {
+            continue;
+        }
+        seen.push((w.file.is_some(), w.text.clone()));
+        out.push(crate::warnings::Named { name: w.name, range, message: w.text, context: None, deferred: false });
+    }
+    Ok(out)
+}
+
+/// Put each imported module's warning report among an interaction load's
+/// running info, where upstream prints it (`reportWarningsForModule`'s
+/// `alwaysReportSDoc "warning" 1`, `Imports.hs:1104`): at the
+/// [`crate::imports::ReportEvent`]s the load noted.  A module read from its
+/// interface reports what the interface recorded (`Imports.hs:1059`); one
+/// checked reports what its check raised ([`CONE_REPORTS`]).  Each report
+/// keeps the warnings of its own file only.
+///
+/// `Err` when the reports cannot be placed faithfully:
+///
+/// * an enabled warning of the cone belongs to no import (`unowned`), so
+///   no report or list would carry it;
+/// * the load failed inside an import (`error_in_import`): upstream stops
+///   there, and the modules this port went on to scope check, and their
+///   reports, are not upstream's;
+/// * the running info holds a message other than `chaseMsg`'s: this port
+///   type checks the cone after scope checking all of it, so such a
+///   message (a `-v` trace of an import's check) is not where upstream
+///   prints it relative to the reports.
+#[cfg(feature = "scope")]
+fn place_import_reports(
+    inv: &Invocation,
+    c: &Checked,
+    error_in_import: bool,
+    unowned: &[&str],
+) -> Result<(), String> {
+    use crate::imports::ReportEvent;
+    let events = crate::imports::take_report_events();
+    let cone_reports = CONE_REPORTS.with(|b| b.borrow().clone());
+    let mut placed: Vec<(usize, String)> = Vec::new();
+    for (pos, ev) in events {
+        let (name, entries) = match ev {
+            ReportEvent::Read { name, report } => (name, report),
+            ReportEvent::Checked { name } => {
+                let Some(k) = c.imported.iter().position(|i| i.name == name && i.from_image.is_none()) else {
+                    continue;
+                };
+                let entries = cone_reports.get(k).cloned().unwrap_or_default();
+                (name, entries)
+            }
+        };
+        let key = agda_syntax::top_level_module_name::hash_dotted_module_name(&name).0;
+        if let Some(msg) = crate::warnings::report_message(&entries, key)? {
+            placed.push((pos, msg));
+        }
+    }
+    if !unowned.is_empty() {
+        return Err(format!(
+            "an imported module raised a warning ({unowned:?}) that no module's report \
+             (reportWarningsForModule) is known to hold"
+        ));
+    }
+    if module_verbosity_at(inv, &["warning"]) < 1 || placed.is_empty() {
+        return Ok(());
+    }
+    if error_in_import {
+        return Err("the load failed inside an imported module after an import warned; the \
+                    imports upstream reaches before it stops, and their warning reports, are \
+                    not reproduced"
+            .to_owned());
+    }
+    if crate::running_info_kinds().iter().any(|k| *k != crate::InfoKind::Chase) {
+        return Err("an imported module's warning report goes among running info other than \
+                    the chase messages, which this port does not print where upstream does"
+            .to_owned());
+    }
+    crate::insert_running_reports(placed);
+    Ok(())
+}
+
 /// [`crate::warnings::on_success`], with the [`Checked`] unwrapped.
 #[cfg(feature = "scope")]
 fn benign_warnings(
@@ -1520,11 +1683,23 @@ fn benign_warnings(
                     .to_owned(),
             );
         }
-        if let Outcome::Ok { stdout } = crate::warnings::on_success(
+        // An interaction load lists its imports' warnings too
+        // (`getAllWarnings AllWarnings`, every module's).
+        let (imports, reported) = if inv.ragda.interaction_load {
+            (
+                IMPORT_BLOCKS.with(|b| b.borrow().clone()),
+                REPORTED_BLOCKS.with(|b| b.borrow().clone()),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        if let Outcome::Ok { stdout } = crate::warnings::on_success_with_imports(
             &inv.agda.pragma_options,
             parse,
             &c.warnings,
             tc,
+            &imports,
+            &reported,
             Outcome::Ok {
                 stdout: String::new(),
             },
@@ -1748,6 +1923,10 @@ pub struct ReplayedLoad {
     /// The file of each module of its cone, with `hashText` of its text as
     /// read.
     pub import_hashes: Vec<(std::path::PathBuf, u64)>,
+    /// Each module of the cone in the order loading the answer reaches it,
+    /// with `hashText` of its text and its own warning report, if it
+    /// prints one (`loadInterfaceFile`, `Imports.hs:1059`).
+    pub import_reports: Vec<(std::path::PathBuf, u64, Option<String>)>,
 }
 
 #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
@@ -1809,10 +1988,41 @@ fn replayed_interface(
         return None;
     }
     let info = HighlightingInfo::decode(loaded.highlighting.as_deref()?)?;
-    let report = match loaded.report.as_deref() {
-        None => Vec::new(),
-        Some(b) => crate::warnings::decode_report(b)?,
+    let (report, order) = match loaded.report.as_deref() {
+        None => (Vec::new(), None),
+        Some(b) => crate::warnings::decode_answer_report(b)?,
     };
+    // The cone's own reports (`loadDecodedModule` reaching each import,
+    // which `loadInterfaceFile` reports as it is read), in the order the
+    // answer recorded; none for a module the session holds decoded.  An
+    // answer that lists an import's warning and records no order cannot
+    // say where they go.
+    let main_key = agda_syntax::top_level_module_name::hash_dotted_module_name(&own_dotted(input, m)).0;
+    let mut import_reports: Vec<(std::path::PathBuf, u64, Option<String>)> = Vec::new();
+    match &order {
+        Some(order) => {
+            for (k, p, h) in order {
+                let p = std::path::PathBuf::from(p);
+                let msg = if crate::imports::decoded_source(&p, *h) || module_verbosity_at(inv, &["warning"]) < 1 {
+                    None
+                } else {
+                    match crate::warnings::report_message(&report, *k) {
+                        Ok(m) => m,
+                        Err(why) => {
+                            crate::trace(inv, &format!("import.iface: {why}"));
+                            return None;
+                        }
+                    }
+                };
+                import_reports.push((p, *h, msg));
+            }
+        }
+        None if report.iter().any(|e| e.key.is_some_and(|k| k != main_key)) => {
+            crate::trace(inv, "import.iface: the answer lists an import's warning but records no cone order");
+            return None;
+        }
+        None => {}
+    }
     let tlm = |s: &str| agda_syntax::top_level_module_name::TopLevelModuleName {
         range: (),
         id: agda_syntax::top_level_module_name::hash_dotted_module_name(s),
@@ -1840,8 +2050,8 @@ fn replayed_interface(
     );
     // `loadInterfaceFile`'s `reportWarningsForModule x $ iWarnings i`
     // (`Imports.hs:1057`).  The recorded list is every warning of the
-    // writing load, which, as a load with goals or a warned import writes no
-    // answer, are this module's own; the report keeps those of its file.
+    // writing load, its imports' included; the report keeps those of its
+    // file.
     // `alwaysReportSDoc "warning" 1`, as for a checked module.
     crate::warnings::set_module_own(if module_verbosity_at(inv, &["warning"]) < 1 { Vec::new() } else { report.clone() });
     if let Err(why) = crate::warnings::settle_module_report(
@@ -1849,6 +2059,36 @@ fn replayed_interface(
     ) {
         crate::trace(inv, &format!("import.iface: {why}"));
         return None;
+    }
+    // `parseSource` reads the project's library file afresh
+    // (`resetState` emptied `stLibCache`), so `libToTCM` raises its
+    // warnings again (`TypeChecking/Monad/Options.hs:131`).  They are
+    // `iWarnings` too (`isSourceCodeWarning`), so `getAllWarnings`'s set
+    // and the report hold each once when the answer recorded it; a warning
+    // the answer did not record is checked for instead.
+    #[cfg(feature = "libraries")]
+    {
+        let saved = crate::libraries::take_library_warnings();
+        crate::libraries::restore_library_warnings(saved.clone());
+        let recorded = |w: &crate::warnings::Named| {
+            let at_main = !matches!(w.range, agda_syntax::position::Range::None);
+            report.iter().any(|e| {
+                e.name == w.name && e.text.ends_with(&w.message) && (e.key == Some(main_key)) == at_main
+            })
+        };
+        match library_warnings(inv, input) {
+            Ok(ws) if ws.iter().all(recorded) => {}
+            Ok(_) => {
+                crate::libraries::restore_library_warnings(saved);
+                crate::trace(inv, "import.iface: a library file warning the answer did not record");
+                return None;
+            }
+            Err(why) => {
+                crate::libraries::restore_library_warnings(saved);
+                crate::trace(inv, &format!("import.iface: {why}"));
+                return None;
+            }
+        }
     }
     let f = print_flags_of(importer_options);
     crate::warnings::set_interaction_warnings(crate::warnings::interaction_rendering(&report));
@@ -1860,6 +2100,7 @@ fn replayed_interface(
             warned: !report.is_empty(),
             text_hash: agda_utils::hash::hash_text(source),
             import_hashes: loaded.cone_paths.iter().map(|(_, p, h)| (p.clone(), *h)).collect(),
+            import_reports,
         })
     });
     Some(Outcome::Ok { stdout: String::new() })
@@ -2502,6 +2743,7 @@ fn write_one_import(
             // under `--ignore-interfaces`.
             if inv.ragda.interaction_load && written.importable {
                 if let Some(p) = w.module.path.as_ref() {
+                    crate::imports::store_decoded_source(p.as_path(), w.module.text_hash);
                     crate::imports::store_decoded_module(
                         crate::iface::import_path_for(
                             p.as_path(),
@@ -2745,6 +2987,16 @@ fn typecheck(
             }
         })
         .collect();
+    // `libToTCM`'s `warnings $ fmap LibraryWarning warns`
+    // (`TypeChecking/Monad/Options.hs:131`): a library file read for the
+    // first time in this load raised them, at the range of the read.
+    #[cfg(all(feature = "libraries", feature = "warnings", feature = "scope"))]
+    {
+        match library_warnings(inv, input) {
+            Ok(ws) => tc_warnings.extend(ws),
+            Err(why) => return (Outcome::unsupported(Stage::TypeCheck, why), tc_warnings),
+        }
+    }
     // `warnUnusedImports` (`Interaction/Imports.hs:1477`), when the checked
     // module's declarations are all in.
     #[cfg(feature = "warnings")]
@@ -2893,33 +3145,31 @@ fn typecheck(
             o
         })
         .collect();
-    let tc_names: Vec<&str> = all_tc[..cone_end]
+    // The enabled cone warnings no import's slice holds: no module's report
+    // or list has them.
+    let unowned: Vec<&str> = all_tc[..cone_end]
         .iter()
         .zip(owner.iter())
-        .filter(|(w, k)| match k {
-            Some(k) => crate::warnings::enabled_in_any(w.name, &[&own_modes[*k]]),
-            None => crate::warnings::enabled_in_any(w.name, &cone_modes),
-        })
+        .filter(|(w, k)| k.is_none() && crate::warnings::enabled_in_any(w.name, &cone_modes))
         .map(|(w, _)| w.name)
         .collect();
-    if inv.ragda.interaction_load
-        && !matches!(verdict, Verdict::Unsupported(_))
-        && (c.imported.iter().any(|i| i.warned) || !tc_names.is_empty())
-    {
-        let scoped: Vec<&str> =
-            c.imported.iter().filter(|i| i.warned).map(|i| i.name.as_str()).collect();
-        return (
-            Outcome::unsupported(
-                Stage::TypeCheck,
-                format!(
-                    "an imported module raised a warning, which the interaction \
-                     buffers list (getAllWarnings over the whole load) and this \
-                     port does not carry across the import (scope: {scoped:?}; \
-                     type checker: {tc_names:?})"
-                ),
-            ),
-            tc_warnings,
-        );
+    let _ = &own_modes;
+    // Each import's own report goes among the load's running info where
+    // upstream prints it (`reportWarningsForModule`): as its interface is
+    // read, or once it is checked ([`crate::imports::ReportEvent`]).  The
+    // lists (`*All Warnings*`, the goal and error buffers) carry the
+    // imports' warnings through `IMPORT_BLOCKS`.
+    if inv.ragda.interaction_load && !matches!(verdict, Verdict::Unsupported(_)) {
+        let error_in_import = match &verdict {
+            Verdict::Error { range, .. } => {
+                let canon = |p: &std::path::Path| std::fs::canonicalize(p).ok();
+                range.file().path().is_none_or(|p| canon(p.as_path()).is_none() || canon(p.as_path()) != canon(input))
+            }
+            _ => false,
+        };
+        if let Err(why) = place_import_reports(inv, c, error_in_import, &unowned) {
+            return (Outcome::unsupported(Stage::TypeCheck, why), tc_warnings);
+        }
     }
     let out = match verdict {
         Verdict::Error {
@@ -3012,7 +3262,9 @@ fn typecheck(
                     let cone_reports = CONE_REPORTS.with(|b| b.borrow().clone());
                     let mut roots = c.own_deps.0.clone();
                     roots.sort_by_key(|n| agda_syntax::top_level_module_name::hash_dotted_module_name(n).0);
-                    let mut reports: Vec<&[crate::warnings::ReportEntry]> = vec![&acc.own];
+                    let own: Vec<crate::warnings::ReportEntry> =
+                        acc.own.iter().filter(|e| !crate::warnings::is_rangeless(e)).cloned().collect();
+                    let mut reports: Vec<&[crate::warnings::ReportEntry]> = vec![&own];
                     for k in chase_order(&roots, &c.imported, true) {
                         if let Some(r) = cone_reports.get(k) {
                             reports.push(r);
