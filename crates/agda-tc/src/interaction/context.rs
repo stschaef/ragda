@@ -275,16 +275,29 @@ impl GoalPrinter<'_> {
     /// The checks `cmd_goal_type_context_and` makes before it prints, for the
     /// sections this port does not render.
     pub fn check_goal_sections(&mut self, m: MetaId) -> TCM<()> {
-        if self.st.pragma_options().cubical.is_some() && !ip_boundary_provably_empty(self.st, m)? {
-            return Err(ni("the goal buffer under --cubical (getIPBoundary)"));
+        // `getIPBoundary`: the point's `ipBoundary`, as `tryAddBoundary`
+        // recorded it (`crate::meta_vars::boundary`), unless a face could
+        // not be decided.
+        if self.st.ip_boundary_unknown {
+            return Err(ni(
+                "the goal buffer after a boundary face this port could not decide \
+                 (isInteractionMetaB through a blocked meta)",
+            ));
         }
         // `getConstraintsMentioning norm m`: the `———— Constraints ———`
         // section is not rendered, so the buffer is printed only when that
         // section is provably empty, i.e. no constraint passes its `filter
-        // (mentionsMeta m)`.
+        // (mentionsMeta m)` and survives `isRedundant` (a face already in
+        // the point's boundary).
         if self.st.awake_constraint_count() > 0 {
             return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
         }
+        let keys: Vec<Vec<(u32, bool)>> = self
+            .st
+            .interaction_points()
+            .find(|(_, ip)| ip.meta == Some(m))
+            .map(|(_, ip)| ip.boundary.keys().cloned().collect())
+            .unwrap_or_default();
         let live: Vec<_> = self
             .st
             .sleeping_constraints()
@@ -292,10 +305,101 @@ impl GoalPrinter<'_> {
             .collect();
         for c in live {
             if constraint_may_mention_meta(self.st, c, m)? {
-                return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+                let redundant = {
+                    let mut tc = Tc::new(self.st);
+                    crate::meta_vars::boundary::is_redundant_face(&mut tc, c, m, &keys)?
+                };
+                if !redundant {
+                    return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+                }
             }
         }
         Ok(())
+    }
+
+    /// `getIPBoundary norm ii` (`BasicOps.hs:770`): each recorded face as
+    /// `pretty (IPFace' eqns rhs)`, in `Map` order.
+    ///
+    /// ```haskell
+    /// as <- getContextArgs
+    /// let c = abstractToConcrete_ <=< reifyUnblocked <=< normalForm norm
+    ///     go (im, rhs) = do
+    ///       rhs <- c (rhs `apply` as)
+    ///       eqns <- forM (IntMap.toList im) $ \(a, b) -> do
+    ///         a <- c (I.Var a [])
+    ///         (,) a <$> c (if b then io else iz)
+    ///       pure $ IPFace' eqns rhs
+    /// traverse go $ MapS.toList (getBoundary (ipBoundary ip))
+    /// ```
+    pub fn ip_boundary(&mut self, m: MetaId, norm: Rewrite) -> TCM<Vec<Doc>> {
+        use crate::syntax_internal::{Elim, Tier};
+        let faces: Vec<(Vec<(u32, bool)>, crate::syntax_internal::TermId)> = self
+            .st
+            .interaction_points()
+            .find(|(_, ip)| ip.meta == Some(m))
+            .map(|(_, ip)| ip.boundary.iter().map(|(k, v)| (k.clone(), *v)).collect())
+            .unwrap_or_default();
+        if faces.is_empty() {
+            return Ok(Vec::new());
+        }
+        let env = meta_env(self.st, m, self.ps, &self.iis)?;
+        let tel = env.teletype.tel.clone();
+        let mut out = Vec::with_capacity(faces.len());
+        for (key, rhs) in faces {
+            let rhs = {
+                let mut tc = Tc::new(self.st);
+                let v = with_meta_info(&mut tc, &env, |tc| {
+                    let n = tel.len();
+                    let mut es = Vec::with_capacity(n);
+                    for (j, e) in tel.entries.iter().enumerate() {
+                        let info = tc.st.terms.dom(e.dom).info;
+                        let x = tc.st.terms.var(Tier::Scratch, (n - 1 - j) as u32, &[]);
+                        es.push(Elim::Apply(info, x));
+                    }
+                    let t = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, rhs, &es);
+                    normal_form(tc, norm, t)
+                })?;
+                self.print_in_meta(&env, v)?
+            };
+            out.push(self.face_doc(&env, norm, &key, rhs)?);
+        }
+        Ok(out)
+    }
+
+    /// `pretty (IPFace' eqs val)`: `prettyList_ [ pretty l <+> "=" <+>
+    /// pretty r | (l, r) <- eqs ] <+> "⊢" <+> pretty val`, each `l` the
+    /// face's variable and each `r` the endpoint, through `c`.
+    fn face_doc(&mut self, env: &MetaEnv, norm: Rewrite, key: &[(u32, bool)], rhs: Doc) -> TCM<Doc> {
+        use crate::conversion::cubical::{interval_unview, IntervalView};
+        use crate::syntax_internal::Tier;
+        let mut eqs = Vec::with_capacity(key.len());
+        for (a, b) in key {
+            let (x, e) = {
+                let mut tc = Tc::new(self.st);
+                with_meta_info(&mut tc, env, |tc| {
+                    let x = tc.st.terms.var(Tier::Scratch, *a, &[]);
+                    let x = normal_form(tc, norm, x)?;
+                    let e = interval_unview(tc, if *b { IntervalView::IOne } else { IntervalView::IZero })
+                        .ok_or_else(|| ni("an interval endpoint without the interval builtins"))?;
+                    let e = normal_form(tc, norm, e)?;
+                    Ok((x, e))
+                })?
+            };
+            let l = self.print_in_meta(env, x)?;
+            let r = self.print_in_meta(env, e)?;
+            eqs.push(l.beside_sp(text("=")).beside_sp(r));
+        }
+        Ok(fsep(punctuate(text(","), eqs)).beside_sp(text("⊢")).beside_sp(rhs))
+    }
+
+    /// `abstractToConcrete_ <=< reifyUnblocked` of a term already in normal
+    /// form, in the meta's context, pretty-printed.
+    fn print_in_meta(&mut self, env: &MetaEnv, v: crate::syntax_internal::TermId) -> TCM<Doc> {
+        let ae = {
+            let mut tc = Tc::new(self.st);
+            reify_term_in_meta(&mut tc, env, self.opts, self.ps, v)?
+        };
+        Ok(a2c_in_meta(self.st, env, self.opts, self.ps, &ae)?.pretty())
     }
 
     /// `Goal_GoalType norm aux ctx [] []`, rendered (`EmacsTop.hs`).
@@ -310,18 +414,29 @@ impl GoalPrinter<'_> {
         aux: GoalAux<'_>,
         ctx: &[ResponseContextEntry],
     ) -> TCM<Doc> {
-        let ctx_doc = self.pretty_response_context(m, true, ctx)?;
-        let goal_doc = self.pretty_type_of_meta(m, norm)?;
+        // `cmd_goal_type_context_and`: `ctx`, then `getIPBoundary`; the
+        // `Have:` expression and its faces were computed before both
+        // (`Cmd_goal_type_context_infer`).
         let aux_doc = match aux {
             GoalAux::GoalOnly => empty(),
             // `GoalAndHave expr bndry -> ("Have:" <+> doc) $$ vcat
-            // (boundaryDoc …)`, the boundary empty without --cubical.
-            GoalAux::GoalAndHave(e) => text("Have:").beside_sp(self.type_in_meta_with(m, norm, e, false)?),
+            // (boundaryDoc ("Boundary (actual)") bndry)`.
+            GoalAux::GoalAndHave(e) => {
+                let (ty, faces) = self.type_and_faces_in_meta(m, norm, e)?;
+                vcat(vec![text("Have:").beside_sp(ty), vcat(boundary_doc("Boundary (actual)", faces))])
+            }
             GoalAux::GoalAndElaboration(e) => {
                 text("Elaborates to:").beside_sp(self.elaborate_in_meta(m, norm, e)?)
             }
         };
-        let mut parts = vec![text("Goal:").beside_sp(goal_doc), empty(), aux_doc];
+        let bndry = self.ip_boundary(m, norm)?;
+        let ctx_doc = self.pretty_response_context(m, true, ctx)?;
+        let goal_doc = self.pretty_type_of_meta(m, norm)?;
+        let mut parts = vec![
+            text("Goal:").beside_sp(goal_doc),
+            vcat(boundary_doc("Boundary (wanted)", bndry)),
+            aux_doc,
+        ];
         if !ctx_doc.is_empty() {
             parts.push(text(delimiter("Context")));
         }
@@ -336,6 +451,84 @@ impl GoalPrinter<'_> {
     /// variables usable (test/interaction/InferIrrelevant).
     pub fn type_in_meta(&mut self, m: MetaId, norm: Rewrite, e: &a::Expr) -> TCM<Doc> {
         self.type_in_meta_with(m, norm, e, true)
+    }
+
+    /// `typeAndFacesInMeta ii norm expr` (`BasicOps.hs:817`): the type of
+    /// `expr`, and `expr` on each face of the point's boundary.
+    ///
+    /// ```haskell
+    /// (ex, ty) <- inferExpr expr
+    /// ty <- normalForm norm ty
+    /// let go im = do
+    ///       let c = abstractToConcrete_ <=< reifyUnblocked <=< normalForm norm
+    ///           fa = IntMap.toList im
+    ///           face (i, m) = inplaceS i $ if m then io else iz
+    ///           sub = foldr (\f s -> composeS (face f) s) idS fa
+    ///       eqns <- forM fa $ \(a, b) -> do
+    ///         a <- c (I.Var a [])
+    ///         (,) a <$> c (if b then io else iz)
+    ///       fmap (IPFace' eqns) . c =<< simplify (applySubst sub ex)
+    /// faces <- traverse go $ MapS.keys (getBoundary (ipBoundary ip))
+    /// ty <- reifyUnblocked ty
+    /// ```
+    fn type_and_faces_in_meta(&mut self, m: MetaId, norm: Rewrite, e: &a::Expr) -> TCM<(Doc, Vec<Doc>)> {
+        use crate::conversion::cubical::{interval_unview, IntervalView};
+        use crate::syntax_internal::{Subst, Tier};
+        let keys: Vec<Vec<(u32, bool)>> = self
+            .st
+            .interaction_points()
+            .find(|(_, ip)| ip.meta == Some(m))
+            .map(|(_, ip)| ip.boundary.keys().cloned().collect())
+            .unwrap_or_default();
+        let mut env = meta_env(self.st, m, self.ps, &self.iis)?;
+        let scope = env.scope.clone();
+        let new_points = self.new_points.clone();
+        let (t, face_terms) = {
+            let mut tc = Tc::new(self.st);
+            let r = with_meta_info(&mut tc, &env, |tc| {
+                crate::rules::term::set_scope(tc, &scope);
+                crate::meta_vars::register_interaction_points(tc, &new_points);
+                let (ex, t) = crate::rules::term::infer_expr(tc, e)?;
+                let t = normal_form(tc, norm, t.term)?;
+                let mut faces = Vec::with_capacity(keys.len());
+                for key in &keys {
+                    // `sub = foldr (\f s -> composeS (face f) s) idS fa`:
+                    // the faces are on distinct variables, so the
+                    // composition sets each to its endpoint and keeps the
+                    // rest.
+                    let mut sub = crate::substitute::id_s();
+                    for (i, b) in key.iter().rev() {
+                        let u = interval_unview(tc, if *b { IntervalView::IOne } else { IntervalView::IZero })
+                            .ok_or_else(|| ni("an interval endpoint without the interval builtins"))?;
+                        // `inplaceS i u = singletonS i u `composeS` liftS
+                        // (i + 1) (raiseS 1)`: variable `i` is `u`, the
+                        // others stay.
+                        let mut us: Vec<crate::syntax_internal::TermId> = (0..*i)
+                            .map(|k| tc.st.terms.var(Tier::Scratch, k, &[]))
+                            .collect();
+                        us.push(u);
+                        let run = tc.st.terms.push_subst_run(&us);
+                        let tail = crate::substitute::raise_s(&mut tc.st.terms, i + 1);
+                        let face = tc.st.terms.push_subst(Subst::Cons { terms: run, tail });
+                        sub = crate::substitute::compose_subst(&mut tc.st.terms, Tier::Scratch, face, sub);
+                    }
+                    let v = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, sub, ex);
+                    let v = crate::reduce::simplify(tc, v)?;
+                    let v = normal_form(tc, norm, v)?;
+                    faces.push(v);
+                }
+                Ok((t, faces))
+            });
+            env.iis = super::goals::interaction_metas(tc.st);
+            r?
+        };
+        let mut faces = Vec::with_capacity(keys.len());
+        for (key, v) in keys.iter().zip(face_terms) {
+            let rhs = self.print_in_meta(&env, v)?;
+            faces.push(self.face_doc(&env, norm, key, rhs)?);
+        }
+        let ty = self.print_in_meta(&env, t)?;
+        Ok((ty, faces))
     }
 
     /// `typeInCurrent` (`wake`) or `typeAndFacesInMeta`'s type half (no
@@ -388,6 +581,16 @@ pub enum GoalAux<'e> {
     GoalAndElaboration(&'e a::Expr),
 }
 
+/// `boundaryDoc hd bndry` (`EmacsTop.hs:278`): nothing for no faces, else
+/// the delimiter and the faces.
+fn boundary_doc(hd: &str, bndry: Vec<Doc>) -> Vec<Doc> {
+    if bndry.is_empty() {
+        Vec::new()
+    } else {
+        vec![text(delimiter(hd)), vcat(bndry)]
+    }
+}
+
 /// `delimiter s` (`Agda.Utils.String`).
 pub fn delimiter(s: &str) -> String {
     let n = 54usize.saturating_sub(s.chars().count());
@@ -396,78 +599,6 @@ pub fn delimiter(s: &str) -> String {
 
 #[allow(dead_code)]
 fn _pretty<T: Pretty>(_: &T) {}
-
-/// Whether `getIPBoundary` (`BasicOps.hs:770`) is provably `[]` for the
-/// interaction point whose meta is `m`, so that `Goal_GoalType`'s
-/// `boundaryDoc` sections (`EmacsTop.hs:278`, both "Boundary (wanted)" and
-/// `typeAndFacesInMeta`'s "Boundary (actual)") are empty and the goal buffer
-/// is the one printed without `--cubical`.
-///
-/// `ipBoundary` starts `IPBoundary mempty` and is only ever extended by
-/// `tryAddBoundary` (`MetaVars.hs:1898`), which needs `isFaceConstraint x
-/// args` (`MetaVars.hs:1830`) to succeed, and that `guard`s `not (IntMap.null
-/// endps)`: some `Apply` argument of the interaction meta is `i0` or `i1` by
-/// `intervalView'`.  Those arguments instantiate the meta's own type
-/// `jMetaType` — its telescope, then the Π-domains of the type itself (the
-/// `isInteractionMetaB` route through `instantiateBlockingFull` lands on the
-/// same meta's arguments).  An endpoint is a term of the interval type `I`,
-/// whose sort is `IntervalUniv`, so if every such domain has a sort that
-/// reduces, unblocked, to a sort no inhabitant of which is `I` (`Prop`,
-/// `Type`, `SSet`, their `ω` forms, `SizeUniv`, `LockUniv`, `LevelUniv`), no
-/// argument can ever be an endpoint and the boundary stays empty.
-///
-/// Anything else is `false` (the caller refuses): an interval-typed or
-/// blocked domain, a type whose spine is blocked (it could become a Π over
-/// `I`), or a domain without a recorded sort.  Whether the meta has since
-/// been instantiated does not matter: `ipBoundary` is read as recorded, and
-/// whatever was recorded was an argument list of this same type.
-pub fn ip_boundary_provably_empty(st: &mut TCState, m: MetaId) -> TCM<bool> {
-    use crate::monad::base::Judgement;
-    use crate::syntax_internal::{Blocked, Sort, Term};
-    let mv = st.meta(m);
-    let Judgement::HasType { ty, .. } = &mv.judgement else {
-        return Ok(false);
-    };
-    let ty = ty.clone();
-    let mut tc = Tc::new(st);
-    let not_interval = |tc: &mut Tc<'_>, dom: crate::syntax_internal::DomId| -> TCM<bool> {
-        let Some(s) = tc.st.terms.dom(dom).sort else {
-            return Ok(false);
-        };
-        let s = match crate::conversion::sorts::reduce_sort(tc, s)? {
-            Blocked::NotBlocked(_, s) => s,
-            Blocked::Blocked(..) => return Ok(false),
-        };
-        Ok(matches!(
-            tc.st.terms.sort(s),
-            Sort::Univ(..) | Sort::Inf(..) | Sort::SizeUniv | Sort::LockUniv | Sort::LevelUniv
-        ))
-    };
-    for en in &ty.tel.entries {
-        if !not_interval(&mut tc, en.dom)? {
-            return Ok(false);
-        }
-    }
-    let mut t = ty.ty.term;
-    // A bound on the Π-spine walked; a longer one refuses.
-    for _ in 0..256 {
-        let w = match crate::reduce::whnf(&mut tc, t)? {
-            Blocked::NotBlocked(_, w) => w,
-            Blocked::Blocked(..) => return Ok(false),
-        };
-        match tc.st.terms.term(w) {
-            Term::Pi(dom, b) => {
-                if !not_interval(&mut tc, dom)? {
-                    return Ok(false);
-                }
-                t = b.body.term;
-            }
-            Term::MetaV(..) => return Ok(false),
-            _ => return Ok(true),
-        }
-    }
-    Ok(false)
-}
 
 /// May `getConstraintsMentioning`'s `filter (mentionsMeta m)`
 /// (`BasicOps.hs:655`) keep the constraint `c`?  `false` only when it

@@ -1252,6 +1252,70 @@ pub fn constraints_doc(
     Ok(agda_syntax::common::pretty::vcat(lines))
 }
 
+/// `getAllUnsolvedWarnings`' `InteractionMetaBoundaries` (`Pretty/Warning.hs:
+/// 985`): the ranges of the metas of every unsolved constraint
+/// `isBoundaryConstraint` keeps, as a set, rendered as `prettyWarning`
+/// does:
+///
+/// ```haskell
+/// InteractionMetaBoundaries is ->
+///   fsep ( pwords "Interaction meta(s) at the following location(s) have unsolved boundary constraints:" )
+///   $$ nest 2 (vcat $ fmap prettyTCM $ Set1.toAscList is)
+/// ```
+///
+/// with the warning's range (`getRange rs`, the fusion of the set).
+/// `Ok(None)`: no such constraint.
+pub fn interaction_meta_boundaries(
+    st: &mut TCState,
+) -> TCM<Option<(agda_syntax::position::Range, String)>> {
+    use agda_syntax::common::pretty::{fsep, nest, pwords, vcat};
+    if st.awake_constraint_count() > 0 {
+        return Err(ni("listing boundary constraints while one is awake"));
+    }
+    let cs: Vec<crate::monad::state::ConstraintId> =
+        st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
+    let mut ranges: Vec<agda_syntax::position::Range> = Vec::new();
+    for c in cs {
+        let m = {
+            let mut tc = Tc::new(st);
+            crate::meta_vars::boundary::is_boundary_constraint(&mut tc, c)?
+        };
+        match m {
+            Ok(Some(m)) => {
+                let rid = st.meta(m).info.range;
+                if rid.is_unknown() {
+                    return Err(ni("the range of an interaction meta with a boundary constraint"));
+                }
+                ranges.push(st.side.range(rid).clone());
+            }
+            Ok(None) => {}
+            Err(()) => {
+                return Err(ni(
+                    "an unsolved comparison that may be an interaction point's boundary \
+                     through a blocked meta (isBoundaryConstraint, isInteractionMetaB)",
+                ))
+            }
+        }
+    }
+    if ranges.is_empty() {
+        return Ok(None);
+    }
+    // `Set1.fromList`, `toAscList`.
+    ranges.sort();
+    ranges.dedup();
+    let mut r = agda_syntax::position::Range::None;
+    for x in &ranges {
+        r = r.fuse(x);
+    }
+    let doc = vcat(vec![
+        fsep(pwords(
+            "Interaction meta(s) at the following location(s) have unsolved boundary constraints:",
+        )),
+        nest(2, vcat(ranges.iter().map(|x| text(x.to_string())).collect::<Vec<Doc>>())),
+    ]);
+    Ok(Some((r, render(&doc))))
+}
+
 /// The `UnsolvedConstraints` warning of a load, as the goal buffer's
 /// `———— Error ———` block prints it: `getAllUnsolvedWarnings`
 /// (`Pretty/Warning.hs:983`) over `getAllConstraints`, rendered by
@@ -1315,57 +1379,26 @@ pub fn render_unsolved_constraints(
     cs.sort_by_key(|c| std::cmp::Reverse(st.constraint_sleep_seq(*c)));
     let iis = interaction_metas(st);
     // `filterM (fmap isNothing . isBoundaryConstraint)` (`Pretty/Warning.hs:
-    // 971`): a `ValueCmp` with a side `MetaV x es`, `es` all applications,
-    // is split off into `InteractionMetaBoundaries` when `isFaceConstraint x
-    // es` succeeds, which needs `isInteractionMetaB x es`: `x` an
-    // interaction meta, or one that instantiates (blocking or not) to one;
-    // and `guard (not (IntMap.null endps))`: some argument is `i0` or `i1`
-    // by `intervalView'`.  The rest of `isFaceConstraint` (the face
-    // condition, linearity) is not ported, so such a side refuses.  A side
-    // that is no meta, an open meta with no interaction point, or an
-    // interaction meta with no endpoint argument is `Nothing`, and the
-    // constraint is listed.  A meta already instantiated is followed by
-    // `instantiateBlockingFull`, which this does not do: under `--cubical`
-    // it refuses, and without it no term is an endpoint (the interval
-    // builtins are not bound), so it is `Nothing`.
-    let cubical = st.pragma_options().cubical.is_some();
-    for c in &cs {
-        let Constraint::ValueCmp { lhs, rhs, .. } = &st.constraint(*c).constraint.value else {
-            continue;
-        };
-        for side in [lhs.get(), rhs.get()] {
-            let crate::syntax_internal::Term::MetaV(m, _) = st.terms.view(side) else {
-                continue;
-            };
-            let mut args = Vec::new();
-            for e in st.terms.spine(side).iter() {
-                match e.is_apply() {
-                    Some(a) => args.push(a),
-                    None => break,
-                }
-            }
-            if args.len() != st.terms.spine(side).len() {
-                continue;
-            }
-            let refuse = if iis.contains_key(&m) {
-                let mut tc = Tc::new(st);
-                args.iter().any(|&a| {
-                    matches!(
-                        crate::conversion::cubical::interval_view(&mut tc, a),
-                        crate::conversion::cubical::IntervalView::IZero
-                            | crate::conversion::cubical::IntervalView::IOne
-                    )
-                })
-            } else {
-                cubical && !matches!(st.meta(m).instantiation, MetaInstantiation::OpenMeta(_))
-            };
-            if refuse {
+    // 971`): a `ValueCmp` on an interaction point's face is reported as
+    // `InteractionMetaBoundaries` ([`interaction_meta_boundaries`]), not
+    // here (`crate::meta_vars::boundary::is_boundary_constraint`).
+    let mut kept = Vec::with_capacity(cs.len());
+    for c in cs {
+        let mut tc = Tc::new(st);
+        match crate::meta_vars::boundary::is_boundary_constraint(&mut tc, c)? {
+            Ok(Some(_)) => {}
+            Ok(None) => kept.push(c),
+            Err(()) => {
                 return Err(ni(
-                    "listing an unsolved comparison that may be an interaction point's \
-                     boundary (isBoundaryConstraint, isFaceConstraint)",
-                ));
+                    "an unsolved comparison that may be an interaction point's boundary \
+                     through a blocked meta (isBoundaryConstraint, isInteractionMetaB)",
+                ))
             }
         }
+    }
+    let cs = kept;
+    if cs.is_empty() {
+        return Ok(None);
     }
     // `getRange cs`: `fuseRange` over the list, the uninteresting
     // constraints included.

@@ -265,6 +265,20 @@ impl LoadedModule for Loaded {
             }
             Err(e) => return Err(refuse(format!("printing the goals failed: {e:?}"))),
         };
+        // `getAllWarnings`' `InteractionMetaBoundaries`: not listed here.
+        match agda_tc::interaction::goals::interaction_meta_boundaries(&mut s.st) {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                return Err(refuse(
+                    "listing the goals with an InteractionMetaBoundaries warning (the warnings \
+                     block is not kept for the listings that follow)",
+                ))
+            }
+            Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => {
+                return Err(refuse(format!("listing the boundary warnings needs {why}, which is not implemented")))
+            }
+            Err(e) => return Err(refuse(format!("listing the boundary warnings failed: {e:?}"))),
+        }
         // `getAllWarnings`' `UnsolvedConstraints`, computed from the live
         // constraints as `getAllUnsolvedWarnings` does (`Pretty/Warning.hs:983`),
         // as the load's goal buffer printed them (`pipeline::render_goals`).

@@ -2987,6 +2987,39 @@ fn typecheck(
             }
         })
         .collect();
+    // `getAllUnsolvedWarnings`' `InteractionMetaBoundaries`
+    // (`Pretty/Warning.hs:997`), computed from the state the load left, as
+    // upstream computes it when the warnings are reported.
+    if cone_state.state.live_constraints().next().is_some() {
+        match agda_tc::interaction::goals::interaction_meta_boundaries(&mut cone_state.state) {
+            Ok(Some((range, message))) => tc_warnings.push(crate::warnings::Named {
+                name: "InteractionMetaBoundaries",
+                range,
+                message,
+                context: None,
+                deferred: false,
+            }),
+            Ok(None) => {}
+            Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => {
+                return (
+                    Outcome::unsupported(
+                        Stage::TypeCheck,
+                        format!("the module has unsolved constraints and listing its interaction points' boundaries needs {why}, which is not implemented"),
+                    ),
+                    tc_warnings,
+                )
+            }
+            Err(e) => {
+                return (
+                    Outcome::unsupported(
+                        Stage::TypeCheck,
+                        format!("the module has unsolved constraints and listing its interaction points' boundaries failed: {e:?}"),
+                    ),
+                    tc_warnings,
+                )
+            }
+        }
+    }
     // `libToTCM`'s `warnings $ fmap LibraryWarning warns`
     // (`TypeChecking/Monad/Options.hs:131`): a library file read for the
     // first time in this load raised them, at the range of the read.

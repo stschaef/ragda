@@ -2848,8 +2848,9 @@ fn verdict_with(
                 && coverage_ok
                 && ledger.confluence.is_ok();
             if only_unsolved {
+                let rs = audit::live_constraint_ranges(st);
                 if let Some((name, range)) =
-                    audit::unsolved_tag(st, audit::live_constraint_ranges(st))
+                    audit::unsolved_tag(st, rs)
                         .or_else(|| audit::instance_tie_tag(st, &[]))
                 {
                     // The unsolved warnings are error warnings: upstream
@@ -3770,11 +3771,28 @@ mod audit {
 
     /// The ranges of the live sleeping constraints (the ones
     /// [`live_constraints`] counts).
-    pub fn live_constraint_ranges(st: &TCState) -> Vec<Option<agda_syntax::position::Range>> {
-        st.sleeping_constraints()
-            .filter(|c| st.constraint_is_live(*c))
-            .map(|c| constraint_range(st, c))
-            .collect()
+    ///
+    /// `getAllUnsolvedWarnings`' `filterM (fmap isNothing .
+    /// isBoundaryConstraint)`: a constraint on an interaction point's face
+    /// is an `InteractionMetaBoundaries` warning, not one of these.  One
+    /// this port cannot decide (`isInteractionMetaB` through a blocked
+    /// meta) is kept.
+    pub fn live_constraint_ranges(st: &mut TCState) -> Vec<Option<agda_syntax::position::Range>> {
+        let live: Vec<_> = st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
+        let mut out = Vec::with_capacity(live.len());
+        for c in live {
+            let boundary = {
+                let mut tc = agda_tc::monad::base::Tc::new(st);
+                matches!(
+                    agda_tc::meta_vars::boundary::is_boundary_constraint(&mut tc, c),
+                    Ok(Ok(Some(_)))
+                )
+            };
+            if !boundary {
+                out.push(constraint_range(st, c));
+            }
+        }
+        out
     }
 
     /// `getRange` of a `ProblemConstraint` (`Monad/Base.hs:1666`, `:1732-

@@ -286,6 +286,11 @@ pub enum Undo {
     /// membership of [`TCState::pending_instances`].
     PendingInstance(QNameId, bool),
     InteractionPoint(InteractionId, Box<InteractionPointPatch>),
+    /// `tryAddBoundary`'s `modifyInteractionPoints`: the face's previous
+    /// entry in the point's `ipBoundary`.
+    InteractionPointBoundary(InteractionId, Box<(Vec<(u32, bool)>, Option<TermId>)>),
+    /// [`TCState::ip_boundary_unknown`]'s previous value.
+    IpBoundaryUnknown(bool),
     Flag(StateFlag, bool),
     Fresh(Counter, u32),
     MutualBlockAdded(MutualId),
@@ -2952,6 +2957,10 @@ pub struct TCState {
     /// the declaration also left a postponed problem: under
     /// `--allow-unsolved-metas` `agda-cli` then refuses the run.
     pub batch_deferred_not_inert: bool,
+    /// `tryAddBoundary` may have recorded a face this port could not decide
+    /// (an `isInteractionMetaB` through a blocked meta): every reader of an
+    /// interaction point's `ipBoundary` refuses.
+    pub ip_boundary_unknown: bool,
     /// An extended lambda's free parameters: how many variables of the
     /// context it was created in it is abstracted over.  Upstream makes a
     /// fresh section for them (`inFreshModuleIfFreeParams`), so
@@ -3259,6 +3268,13 @@ pub struct InteractionPoint {
     pub scope: ScopeId,
     pub meta: Option<MetaId>,
     pub solved: bool,
+    /// `ipBoundary`: `IPBoundary (Map (IntMap Bool) Term)`, the faces
+    /// `tryAddBoundary` (`MetaVars.hs:1898`) recorded, each key a face (the
+    /// meta's context variables, by de Bruijn index, set to `i0`/`i1`) and
+    /// each value the term on it, abstracted over the meta's telescope.
+    /// The `BTreeMap` of the ascending key lists orders as `Map (IntMap
+    /// Bool)` does.
+    pub boundary: std::collections::BTreeMap<Vec<(u32, bool)>, TermId>,
 }
 
 impl Default for TCState {
@@ -3291,6 +3307,7 @@ impl TCState {
             defer_unsolved_batch: false,
             batch_deferred_constraints: false,
             batch_deferred_not_inert: false,
+            ip_boundary_unknown: false,
             ext_lam_free_vars: Default::default(),
             reflected_data_sigs: Default::default(),
             prop_valued_defs: Default::default(),
@@ -3864,6 +3881,22 @@ impl TCState {
                     ip.meta = patch.solution;
                 }
             }
+            Undo::InteractionPointBoundary(i, patch) => {
+                if let Some(ip) = self.interaction_points.get_mut(i.0 as usize) {
+                    let (k, old) = *patch;
+                    match old {
+                        Some(t) => {
+                            ip.boundary.insert(k, t);
+                        }
+                        None => {
+                            ip.boundary.remove(&k);
+                        }
+                    }
+                }
+            }
+            Undo::IpBoundaryUnknown(old) => {
+                self.ip_boundary_unknown = old;
+            }
             Undo::Flag(f, old) => {
                 self.flags.insert(flag_key(f), old);
             }
@@ -4033,6 +4066,8 @@ impl TCState {
                 | Undo::InstanceRemoved(..)
                 | Undo::PendingInstance(..)
                 | Undo::InteractionPoint(..)
+                | Undo::InteractionPointBoundary(..)
+                | Undo::IpBoundaryUnknown(..)
                 | Undo::MutualBlockAdded(..)
                 | Undo::MutualBlockMember(..)
                 | Undo::SectionAdded(..) => {
@@ -6216,6 +6251,7 @@ impl TCState {
             scope: ScopeId(0),
             meta: None,
             solved: false,
+            boundary: std::collections::BTreeMap::new(),
         });
         i
     }
@@ -6272,6 +6308,25 @@ impl TCState {
     pub fn set_interaction_point_range(&mut self, ii: InteractionId, r: RangeId) {
         if let Some(ip) = self.interaction_points.get_mut(ii.0 as usize) {
             ip.range = r;
+        }
+    }
+
+    /// `tryAddBoundary`'s update of `ipBoundary` (`MetaVars.hs:1940`), the
+    /// term already persistent.  Journaled.
+    pub fn set_interaction_point_face(&mut self, ii: InteractionId, key: Vec<(u32, bool)>, t: TermId) {
+        let Some(ip) = self.interaction_points.get_mut(ii.0 as usize) else {
+            return;
+        };
+        let old = ip.boundary.insert(key.clone(), t);
+        self.push_undo(Undo::InteractionPointBoundary(ii, Box::new((key, old))));
+    }
+
+    /// Some `ipBoundary` may miss a face upstream records (see
+    /// [`Self::ip_boundary_unknown`]).  Journaled.
+    pub fn mark_ip_boundary_unknown(&mut self) {
+        if !self.ip_boundary_unknown {
+            self.ip_boundary_unknown = true;
+            self.push_undo(Undo::IpBoundaryUnknown(false));
         }
     }
 

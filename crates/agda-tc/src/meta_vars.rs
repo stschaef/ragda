@@ -64,6 +64,7 @@ use agda_syntax::common::{Arg, MetaId, ProblemId};
 use agda_utils::{Symbol, VarSet};
 use rustc_hash::FxHashSet;
 
+pub mod boundary;
 pub mod expand;
 pub mod instantiate_full;
 pub mod occurs;
@@ -1772,6 +1773,9 @@ fn assign_go(
 
     // Frozen metas are never instantiated.
     if tc.st.meta(x).frozen == Frozen::Frozen {
+        // "IApplyConfluence can contribute boundary conditions to frozen
+        // metas": `void $ boundary v` (`MetaVars.hs:938`).
+        boundary::boundary(tc, x, args, v);
         return pattern_violation(Blocker::never());
     }
     if is_blocked_term(tc, x) {
@@ -1960,7 +1964,11 @@ fn assign_after_expansion(
         // Proper values in the spine could be *matched on*, so pruning is
         // unsound: an offending variable could be eliminated by the right
         // instantiation.
-        Err(InvertError::CantInvert) => None,
+        // `Left (CantInvert tm) -> Nothing <$ boundary v`.
+        Err(InvertError::CantInvert) => {
+            boundary::boundary(tc, x, args, v);
+            None
+        }
         // Not variables, but not eliminable either: pruning is sound.
         Err(InvertError::NeutralArg) | Err(InvertError::ProjVar(_)) => {
             return attempt_pruning(tc, x, args, &no_prune)
@@ -2236,8 +2244,21 @@ pub type SubstCand = Vec<(u32, TermId)>;
 /// decides whether that is benign.
 pub fn inverse_subst(
     tc: &mut Tc<'_>,
+    tel: &Telescope,
+    args: &[(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<Result<SubstCand, InvertError>> {
+    inverse_subst_skip(tc, tel, args, false)
+}
+
+/// `inverseSubst' skip`, with `skip` either `const False` (`assign`) or
+/// `isFaceConstraint`'s `isEndpoint` (`skip_endpoints`): a constructor
+/// argument that is `i0` or `i1` by `intervalView'` is dropped from the
+/// substitution instead of failing it.
+pub fn inverse_subst_skip(
+    tc: &mut Tc<'_>,
     _tel: &Telescope,
     args: &[(crate::syntax_internal::ArgInfoId, TermId)],
+    skip_endpoints: bool,
 ) -> TCM<Result<SubstCand, InvertError>> {
     let n = args.len() as u32;
     // Upstream's `Res`, in *cons order* (oldest first).  Each entry keeps
@@ -2334,8 +2355,16 @@ pub fn inverse_subst(
                         }
                     }
                     _ => {
-                        // `fallback | isIrrelevant info = return vars`.
-                        if ai_irr {
+                        // `fallback | isIrrelevant info = return vars
+                        //           | skip tm = return vars`.
+                        if ai_irr
+                            || (skip_endpoints
+                                && matches!(
+                                    crate::conversion::cubical::interval_view(tc, u),
+                                    crate::conversion::cubical::IntervalView::IZero
+                                        | crate::conversion::cubical::IntervalView::IOne
+                                ))
+                        {
                             // Dropped.
                         } else {
                             return Ok(Err(InvertError::CantInvert));
