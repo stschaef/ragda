@@ -271,6 +271,7 @@ pub(crate) fn print_top_in(
         register_bare_metas: false,
         printing_pattern_lambdas: Vec::new(),
         domain_free_pi: false,
+        underscore_binders: 0,
     };
     let e = r.reify_term(true, v, 0);
     ps.supply = std::mem::replace(

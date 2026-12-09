@@ -139,6 +139,10 @@ pub struct Reifier<'r, 's> {
     /// `ePrintDomainFreePi` (`metaHelperType`): a `Pi` whose domain is
     /// closed and whose variable is used prints without the domain.
     pub domain_free_pi: bool,
+    /// How many binders named `_` (`Abs "_"`, a dependent `λ` or `Pi`)
+    /// were reified, i.e. are printed.  Error printing refuses when there
+    /// is one (see `error_pretty::reify_at`).
+    pub underscore_binders: u32,
 }
 
 impl Reifier<'_, '_> {
@@ -556,6 +560,9 @@ impl<'r, 's> Reifier<'r, 's> {
                 Ok((x, r))
             }
             AbsKind::Abs => {
+                if s == "_" {
+                    self.underscore_binders += 1;
+                }
                 // "If the bound variable is free in the body, then the name
                 // "_" is replaced by "z"."
                 let s = if s == "_" && free0 { "z".to_owned() } else { s };

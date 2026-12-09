@@ -473,6 +473,23 @@ pub fn compare_term_on_face(
     u: TermId,
     v: TermId,
 ) -> TCM<()> {
+    compare_term_on_face_k(tc, cmp, phi, ty, u, v, &mut |tc, _, cmp, ty, u, v| {
+        crate::conversion::compare_term(tc, cmp, ty, u, v)
+    })
+}
+
+/// `compareTermOnFace' k cmp phi ty u v` (`Conversion.hs:2341`): `k alpha
+/// cmp (applySubst alpha ty) (applySubst alpha u) (applySubst alpha v)` on
+/// every face map `alpha` of `phi`.
+pub fn compare_term_on_face_k(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    phi: TermId,
+    ty: Type,
+    u: TermId,
+    v: TermId,
+    k: &mut dyn FnMut(&mut Tc<'_>, crate::syntax_internal::SubstId, Comparison, Type, TermId, TermId) -> TCM<()>,
+) -> TCM<()> {
     let phi = crate::reduce::reduce(tc, phi)?;
     let faces = decompose_interval(tc, phi)?;
     for (face, leftover) in faces {
@@ -523,7 +540,7 @@ pub fn compare_term_on_face(
         let u2 = crate::substitute::defer(&mut tc.st.terms, rho, u);
         let v2 = crate::substitute::defer(&mut tc.st.terms, rho, v);
         drop(site);
-        crate::conversion::compare_term(tc, cmp, ty2, u2, v2)?;
+        k(tc, rho, cmp, ty2, u2, v2)?;
     }
     Ok(())
 }
