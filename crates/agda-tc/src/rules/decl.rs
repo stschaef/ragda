@@ -3290,6 +3290,20 @@ fn check_axiom_(
         })
     })?;
 
+    // `abstract ptel t`: `instance Abstract Type` is `telePi_`
+    // (`Substitute.hs:653`), so every parameter of the signature stays an
+    // `Abs`, named, even one the rest does not depend on.  Fusing the
+    // telescope into the `Pi` (`check_pi_telescope`) made such a parameter a
+    // `NoAbs`.  A data type's is re-added with `telePi` (`Rules/Data.hs:90`),
+    // which is what the fused form already is; a record's keeps this one
+    // (`Rules/Record.hs:235`, "we make sure we get the original names"), and
+    // `Cmd_infer` on a record type printed `(A : Set) → (A → Set) → Set`
+    // where agda prints `(A : Set) (B : A → Set) → Set`.
+    let ty = match tel {
+        Some(g) if g.vars.is_empty() && kind == KindOfName::RecName => params_as_abs(tc, ty, n_pars as usize),
+        _ => ty,
+    };
+
     // "Andreas, 2015-03-17 Issue 1428: Do not postulate sizes in parametrized
     // modules!" (`Rules/Decl.hs:657-659`).
     if kind == KindOfName::AxiomName {
@@ -3447,6 +3461,28 @@ fn check_axiom_(
         solve_size_constraints(tc, flag)?;
     }
     Ok(())
+}
+
+/// The leading `n` `Pi` binders of `ty` as `Abs` (`telePi_` of the
+/// telescope they make): a `NoAbs` codomain is raised under its binder.  A
+/// type with fewer than `n` syntactic `Pi`s is returned as it is.
+fn params_as_abs(tc: &mut Tc<'_>, ty: Type, n: usize) -> Type {
+    let mut tel = crate::syntax_internal::Tele::empty();
+    let mut cur = ty;
+    for _ in 0..n {
+        let Term::Pi(d, b) = tc.st.terms.view(cur.term) else {
+            return ty;
+        };
+        let body = if b.is_no_abs() {
+            let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+            crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, b.body)
+        } else {
+            b.body
+        };
+        tel.extend(b.name, d);
+        cur = body;
+    }
+    crate::telescope::tele_pi_abs(&mut tc.st.terms, Tier::Scratch, &tel, cur)
 }
 
 /// `checkPrimitive`: a `primitive` block's declaration.

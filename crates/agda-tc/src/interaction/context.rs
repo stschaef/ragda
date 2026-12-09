@@ -278,13 +278,22 @@ impl GoalPrinter<'_> {
         if self.st.pragma_options().cubical.is_some() && !ip_boundary_provably_empty(self.st, m)? {
             return Err(ni("the goal buffer under --cubical (getIPBoundary)"));
         }
-        let live = self
+        // `getConstraintsMentioning norm m`: the `———— Constraints ———`
+        // section is not rendered, so the buffer is printed only when that
+        // section is provably empty, i.e. no constraint passes its `filter
+        // (mentionsMeta m)`.
+        if self.st.awake_constraint_count() > 0 {
+            return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+        }
+        let live: Vec<_> = self
             .st
             .sleeping_constraints()
             .filter(|c| self.st.constraint_is_live(*c))
-            .count();
-        if live > 0 || self.st.awake_constraint_count() > 0 {
-            return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+            .collect();
+        for c in live {
+            if constraint_may_mention_meta(self.st, c, m)? {
+                return Err(ni("the goal buffer with unsolved constraints (getConstraintsMentioning)"));
+            }
         }
         Ok(())
     }
@@ -458,4 +467,60 @@ pub fn ip_boundary_provably_empty(st: &mut TCState, m: MetaId) -> TCM<bool> {
         }
     }
     Ok(false)
+}
+
+/// May `getConstraintsMentioning`'s `filter (mentionsMeta m)`
+/// (`BasicOps.hs:655`) keep the constraint `c`?  `false` only when it
+/// provably does not.
+///
+/// Upstream filters the constraints after `instantiateFull` with
+/// `stInstantiateBlocking` on, by `instance MentionsMeta Constraint`
+/// (`MetaVars/Mention.hs`): a comparison mentions `m` when `MetaV m _`
+/// occurs in its sides or type (not under `DontCare`); `UnBlock`,
+/// `FindInstance`, `CheckFunDef`, `CheckMetaInst` and `ResolveInstanceHead`
+/// always do.  Here the sides are `instantiateFull`ed and every meta in them
+/// collected (`DontCare` included, which can only keep more); a
+/// `BlockedConst` meta among them, which `stInstantiateBlocking` would look
+/// through, counts as a mention, and so does any constraint whose shape is
+/// not taken apart below.
+pub fn constraint_may_mention_meta(
+    st: &mut TCState,
+    c: crate::monad::state::ConstraintId,
+    m: MetaId,
+) -> TCM<bool> {
+    use crate::monad::base::MetaInstantiation;
+    use crate::monad::state::Constraint;
+    let pc = st.constraint(c).clone();
+    let mut terms: Vec<crate::syntax_internal::TermId> = Vec::new();
+    let mut types: Vec<crate::syntax_internal::Type> = Vec::new();
+    match &pc.constraint.value {
+        Constraint::ValueCmp { ty, lhs, rhs, .. } => {
+            types.push(ty.get());
+            terms.extend([lhs.get(), rhs.get()]);
+        }
+        Constraint::ValueCmpOnFace { phi, ty, lhs, rhs, .. } => {
+            types.push(ty.get());
+            terms.extend([phi.get(), lhs.get(), rhs.get()]);
+        }
+        Constraint::SortCmp { lhs, rhs, .. } | Constraint::LevelCmp { lhs, rhs, .. } => {
+            terms.extend([lhs.get(), rhs.get()]);
+        }
+        Constraint::IsEmpty(_, t) => types.push(t.get()),
+        Constraint::HasBiggerSort(s) => terms.push(s.get()),
+        Constraint::CheckDataSort { sort, .. } => terms.push(sort.get()),
+        _ => return Ok(true),
+    }
+    let mut tc = Tc::new(st);
+    let mut ms: Vec<MetaId> = Vec::new();
+    for t in terms {
+        let t = crate::meta_vars::instantiate_full::instantiate_full(&mut tc, t)?;
+        crate::meta_vars::all_metas_in(&mut tc, t, &mut ms);
+    }
+    for t in types {
+        let t = crate::meta_vars::instantiate_full::instantiate_full_type(&mut tc, t)?;
+        crate::meta_vars::all_metas_in_ty(&mut tc, t, &mut ms);
+    }
+    Ok(ms.iter().any(|&y| {
+        y == m || matches!(tc.st.meta(y).instantiation, MetaInstantiation::BlockedConst(_))
+    }))
 }
