@@ -2599,9 +2599,9 @@ impl<'a> Tc<'a> {
     /// `localTC f m`: run `k` with a modified environment.
     ///
     /// The environment is restored on both `Ok` and `Err`.  It is *not*
-    /// restored on an unwind, which is fine and deliberate: the release
-    /// profile is `panic = "abort"` (see the workspace `Cargo.toml`), so a
-    /// panic never resumes.
+    /// restored on an unwind: whoever catches a panic (`agda_top`'s command
+    /// loop, `chase`, `error_pretty::render_in_place`) discards or restores
+    /// the state the panic interrupted instead.
     pub fn scoped<R>(&mut self, f: impl FnOnce(&mut TCEnv), k: impl FnOnce(&mut Self) -> R) -> R {
         let saved = self.env.clone();
         f(&mut self.env);

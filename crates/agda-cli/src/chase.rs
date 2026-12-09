@@ -990,7 +990,12 @@ fn run_workers(
                 Some(s) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     s.job(cmdline, nodes, index, i)
                 }))
-                .unwrap_or(Job::Failed),
+                .unwrap_or_else(|_| {
+                    // What the panic interrupted is not unwound (`Tc::scoped`
+                    // restores nothing on a panic): the session is dropped.
+                    session = None;
+                    Job::Failed
+                }),
                 None => Job::Refused,
             };
             let r = match r {
@@ -1527,8 +1532,14 @@ impl Sequential {
             }
         }
         let r = match self.session.as_mut() {
-            Some(s) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.job(cmdline, nodes, index, i)))
-                .unwrap_or(Job::Failed),
+            Some(s) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.job(cmdline, nodes, index, i))) {
+                Ok(j) => j,
+                // The session the panic interrupted is dropped, half-updated.
+                Err(_) => {
+                    self.session = None;
+                    Job::Failed
+                }
+            },
             None => Job::Refused,
         };
         ROLE.with(|r| r.set(Role::Main));
@@ -1617,8 +1628,12 @@ impl LibraryChase {
         }
         let Some(s) = self.session.as_mut() else { return false };
         let before = s.imports.loaded().len();
-        let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.imports.load_root(dotted).is_some()))
-            .unwrap_or(false);
+        let Ok(loaded) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.imports.load_root(dotted).is_some()))
+        else {
+            // The session the panic interrupted is dropped, half-updated.
+            self.session = None;
+            return false;
+        };
         // Every image the writer put out is answered from already
         // (`FileImports::answer_from_written_images`).
         s.written.borrow_mut().clear();

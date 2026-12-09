@@ -43,7 +43,12 @@ stacker = "0.1.25"
 opt-level = 3
 lto = "thin"
 codegen-units = 4
-panic = "abort"
+# Unwind, not abort: `ragda --interaction` survives a panic in one command
+# (`agda_top::run_catching_panics`, which then drops the session's loaded
+# state), and the catchers in `chase`, `imports` and `error_pretty` rely on
+# it.  `Tc::scoped` does not restore the environment on unwind, so every
+# catcher discards or restores the state the panic interrupted.
+panic = "unwind"
 
 [profile.bench]
 inherits = "release"
