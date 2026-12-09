@@ -3393,11 +3393,7 @@ fn check_named_arg_(
                     // must check exactly what a batch run checks.
                     let x = arg.thing.name.as_ref().map(|n| n.thing.thing).or(dname);
                     if let (Some(m), Some(x)) = (m, x) {
-                        if !x.as_str().is_empty() && x.as_str() != "_" {
-                            if let Some(s) = tc.st.display.as_deref_mut().filter(|s| s.record_sites) {
-                                s.suggestions.insert(m, x);
-                            }
-                        }
+                        tc.st.suggest_meta_name(m, x, false);
                     }
                     Ok(v)
                 }
@@ -3412,11 +3408,7 @@ fn check_named_arg_(
                     if let (crate::syntax_internal::Term::MetaV(m, _), Some(x)) =
                         (tc.st.terms.view(v), x)
                     {
-                        if !x.as_str().is_empty() && x.as_str() != "_" {
-                            if let Some(s) = tc.st.display.as_deref_mut().filter(|s| s.record_sites) {
-                                s.suggestions.entry(m).or_insert(x);
-                            }
-                        }
+                        tc.st.suggest_meta_name(m, x, true);
                     }
                     Ok(v)
                 }

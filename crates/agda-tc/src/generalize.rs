@@ -1845,10 +1845,8 @@ fn prune_unsolved_metas(
                 }
                 // An inserted implicit's suggestion, which this port keeps
                 // for printing only (`rules::application::inserted_meta`).
-                if let Some(d) = tc.st.display.as_deref_mut() {
-                    if let Some(s) = d.suggestions.get(&old).copied() {
-                        d.suggestions.entry(m).or_insert(s);
-                    }
+                if let Some(s) = tc.st.printing.meta_suggestions.get(&old).copied() {
+                    tc.st.printing.meta_suggestions.entry(m).or_insert(s);
                 }
                 Ok(v)
             }

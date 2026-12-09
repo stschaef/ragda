@@ -154,7 +154,17 @@ pub fn tele_pi(terms: &mut Terms, tier: Tier, tel: &Telescope, body: Type) -> Ty
         // `NoAbs` is decided on the exact bound, which a deferred sort's is
         // not: force it first.
         out = terms.force_ty_sort(out);
-        let kind = binder_kind_ty(terms, out);
+        let mut kind = binder_kind_ty(terms, out);
+        // `telePi' reAbs`: `mkAbs x v | 0 `freeIn` v = Abs x v | otherwise
+        // = NoAbs x (raise (-1) v)` (`Substitute/Class.hs:352`).  A body
+        // with other variables loose but not this one is a `NoAbs` too,
+        // strengthened; printing tells the two apart (`R A → A`, not
+        // `(r : R A) → A`, for a parameterised record's projection).
+        if kind == AbsKind::Abs && !crate::free::free_in(terms, 0, &out) {
+            let rho = crate::substitute::strengthen_s(terms, 1, crate::syntax_internal::SubstId::ID);
+            out = crate::substitute::apply_subst_type(terms, tier, rho, out);
+            kind = AbsKind::NoAbs;
+        }
         let cod = Abs {
             name: e.name,
             kind,

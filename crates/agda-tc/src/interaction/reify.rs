@@ -942,15 +942,7 @@ impl<'r, 's> Reifier<'r, 's> {
             });
         }
         let mv = self.tc.st.meta(x).clone();
-        let suggestion = self
-            .tc
-            .st
-            .meta_aux(mv.aux)
-            .and_then(|aux| aux.name_suggestion);
-        let suggestion = match self.tc.st.display.as_deref() {
-            Some(d) => d.suggestion(suggestion, x),
-            None => suggestion,
-        };
+        let suggestion = self.tc.st.meta_suggestion(x);
         let mi = MetaInfo {
             range: self.tc.st.side.range(mv.info.range).clone(),
             scope: Default::default(),

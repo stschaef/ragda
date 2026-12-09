@@ -1746,9 +1746,13 @@ pub(crate) fn new_args_meta(
         let a = term::dom_type(tc, dom);
         let info = tc.st.terms.dom(dom).info;
         let m = tc.st.terms.arg_info(info).modality.clone();
-        let (_, u) = crate::rules::modality::apply_modality_to_context(tc, &m, |tc| {
+        let (x, u) = crate::rules::modality::apply_modality_to_context(tc, &m, |tc| {
             crate::meta_vars::new_value_meta(tc, a)
         })?;
+        // `setMetaNameSuggestion m (suffixNameSuggestion pref (absName
+        // codom))`, `pref = ""`: the meta is named after the binder
+        // (printing only, as `application::inserted_meta` keeps it).
+        tc.st.suggest_meta_name(x, cod.name, false);
         out.push((info, u));
         t = crate::substitute::abs_app_ty(&mut tc.st.terms, Tier::Scratch, cod, u);
     }

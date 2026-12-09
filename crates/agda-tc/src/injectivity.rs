@@ -841,13 +841,9 @@ fn invert_clause(
         // `setMetaNameSuggestion m (suffixNameSuggestion "" (absName
         // codom))` (`MetaVars.hs:370`): the meta is named after the clause
         // variable (`_x_13`, `_xs_14`).  Printing only, in
-        // `DisplaySites::suggestions`, as `application::inserted_meta` does.
+        // `PrintSites::meta_suggestions`, as `application::inserted_meta` does.
         let name = e.name;
-        if !name.as_str().is_empty() && name.as_str() != "_" {
-            if let Some(d) = tc.st.display.as_deref_mut().filter(|d| d.record_sites) {
-                d.suggestions.insert(m, name);
-            }
-        }
+        tc.st.suggest_meta_name(m, name, false);
         ms.push(v);
     }
     // `sub = parallelS (reverse ms)`: variable `j` of the clause telescope is
