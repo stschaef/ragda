@@ -108,6 +108,26 @@ pub enum CallRecord {
     /// An interesting upstream call this port does not render.  Being the
     /// innermost interesting call makes the error print nothing.
     Opaque(&'static str),
+    /// `CheckFunDefCall _ f _ _`, as `checkIApplyConfluence_` traces it
+    /// (`IApplyConfluence.hs:64`): `fsep $ pwords "when checking the
+    /// definition of" ++ [prettyTCM f]` (`Pretty/Call.hs`).
+    FunDef { f: crate::syntax_internal::QNameId, site: PrintSite },
+    /// `CheckIApplyConfluence _ f lhs u_e v_e ty`, traced around one face's
+    /// comparison in `checkIApplyConfluence` (`IApplyConfluence.hs:128`).
+    /// The terms are frozen as [`ErrorSite::inst`] is.  `err` is the
+    /// simplified left- and right-hand side of a conversion error raised
+    /// under it in this same context, for `maybeDropCall`.
+    IApplyConfluence {
+        f: crate::syntax_internal::QNameId,
+        fn_: Option<(TermId, bool)>,
+        l: Option<(TermId, bool)>,
+        /// `v` as compared: the call keeps it unsimplified.
+        r: Option<(TermId, bool)>,
+        /// `simplify v`, which `maybeDropCall` compares (`v_p`).
+        r_simp: Option<(TermId, bool)>,
+        site: PrintSite,
+        err: Option<(Option<(TermId, bool)>, Option<(TermId, bool)>)>,
+    },
     /// An upstream call that `interestingCall` says is not one (it does not
     /// become `envCall`) and that has no range.
     Uninteresting,
@@ -219,7 +239,9 @@ fn innermost_check_expr(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option
                 None
                 | Some(CallRecord::Uninteresting | CallRecord::RangeOnly(_) | CallRecord::SetRange(_)) => {}
                 Some(CallRecord::CheckExpr { .. }) => return Some(i),
-                Some(CallRecord::Opaque(_)) => return None,
+                Some(CallRecord::Opaque(_) | CallRecord::FunDef { .. } | CallRecord::IApplyConfluence { .. }) => {
+                    return None
+                }
             },
             _ => return None,
         }
@@ -308,6 +330,93 @@ pub fn opaque_call_ranged<R>(
     k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
 ) -> TCM<R> {
     opaque_call(tc, what, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (CheckFunDefCall (getRange f) f False)` around
+/// `checkIApplyConfluence_`'s clauses (`IApplyConfluence.hs:64`): a
+/// [`CallRecord::FunDef`] while recording, nothing otherwise (the clauses
+/// set their own ranges).
+pub fn fun_def_call<R>(
+    tc: &mut Tc<'_>,
+    f: crate::syntax_internal::QNameId,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if recording(tc) {
+        let site = current_site(tc);
+        let c = push_call(tc, CallRecord::FunDef { f, site });
+        tc.trace_call(c, k)
+    } else {
+        k(tc)
+    }
+}
+
+/// `traceCall (CheckIApplyConfluence (getRange cl) f (applySubst phi lhs)
+/// u_e v_e ty) (compareTerm cmp ty u v `catchError` maybeDropCall)`
+/// (`IApplyConfluence.hs:118-147`), while recording; `k` alone otherwise.
+///
+/// `u_e`/`v_e` are `simplify u`/`simplify v`, which upstream prints right
+/// away (`u_p`, `v_p`).  `maybeDropCall` compares them with the printed,
+/// simplified sides of a conversion error raised under the call; that
+/// comparison is made when the error is rendered ([`call_frame`]), from the
+/// sides simplified here, in the error's context.  They are kept only when
+/// the error was raised in this very context (same checkpoint and length:
+/// upstream's `cutConversionErrors` has re-closed it there) with nothing
+/// `seek` moves into it.
+pub fn iapply_confluence_call(
+    tc: &mut Tc<'_>,
+    f: crate::syntax_internal::QNameId,
+    fn_: TermId,
+    u: TermId,
+    v: TermId,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<()>,
+) -> TCM<()> {
+    if !recording(tc) {
+        return k(tc);
+    }
+    let simp = |tc: &mut Tc<'_>, t: TermId| -> Option<(TermId, bool)> {
+        let t = crate::reduce::simplify(tc, t).ok()?;
+        freeze(tc, t)
+    };
+    let site = current_site(tc);
+    let fn_ = freeze(tc, fn_);
+    let l = simp(tc, u);
+    // `why = CheckIApplyConfluence (getRange cl) f (applySubst phi lhs) u_e
+    // v ty`: the call has `v` itself; only `v_p` is of `simplify v`.
+    let r = freeze(tc, v);
+    let r_simp = simp(tc, v);
+    let c = push_call(tc, CallRecord::IApplyConfluence { f, fn_, l, r, r_simp, site, err: None });
+    let Call::Recorded(idx) = c else {
+        return tc.trace_call(c, k);
+    };
+    tc.trace_call(c, |tc| {
+        let res = k(tc);
+        if let Err(crate::monad::base::TCErr::TypeError(d)) = &res {
+            let sides = match &d.kind {
+                TypeError::UnequalTerms { lhs, rhs, zip, .. } | TypeError::UnequalTypes { lhs, rhs, zip, .. } => {
+                    let here = match zip {
+                        ConvZip::Floating(fs) => ConvZip::seeks_to_stop(fs) && ConvZip::seek_binders(fs) == 0,
+                        ConvZip::Finished { here, binders } => *here && *binders == 0,
+                    };
+                    here.then(|| (lhs.get(), rhs.get()))
+                }
+                _ => None,
+            };
+            let (cp, len) = (tc.env.current_checkpoint, tc.env.context.len());
+            let same_context = records(tc)
+                .and_then(|e| d.site.checked_sub(1).and_then(|i| e.sites.get(i as usize)))
+                .is_some_and(|es| es.site.checkpoint == cp && es.site.context.len() == len);
+            if let (Some((a, b)), true) = (sides, same_context) {
+                let ea = simp(tc, a);
+                let eb = simp(tc, b);
+                if let Some(CallRecord::IApplyConfluence { err, .. }) =
+                    records(tc).and_then(|e| e.calls.get_mut(idx as usize))
+                {
+                    *err = Some((ea, eb));
+                }
+            }
+        }
+        res
+    })
 }
 
 /// `localScope` for the printing scope only: while rendering errors, the scope
@@ -730,7 +839,10 @@ fn render_with(
         _ => return Err("not a constructor this module renders"),
     };
     let frame_ty = error_site(st, recs, d)?.frame_ty.flatten().map(|(t, _)| t);
-    let (frame, range) = call_frame(st, recs, d.call.as_ref(), frame_ty, opts, &mut ps)?;
+    // `maybeDropCall` drops a `CheckIApplyConfluence` call only for a
+    // `ConversionError_`.
+    let conversion = matches!(d.kind, TypeError::UnequalTerms { .. } | TypeError::UnequalTypes { .. });
+    let (frame, range) = call_frame(st, recs, d.call.as_ref(), frame_ty, conversion, opts, &mut ps)?;
     one_spelling(&ps)?;
     Ok((render(&vcat([body, frame])), range))
 }
@@ -1000,9 +1112,30 @@ fn site_env(
         .checked_sub(binders as usize)
         .ok_or("fewer context entries than conversion binders")?;
     let (mut ctx, aligned) = context_names(&scope, &site.vars, &names[..outer], ps);
-    if !aligned {
-        return Err("the context does not line up with the elaborator's names");
-    }
+    // Which outer entries carry no elaborator name (a binder the checker
+    // inserted): made the same fresh name at every site, below.
+    let unnamed: Vec<bool> = if aligned {
+        let mut stack: Vec<bool> = Vec::new();
+        let mut cur = site.vars.clone();
+        while let Some(n) = cur {
+            if let crate::rules::VarEntry::Bound { name, .. } = &n.entry {
+                stack.push(name.is_none());
+            }
+            cur = n.parent.clone();
+        }
+        stack.reverse();
+        stack
+    } else {
+        // The stack does not line up entry for entry (the checker extended
+        // the context with binders of its own, `addContext (String, Dom
+        // Type)` upstream, e.g. `checkIApplyConfluence`'s `addContext
+        // clTel`): match it by level, the unmatched levels being those
+        // binders.
+        let (c, elab) = crate::interaction::goals::context_names_by_level(&scope, &site.vars, &names[..outer], ps)
+            .ok_or("the context does not line up with the elaborator's names")?;
+        ctx = c;
+        elab.iter().map(|b| !b).collect()
+    };
     for e in &names[outer..] {
         let s = agda_utils::resolve(*e).to_string();
         let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
@@ -1011,17 +1144,8 @@ fn site_env(
     }
     // A binder the checker inserted (no elaborator name) got a fresh name;
     // make it the same fresh name at every site.
-    let mut stack: Vec<bool> = Vec::new();
-    let mut cur = site.vars.clone();
-    while let Some(n) = cur {
-        if let crate::rules::VarEntry::Bound { name, .. } = &n.entry {
-            stack.push(name.is_some());
-        }
-        cur = n.parent.clone();
-    }
-    stack.reverse();
     for (i, e) in entries[..outer].iter().enumerate() {
-        if !stack[i] {
+        if unnamed[i] {
             let x = ps.binder_names.entry((e.dom, e.name)).or_insert_with(|| ctx[i].clone());
             ctx[i] = x.clone();
         }
@@ -1044,14 +1168,17 @@ fn site_env(
 ///
 /// * a name with a `defDisplay` this port does not read, an extended lambda, a `with`-function, a generalisation telescope field,
 ///   a name `_` or a musical `♯-` name: upstream prints these through
-///   display forms or with names this port does not generate;
-/// * a binder named `_` (dependent `Pi` or `λ`): this port's elaborator
-///   names some binders `_` where upstream keeps the source name.
+///   display forms or with names this port does not generate.
+///
+/// A binder named `_` (dependent `Pi` or `λ`) is refused only where it is
+/// printed ([`reify_at`]): this port names some binders `_` where upstream
+/// has a name, but one inside an argument that is not shown never reaches
+/// the output.  What refusing it everywhere had been hiding in the cubical
+/// library, a `transp` at a data type, is [`stuck_data_transp`].
 fn printable(st: &TCState, site: &PrintSite, v: TermId) -> R<()> {
     let _ = site;
     let mut names: Vec<crate::syntax_internal::QNameId> = Vec::new();
     printable_(st, v, &mut names)
-
 }
 
 fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::QNameId>) -> R<()> {
@@ -1110,16 +1237,8 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
                 name_ok(t.con_head(c).name)?;
                 elims(t.spine(u), &mut work)?;
             }
-            Term::Lam(_, b) => {
-                if b.kind == crate::syntax_internal::AbsKind::Abs && agda_utils::resolve(b.name) == "_" {
-                    return Err("a binder named _");
-                }
-                work.push(b.body);
-            }
+            Term::Lam(_, b) => work.push(b.body),
             Term::Pi(d, b) => {
-                if b.kind == crate::syntax_internal::AbsKind::Abs && agda_utils::resolve(b.name) == "_" {
-                    return Err("a binder named _");
-                }
                 work.push(t.dom(d).value);
                 work.push(b.body.term);
             }
@@ -1176,10 +1295,90 @@ fn unnamed_var(st: &TCState, env: &SiteEnv, v: TermId) -> R<()> {
     Ok(())
 }
 
+/// Does `v` contain a `primTransp` at a family that is a data type?
+///
+/// Upstream reduces `transp (λ i → D δ) φ a0` to the data type's generated
+/// `trD` (`compData (Just trD) …`, `Primitive/Cubical.hs:574`), which stays
+/// stuck on a base that is not a constructor and prints as
+/// `Agda.Builtin.List.transpList (λ i → …) i0 xs`.  This port does not
+/// generate `trD` and leaves the `transp` itself stuck there
+/// (`primitive::cubical::kan::data_transp`), a neutral under a different
+/// head: refused.  With no parameters or indices upstream's `compData` does
+/// not go to `trD` (`Test/Fail/Issue6415` prints `primTransp (λ i₁ → S¹)`).
+/// The family is looked at in weak-head normal form under its binder; one
+/// that is not a lambda or a variable is refused too.
+fn stuck_data_transp(st: &mut TCState, v: TermId) -> R<()> {
+    let Some(transp) = crate::monad::builtin::get_primitive_name(st, agda_syntax::builtin::PrimitiveId::PrimTrans)
+    else {
+        return Ok(());
+    };
+    let mut fams: Vec<TermId> = Vec::new();
+    {
+        let t = &st.terms;
+        let mut seen: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
+        let mut work: Vec<TermId> = vec![v];
+        while let Some(u) = work.pop() {
+            if !seen.insert(u.raw()) {
+                continue;
+            }
+            let push_elims = |es: &[crate::syntax_internal::Elim], work: &mut Vec<TermId>| {
+                for e in es {
+                    match *e {
+                        crate::syntax_internal::Elim::Apply(_, a) => work.push(a),
+                        crate::syntax_internal::Elim::Proj(..) => {}
+                        crate::syntax_internal::Elim::IApply(x, y, r) => work.extend([x, y, r]),
+                    }
+                }
+            };
+            match t.term(u) {
+                Term::Def(q, _) => {
+                    let es = t.spine(u);
+                    if q == transp {
+                        match es.get(1) {
+                            Some(crate::syntax_internal::Elim::Apply(_, a)) => fams.push(*a),
+                            _ => {}
+                        }
+                    }
+                    push_elims(es, &mut work);
+                }
+                Term::Var(..) | Term::Con(..) | Term::MetaV(..) | Term::Dummy(..) => push_elims(t.spine(u), &mut work),
+                Term::Lam(_, b) => work.push(b.body),
+                Term::Pi(d, b) => {
+                    work.push(t.dom(d).value);
+                    work.push(b.body.term);
+                }
+                Term::DontCare(x) => work.push(x),
+                Term::Lit(_) | Term::Level(_) | Term::Sort(_) => {}
+            }
+        }
+    }
+    for fam in fams {
+        let body = match st.terms.term(fam) {
+            Term::Lam(_, b) => b.body,
+            Term::Var(..) => continue,
+            _ => return Err("a transport whose family is not a lambda"),
+        };
+        let mut tc = Tc::new(st);
+        let w = ni(crate::reduce::reduce(&mut tc, body), "the weak-head normal form of a transport's family")?;
+        if let Term::Def(d, _) = tc.st.terms.term(w) {
+            let is_data = tc
+                .st
+                .def_id(d)
+                .and_then(|i| tc.st.definition(i))
+                .is_some_and(|def| matches!(&def.the_def, crate::monad::state::Defn::Datatype(dd) if dd.n_pars + dd.n_ixs > 0));
+            if is_data {
+                return Err("a transport at a data type, which upstream prints as the data type's transpX");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `prettyTCMCtx TopCtx v` at `env`: `reify`, `abstractToConcrete`,
 /// `pretty`.
 fn pretty_term(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<Doc> {
     printable(st, &env.site, v)?;
+    stuck_data_transp(st, v)?;
     unnamed_var(st, env, v)?;
     let e = reify_at(st, env, opts, ps, v)?;
     a2c_at(st, env, opts, ps, &e)
@@ -1219,15 +1418,27 @@ fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintS
         register_bare_metas: false,
         printing_pattern_lambdas: Vec::new(),
         domain_free_pi: false,
+        underscore_binders: 0,
     };
     let e = r.reify_term(true, v, 0);
+    let underscore_binders = r.underscore_binders;
     ps.supply = std::mem::replace(
         &mut r.supply,
         agda_syntax::abstract_syntax::name::NameIdSupply::new(
             agda_syntax::top_level_module_name::ModuleNameHash::NONE,
         ),
     );
-    ni(e, "reify")
+    let e = ni(e, "reify")?;
+    // A printed binder named `_` (`Abs "_"`): this port's checker names some
+    // binders `_` where upstream's has a name (`test/Fail/Issue8700c`: an
+    // `hcomp`'s `λ i → isOneEmpty` from a reduction, `λ _ → isOneEmpty` here).
+    // One that is not printed (inside a hidden argument, `reifyWhen False`)
+    // is harmless: `transport`'s level family `λ _ → ℓ` in the cubical
+    // library.
+    if underscore_binders > 0 {
+        return Err("a binder named _");
+    }
+    Ok(e)
 }
 
 fn a2c_at(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr) -> R<Doc> {
@@ -1454,6 +1665,7 @@ fn call_frame(
     recs: &ErrorRecords,
     call: Option<&Rc<CallNode>>,
     frame_ty: Option<TermId>,
+    conversion: bool,
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> R<(Doc, Option<agda_syntax::position::Range>)> {
@@ -1501,6 +1713,55 @@ fn call_frame(
                     }
                     return Ok((d, range.flatten()));
                 }
+                Some(CallRecord::FunDef { f, site }) => {
+                    decide(None);
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    let mut ws = pwords("when checking the definition of");
+                    ws.push(qname_doc(st, &env, opts, ps, *f)?);
+                    return Ok((fsep(ws), range.flatten()));
+                }
+                Some(CallRecord::IApplyConfluence { f, fn_, l, r, r_simp, site, err }) => {
+                    decide(None);
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    let frozen = |t: &Option<(TermId, bool)>| -> R<TermId> {
+                        match t {
+                            Some((t, false)) => Ok(*t),
+                            Some((_, true)) => Err("a metavariable in a boundary check's terms"),
+                            None => Err("a boundary check's term that did not simplify"),
+                        }
+                    };
+                    let dl = pretty_term(st, &env, opts, ps, frozen(l)?)?;
+                    let dr_simp = pretty_term(st, &env, opts, ps, frozen(r_simp)?)?;
+                    if conversion {
+                        // `maybeDropCall`: `u_p == u' && v_p == v'`.
+                        let (ea, eb) = err.as_ref().ok_or("a boundary check's error raised in another context")?;
+                        let da = pretty_term(st, &env, opts, ps, frozen(ea)?)?;
+                        let db = pretty_term(st, &env, opts, ps, frozen(eb)?)?;
+                        if render(&dl) == render(&da) && render(&dr_simp) == render(&db) {
+                            // `localTC (set eCall oldCall) $ typeError e'`.
+                            cur = n.parent.clone();
+                            continue;
+                        }
+                    }
+                    let dr = pretty_term(st, &env, opts, ps, frozen(r)?)?;
+                    let dfn = pretty_term(st, &env, opts, ps, frozen(fn_)?)?;
+                    let mut head = pwords("when checking that a clause of");
+                    head.push(qname_doc(st, &env, opts, ps, *f)?);
+                    head.extend(pwords("has the correct boundary."));
+                    let mut tail = pwords("must be equal, since");
+                    tail.push(dfn);
+                    tail.extend(pwords("could reduce to either."));
+                    let d = vcat([
+                        fsep(head),
+                        text(""),
+                        text("Specifically, the terms"),
+                        nest(2, dl),
+                        text("and"),
+                        nest(2, dr),
+                        fsep(tail),
+                    ]);
+                    return Ok((d, range.flatten()));
+                }
                 Some(CallRecord::Opaque(w)) => {
                     if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
                         eprintln!("error_pretty: innermost call {w}");
@@ -1514,6 +1775,31 @@ fn call_frame(
         cur = n.parent.clone();
     }
     Err("no call recorded")
+}
+
+/// `prettyTCM q` for a defined name (`Pretty.hs:330`):
+/// `pretty <$> abstractToConcrete_ q`, which is `lookupQName
+/// AmbiguousConProjs` (`AbstractToConcrete.hs:758`), at `env`.
+fn qname_doc(
+    st: &TCState,
+    env: &SiteEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    q: crate::syntax_internal::QNameId,
+) -> R<Doc> {
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.ctx.clone(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    let x = st.terms.qname(q).clone();
+    let c = ni(
+        a2c.lookup_qname(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &x),
+        "abstractToConcrete of a definition's name",
+    )?;
+    Ok(c.pretty())
 }
 
 /// Does `e` contain a lambda the scope checker inserted (an operator section

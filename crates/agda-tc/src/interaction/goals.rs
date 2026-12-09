@@ -605,6 +605,93 @@ pub(crate) fn context_names(
     (ctx, aligned)
 }
 
+/// [`context_names`] for a variable stack that does not line up with the
+/// context entry for entry, matched by de Bruijn level instead
+/// ([`VarStack::pos`](crate::rules::VarStack::pos), as reflection's
+/// `getContextNames'` does in
+/// [`Vars::from_context`](crate::reflection::to_abstract::Vars::from_context)).
+///
+/// A level with a `Bound` node is named as [`context_names`] names an
+/// aligned entry.  A level with none is a binder the checker added to the
+/// context without the elaborator (the conversion checker under a binder,
+/// `insidePi`, a clause telescope entered with `addContext tel`): upstream
+/// adds it as `addContext (String, Dom Type)`, a fresh name spelled by the
+/// entry, `setNotInScope` (`Monad/Context.hs:494`).  `None` when the stack
+/// does not describe this context (a level out of range, or two nodes at
+/// one level).
+///
+/// The second component says, per level, whether the name is the
+/// elaborator's.
+pub(crate) fn context_names_by_level(
+    scope: &ScopeInfo,
+    vars: &Option<Rc<crate::rules::VarStack>>,
+    names: &[agda_utils::Symbol],
+    ps: &mut PrintState,
+) -> Option<(Vec<AName>, Vec<bool>)> {
+    let n = names.len();
+    let mut by_level: Vec<Option<(Option<NameId>, Rc<crate::rules::VarStack>)>> = vec![None; n];
+    let mut cur = vars.clone();
+    while let Some(node) = cur {
+        if let crate::rules::VarEntry::Bound { name, .. } = &node.entry {
+            let p = node.pos as usize;
+            if p >= n || by_level[p].is_some() {
+                return None;
+            }
+            by_level[p] = Some((*name, node.clone()));
+        }
+        cur = node.parent.clone();
+    }
+    let mut ctx: Vec<AName> = Vec::with_capacity(n);
+    let mut elab: Vec<bool> = Vec::with_capacity(n);
+    for (l, e) in names.iter().enumerate() {
+        let s = agda_utils::resolve(*e).to_string();
+        match &by_level[l] {
+            Some((Some(id), _)) => {
+                let local = scope.locals.iter().find(|(_, lv)| lv.var.id == *id).map(|(_, lv)| lv.var.clone());
+                let x = match local {
+                    Some(x) => x,
+                    None => {
+                        let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
+                        x.id = *id;
+                        x
+                    }
+                };
+                ctx.push(x);
+                elab.push(true);
+            }
+            Some((None, node)) => {
+                let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
+                if s != "_" {
+                    x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
+                    let key = (Rc::as_ptr(node) as usize, *e);
+                    match ps.inserted_binder_names.get(&key) {
+                        Some((_, y)) => x = y.clone(),
+                        None => {
+                            ps.inserted_binder_names.insert(key, (node.clone(), x.clone()));
+                        }
+                    }
+                }
+                ctx.push(x);
+                elab.push(false);
+            }
+            None => {
+                // `underAbstraction`'s `realName` spells an unnamed (`_`)
+                // binder `x` (`Monad/Context.hs:592`), a bare
+                // `addContext (Dom Type)` leaves it `_`; which one added this
+                // entry is not recorded.
+                if s == "_" {
+                    return None;
+                }
+                let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
+                x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
+                ctx.push(x);
+                elab.push(false);
+            }
+        }
+    }
+    Some((ctx, elab))
+}
+
 /// `withMetaInfo (getMetaInfo mv)`: run `k` in `m`'s context, checkpoint and
 /// environment.
 pub(crate) fn with_meta_info<R>(
@@ -914,6 +1001,7 @@ pub(crate) fn reify_term_in_meta_with(
         register_bare_metas: metas_bare,
         printing_pattern_lambdas: Vec::new(),
         domain_free_pi: false,
+        underscore_binders: 0,
     };
     if std::env::var_os("RAGDA_REIFY_DEBUG").is_some() {
         eprintln!(
@@ -1987,6 +2075,7 @@ fn print_helper_type(
         register_bare_metas: false,
         printing_pattern_lambdas: Vec::new(),
         domain_free_pi: true,
+        underscore_binders: 0,
     };
     let e = r.reify_type(out, 0);
     ps.supply = std::mem::replace(

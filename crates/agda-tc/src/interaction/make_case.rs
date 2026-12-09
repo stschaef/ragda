@@ -1067,6 +1067,7 @@ fn print_type_in_tel(
             register_bare_metas: false,
             printing_pattern_lambdas: Vec::new(),
             domain_free_pi: false,
+            underscore_binders: 0,
         };
         let e = r.reify_type(t, 0);
         let supply = std::mem::replace(
@@ -1152,6 +1153,7 @@ fn reify_bodiless_clause(
             register_bare_metas: false,
             printing_pattern_lambdas: Vec::new(),
             domain_free_pi: false,
+            underscore_binders: 0,
         };
         let ps_ = r.reify_patterns(&pats, 0);
         let supply = std::mem::replace(

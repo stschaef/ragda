@@ -183,14 +183,23 @@ pub fn check_iapply_confluence_(tc: &mut Tc<'_>, f: QNameId) -> TCM<()> {
         }
     };
     crate::opacity::in_concrete_or_abstract_mode(tc, did, |tc| {
-        for cl in &cls {
-            // `checkIApplyConfluence`'s `setCurrentRange (clauseLHSRange cl)`
-            // and its `CheckIApplyConfluence (getRange cl) …` call, whose
-            // range is the same (`getRange = clauseLHSRange`).
-            let r = crate::monad::base::CallRange::of(cl.lhs_range.clone());
-            crate::error_pretty::opaque_call_ranged(tc, "CheckIApplyConfluence", r, |tc| check_iapply_confluence(tc, f, cl))?;
-        }
-        Ok(())
+        // `traceCall (CheckFunDefCall (getRange f) f False) $ forM_ cls $
+        // checkIApplyConfluence f`.
+        crate::error_pretty::fun_def_call(tc, f, |tc| {
+            for cl in &cls {
+                // `checkIApplyConfluence`'s `setCurrentRange (clauseLHSRange
+                // cl)`; the `CheckIApplyConfluence (getRange cl) …` call
+                // around each face's comparison has the same range
+                // (`getRange = clauseLHSRange`).
+                let r = cl.lhs_range.clone();
+                crate::error_pretty::set_range_call(
+                    tc,
+                    || r.clone(),
+                    |tc| tc.trace_range(crate::monad::base::CallRange::of(r.clone()), |tc| check_iapply_confluence(tc, f, cl)),
+                )?;
+            }
+            Ok(())
+        })
     })
 }
 
@@ -247,7 +256,17 @@ pub fn check_iapply_confluence(tc: &mut Tc<'_>, f: QNameId, cl: &Clause) -> TCM<
         return crate::monad::base::impossible();
     };
     let trhs: Type = *t.un_arg();
-    let tel = cl.tel.clone();
+    // `clCxt <- inTopContext $ addContext clTel $ getContext`: the
+    // `AddContext Telescope` instance goes `underAbstraction'`, whose
+    // `realName s = if isNoName s then "x" else argNameToString s`
+    // (`Monad/Context.hs:592`) names an unnamed binder `x` in the context
+    // that the endpoints are printed in.
+    let mut tel = cl.tel.clone();
+    for e in &mut tel.entries {
+        if agda_utils::resolve(e.name) == "_" {
+            e.name = agda_utils::intern("x");
+        }
+    }
     // `normaliseProjP`.  A `ProjP` sits only at the top of a clause's pattern
     // list (see `rules::lhs`'s `split_rest`), so this is a flat pass.
     let mut ps = cl.named_pats.clone();
@@ -266,13 +285,22 @@ pub fn check_iapply_confluence(tc: &mut Tc<'_>, f: QNameId, cl: &Clause) -> TCM<
                 let vi = tc.st.terms.var(Tier::Scratch, i, &[]);
                 let nvi = crate::primitive::cubical::base::ineg(tc, vi)?;
                 let phi = crate::primitive::cubical::base::imax(tc, nvi, vi)?;
-                crate::conversion::cubical::compare_term_on_face(
+                // `compareTermOnFace' k CmpEq phi trhs lhs body`, with `k`
+                // tracing `CheckIApplyConfluence (getRange cl) f (applySubst
+                // phi lhs) u_e v_e ty` around the comparison.
+                crate::conversion::cubical::compare_term_on_face_k(
                     tc,
                     Comparison::CmpEq,
                     phi,
                     trhs,
                     lhs,
                     body,
+                    &mut |tc, alpha, cmp, ty, u, v| {
+                        let fn_ = crate::substitute::defer(&mut tc.st.terms, alpha, lhs);
+                        crate::error_pretty::iapply_confluence_call(tc, f, fn_, u, v, |tc| {
+                            crate::conversion::compare_term(tc, cmp, ty, u, v)
+                        })
+                    },
                 )?;
             }
             Ok(())

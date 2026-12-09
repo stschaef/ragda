@@ -919,6 +919,65 @@ pub fn cover(
     }
 }
 
+/// `renTeleFromNap sc cl` (`Coverage.hs:396`): `scTel` with each binder
+/// renamed after the variable or `IApplyP` pattern of the user clause `cl`
+/// (patterns `ps`) that binds it, so that the IApply confluence check of a
+/// covering clause prints `j` and not the path binder's `i₁`.
+///
+/// ```haskell
+/// renTeleFromNap SClause{scTel = tel, scPats = sps} clause =
+///   telFromList $ evalState (traverse upd (telToList tel)) (size - offset)
+///   where
+///     ps = namedClausePats clause
+///     offset = 1 + length (fromSplitPatterns sps) - length ps
+///     nameSuggest ps = flip foldPattern ps $ \case
+///       VarP _ i | dbPatVarName i /= "_" -> IntMap.singleton (dbPatVarIndex i) (dbPatVarName i)
+///       IApplyP _ _ _ i | dbPatVarName i /= "_" -> IntMap.singleton (dbPatVarIndex i) (dbPatVarName i)
+///       _ -> mempty
+///     suggestions = foldMap (nameSuggest . namedThing . unArg) ps
+///     size = length (telToList tel)
+///     upd dom = state $ \s -> case IntMap.lookup s suggestions of
+///       Just nm' -> (dom with name nm', s - 1)
+///       Nothing  -> (dom, s - 1)
+/// ```
+///
+/// `IntMap`'s `<>` is a left-biased union and `foldPattern` visits a
+/// pattern before its subpatterns, so the first suggestion for an index
+/// wins.
+fn ren_tele_from_nap(sc: &SplitClause, ps: &[NamedArg<DeBruijnPattern>]) -> Telescope {
+    fn suggest(p: &DeBruijnPattern, out: &mut rustc_hash::FxHashMap<u32, agda_utils::Symbol>) {
+        use crate::syntax_internal::Pattern;
+        match p {
+            Pattern::VarP(_, x) | Pattern::IApplyP(_, _, _, x) => {
+                if agda_utils::resolve(x.name) != "_" {
+                    out.entry(x.index).or_insert(x.name);
+                }
+            }
+            Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
+                for q in qs.iter() {
+                    suggest(&q.thing.thing, out);
+                }
+            }
+            Pattern::DotP(..) | Pattern::LitP(..) | Pattern::ProjP(..) => {}
+        }
+    }
+    let mut suggestions = rustc_hash::FxHashMap::default();
+    for p in ps {
+        suggest(&p.thing.thing, &mut suggestions);
+    }
+    let size = sc.tel.entries.len() as i64;
+    let offset = 1 + from_split_patterns(&sc.pats).len() as i64 - ps.len() as i64;
+    let mut tel = sc.tel.clone();
+    let mut s = size - offset;
+    for e in tel.entries.iter_mut() {
+        if let Some(nm) = u32::try_from(s).ok().and_then(|i| suggestions.get(&i)) {
+            e.name = *nm;
+        }
+        s -= 1;
+    }
+    tel
+}
+
 /// `applyCl sc cl mps` (`Coverage.hs:434`): the user clause `cl`, instantiated
 /// to the split clause `sc` it covers -- a *covering clause*.
 ///
@@ -940,8 +999,7 @@ pub fn cover(
 ///   s = parallelS (for [0 .. max] $ \ i -> fromMaybe (deBruijnVar i) (Map.lookup i mps'))
 /// ```
 ///
-/// `renTeleFromNap` only renames binders for error messages and is not
-/// ported: the telescope is `scTel` unchanged.
+/// The telescope is `renTeleFromNap sc cl` ([`ren_tele_from_nap`]).
 ///
 /// # Why this exists
 ///
@@ -1049,7 +1107,7 @@ pub(crate) fn apply_cl(
     Ok(Clause {
         lhs_range: cl.lhs_range.clone(),
         full_range: cl.full_range.clone(),
-        tel: sc.tel.clone(),
+        tel: ren_tele_from_nap(sc, &ps),
         named_pats: pats.into_boxed_slice(),
         body,
         ty,
