@@ -57,7 +57,7 @@ for my $ri (0 .. $#roots) {
       return if exists $file{$m};           # first include root wins
       $file{$m} = $p; $rootix{$m} = $ri;
       (my $rr = $p) =~ s{^\Q$root\E/}{}; $rel{$m} = $rr;
-    } }, -l $base ? "$base/" : $base);    # File::Find does not descend into a symlinked start dir
+    } }, $base);
   }
 }
 
