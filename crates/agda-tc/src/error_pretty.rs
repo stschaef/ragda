@@ -37,7 +37,7 @@
 use std::rc::Rc;
 
 use agda_syntax::abstract_syntax::{self as a, name::Name as AName};
-use agda_syntax::common::pretty::{empty, fsep, nest, pwords, render, text, vcat, Doc, Pretty};
+use agda_syntax::common::pretty::{empty, fsep, nest, pwords, render, sep, text, vcat, Doc, Pretty};
 use agda_syntax::common::Hiding;
 use agda_syntax::scope::base::ScopeInfo;
 use rustc_hash::FxHashMap;
@@ -89,6 +89,10 @@ pub struct ErrorSite {
     pub inst: Vec<Option<(TermId, bool)>>,
     /// The same for the type of the innermost interesting `CheckExprCall`.
     pub frame_ty: Option<Option<(TermId, bool)>>,
+    /// The same for the terms of the innermost interesting call, when it is
+    /// a [`CallRecord::MetaSolution`] or a [`CallRecord::TargetType`]: the
+    /// call's index, and its terms in the order the record lists them.
+    pub frame_terms: Option<(u32, Vec<Option<(TermId, bool)>>)>,
 }
 
 /// One entry of [`ErrorRecords::calls`].
@@ -139,6 +143,65 @@ pub enum CallRecord {
     /// `setCurrentRange r` (`traceCall (SetRange r)`) whose range is known: the
     /// error's range, if no inner call has one.  Skipped for the frame.
     SetRange(agda_syntax::position::Range),
+    /// `CheckMetaSolution r m a v` (`MetaVars.hs:906`, `:1461`, `:1467`):
+    /// the solution `v` of `m` checked against `a`, in the closure the call
+    /// was traced in (`site`).  `range` is `getRange m`, when known.  The
+    /// terms are promoted; they are frozen as the error's are when an error
+    /// is raised under the call ([`ErrorSite::frame_terms`]).
+    MetaSolution {
+        m: agda_syntax::common::MetaId,
+        a: TermId,
+        v: TermId,
+        range: Option<agda_syntax::position::Range>,
+        site: PrintSite,
+    },
+    /// `CheckTargetType r infTy expTy` (`Rules/Application.hs:793`), as
+    /// [`CallRecord::MetaSolution`].
+    TargetType {
+        inf: TermId,
+        exp: TermId,
+        range: Option<agda_syntax::position::Range>,
+        site: PrintSite,
+    },
+    /// `CheckWithFunctionType a` (`Rules/Def.hs:1219`), as
+    /// [`CallRecord::MetaSolution`].  The call has no range; `range` is the
+    /// `setCurrentRange cs` right around it.
+    WithFunctionType {
+        a: TermId,
+        range: Option<agda_syntax::position::Range>,
+        site: PrintSite,
+    },
+    /// `CheckDotPattern e v` (`Rules/LHS.hs:397`): the dot pattern's
+    /// expression, and the value inferred for it (frozen at the error, as
+    /// [`CallRecord::MetaSolution`]'s terms).
+    DotPattern {
+        expr: Box<a::Expr>,
+        v: TermId,
+        range: Option<agda_syntax::position::Range>,
+        site: PrintSite,
+    },
+    /// `CheckPatternLinearityType x` / `CheckPatternLinearityValue x`
+    /// (`Rules/LHS.hs:543-546`): `value` says which; `name` is `pretty x`
+    /// of the concrete name.
+    PatternLinearity {
+        value: bool,
+        name: String,
+        range: Option<agda_syntax::position::Range>,
+    },
+    /// `CheckLHS lhs` (`Rules/LHS.hs:725`) of a clause: the clause's
+    /// left-hand side and the site of its `CheckClause` call, which is this
+    /// call's too (`checkClause` enters no context between the two).
+    Lhs {
+        call: Rc<crate::warning_pretty::ClauseCall>,
+        range: Option<agda_syntax::position::Range>,
+    },
+    /// `InferExpr e` (`Rules/Term.hs`, `inferExpr'`).  `expr` is kept as
+    /// [`CallRecord::CheckExpr`]'s is ([`trace_infer_expr`]).
+    InferExpr {
+        expr: Option<Box<a::Expr>>,
+        range: agda_syntax::position::Range,
+        site: PrintSite,
+    },
 }
 
 /// A constraint's `clEnv`, as far as rendering reads it.
@@ -228,9 +291,18 @@ pub fn push_call(tc: &mut Tc<'_>, r: CallRecord) -> Call {
 }
 
 /// The index of the innermost interesting call on `call`'s chain if it is a
-/// recorded [`CallRecord::CheckExpr`]: the frame an error raised there prints
-/// (`call_frame` walks the same way).
-fn innermost_check_expr(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option<u32> {
+/// recorded call whose expression is kept only when named
+/// ([`CallRecord::CheckExpr`], [`CallRecord::InferExpr`]): the frame an error
+/// raised there prints (`call_frame` walks the same way).
+fn innermost_expr_call(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option<u32> {
+    innermost_recorded(e, call).filter(|&i| {
+        matches!(e.calls.get(i as usize), Some(CallRecord::CheckExpr { .. } | CallRecord::InferExpr { .. }))
+    })
+}
+
+/// The index of the innermost interesting call on `call`'s chain, if it is
+/// a recorded one (an opaque one included).
+fn innermost_recorded(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option<u32> {
     let mut cur = call;
     while let Some(n) = cur {
         match n.call {
@@ -238,10 +310,19 @@ fn innermost_check_expr(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option
             Call::Recorded(i) => match e.calls.get(i as usize) {
                 None
                 | Some(CallRecord::Uninteresting | CallRecord::RangeOnly(_) | CallRecord::SetRange(_)) => {}
-                Some(CallRecord::CheckExpr { .. }) => return Some(i),
-                Some(CallRecord::Opaque(_) | CallRecord::FunDef { .. } | CallRecord::IApplyConfluence { .. }) => {
-                    return None
-                }
+                Some(
+                    CallRecord::CheckExpr { .. }
+                    | CallRecord::Opaque(_)
+                    | CallRecord::FunDef { .. }
+                    | CallRecord::IApplyConfluence { .. }
+                    | CallRecord::MetaSolution { .. }
+                    | CallRecord::TargetType { .. }
+                    | CallRecord::WithFunctionType { .. }
+                    | CallRecord::DotPattern { .. }
+                    | CallRecord::PatternLinearity { .. }
+                    | CallRecord::Lhs { .. }
+                    | CallRecord::InferExpr { .. },
+                ) => return Some(i),
             },
             _ => return None,
         }
@@ -285,7 +366,7 @@ pub fn trace_check_expr<R>(
     let r = tc.trace_call_ranged(call, range, k);
     if let Some(e) = records(tc) {
         let named = e.wanted.contains(&i)
-            || matches!(&r, Err(crate::monad::base::TCErr::TypeError(d)) if innermost_check_expr(e, d.call.as_ref()) == Some(i));
+            || matches!(&r, Err(crate::monad::base::TCErr::TypeError(d)) if innermost_expr_call(e, d.call.as_ref()) == Some(i));
         if named {
             if let Some(CallRecord::CheckExpr { expr, .. }) = e.calls.get_mut(i as usize) {
                 if expr.is_none() {
@@ -330,6 +411,171 @@ pub fn opaque_call_ranged<R>(
     k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
 ) -> TCM<R> {
     opaque_call(tc, what, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (CheckMetaSolution (getRange m) m a v)` (`MetaVars.hs:906`,
+/// `:1461`, `:1467`): a [`CallRecord::MetaSolution`] while recording, the
+/// range for `envRange` otherwise (as [`opaque_call_ranged`]).
+pub fn meta_solution_call<R>(
+    tc: &mut Tc<'_>,
+    m: agda_syntax::common::MetaId,
+    a: TermId,
+    v: TermId,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let site = current_site(tc);
+    let a = tc.st.terms.promote(a).get();
+    let v = tc.st.terms.promote(v).get();
+    let r = known_range(&range);
+    let c = push_call(tc, CallRecord::MetaSolution { m, a, v, range: r, site });
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (CheckTargetType r infTy expTy)` (`Rules/Application.hs:793`),
+/// as [`meta_solution_call`].
+pub fn target_type_call<R>(
+    tc: &mut Tc<'_>,
+    inf: TermId,
+    exp: TermId,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let site = current_site(tc);
+    let inf = tc.st.terms.promote(inf).get();
+    let exp = tc.st.terms.promote(exp).get();
+    let r = known_range(&range);
+    let c = push_call(tc, CallRecord::TargetType { inf, exp, range: r, site });
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `setCurrentRange cs $ traceCall NoHighlighting $ traceCall
+/// (CheckWithFunctionType a)` (`Rules/Def.hs:1217-1219`): a
+/// [`CallRecord::WithFunctionType`] while recording; the range alone
+/// otherwise.
+pub fn with_function_type_call<R>(
+    tc: &mut Tc<'_>,
+    a: TermId,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let site = current_site(tc);
+    let a = tc.st.terms.promote(a).get();
+    let r = known_range(&range);
+    let c = push_call(tc, CallRecord::WithFunctionType { a, range: r, site });
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (CheckDotPattern e v)` (`Rules/LHS.hs:397`), as
+/// [`meta_solution_call`].
+pub fn dot_pattern_call<R>(
+    tc: &mut Tc<'_>,
+    e: &a::Expr,
+    v: TermId,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let site = current_site(tc);
+    let v = tc.st.terms.promote(v).get();
+    let r = known_range(&range);
+    let c = push_call(tc, CallRecord::DotPattern { expr: Box::new(e.clone()), v, range: r, site });
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (CheckPatternLinearityType x)` (`value` false) or
+/// `traceCall (CheckPatternLinearityValue x)` (`Rules/LHS.hs:543-546`), as
+/// [`meta_solution_call`].
+pub fn pattern_linearity_call<R>(
+    tc: &mut Tc<'_>,
+    value: bool,
+    x: &agda_syntax::concrete::name::Name,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let name = render(&x.pretty());
+    let r = known_range(&range);
+    let c = push_call(tc, CallRecord::PatternLinearity { value, name, range: r });
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (CheckLHS lhs)` for a clause's left-hand side
+/// (`Rules/LHS.hs:725`): a [`CallRecord::Lhs`] while recording, if the
+/// clause being checked is known ([`crate::warning_pretty::ClauseCall`]),
+/// an opaque marker if not; the range alone otherwise (as
+/// [`opaque_call_ranged`]).
+pub fn lhs_call<R>(
+    tc: &mut Tc<'_>,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let rec = match tc.st.printing.clause_call.clone() {
+        Some(call) => CallRecord::Lhs { call, range: known_range(&range) },
+        None => CallRecord::Opaque("CheckLHS"),
+    };
+    let c = push_call(tc, rec);
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCall (InferExpr e)` while recording: as [`trace_check_expr`], the
+/// expression is copied on the way out, and only for a frame an error or a
+/// constraint names.  `k` alone otherwise.
+pub fn trace_infer_expr<R>(
+    tc: &mut Tc<'_>,
+    e0: &a::Expr,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return k(tc);
+    }
+    let rec = CallRecord::InferExpr {
+        expr: None,
+        range: agda_syntax::position::HasRange::range(e0),
+        site: current_site(tc),
+    };
+    let call = push_call(tc, rec);
+    let Call::Recorded(i) = call else {
+        return tc.trace_call(call, k);
+    };
+    let r = tc.trace_call(call, k);
+    if let Some(e) = records(tc) {
+        let named = e.wanted.contains(&i)
+            || matches!(&r, Err(crate::monad::base::TCErr::TypeError(d)) if innermost_expr_call(e, d.call.as_ref()) == Some(i));
+        if named {
+            if let Some(CallRecord::InferExpr { expr, .. }) = e.calls.get_mut(i as usize) {
+                if expr.is_none() {
+                    *expr = Some(Box::new(e0.clone()));
+                }
+            }
+        }
+    }
+    r
+}
+
+/// A call's `getRange`, for `envRange`, when this port knows it (`None`
+/// for a call with no range, which the frame walk does not look past).
+fn known_range(r: &crate::monad::base::CallRange) -> Option<agda_syntax::position::Range> {
+    match r {
+        crate::monad::base::CallRange::Set(r) => Some(r.clone()),
+        _ => None,
+    }
 }
 
 /// `traceCall (CheckFunDefCall (getRange f) f False)` around
@@ -478,20 +724,33 @@ pub fn record_error_site(tc: &mut Tc<'_>, terms: &[TermId]) -> u32 {
     let mut frame_ty = None;
     let call = tc.env.call.clone();
     let mut ty = None;
+    // The innermost interesting call's own terms, for its frame.
+    let mut call_terms: Option<(u32, Vec<TermId>)> = None;
     if let Some(e) = records(tc) {
-        if let Some(i) = innermost_check_expr(e, call.as_ref()) {
-            e.wanted.insert(i);
-            if let Some(CallRecord::CheckExpr { ty: t, .. }) = e.calls.get(i as usize) {
-                ty = Some(*t);
+        if let Some(i) = innermost_recorded(e, call.as_ref()) {
+            match e.calls.get(i as usize) {
+                Some(CallRecord::CheckExpr { ty: t, .. }) => {
+                    ty = Some(*t);
+                    e.wanted.insert(i);
+                }
+                Some(CallRecord::InferExpr { .. }) => {
+                    e.wanted.insert(i);
+                }
+                Some(CallRecord::MetaSolution { a, v, .. }) => call_terms = Some((i, vec![*a, *v])),
+                Some(CallRecord::TargetType { inf, exp, .. }) => call_terms = Some((i, vec![*inf, *exp])),
+                Some(CallRecord::WithFunctionType { a, .. }) => call_terms = Some((i, vec![*a])),
+                Some(CallRecord::DotPattern { v, .. }) => call_terms = Some((i, vec![*v])),
+                _ => {}
             }
         }
     }
     if let Some(ty) = ty {
         frame_ty = Some(freeze(tc, ty.get().term));
     }
+    let frame_terms = call_terms.map(|(i, ts)| (i, ts.into_iter().map(|t| freeze(tc, t)).collect()));
     match records(tc) {
         Some(e) => {
-            e.sites.push(ErrorSite { site, inst, frame_ty });
+            e.sites.push(ErrorSite { site, inst, frame_ty, frame_terms });
             e.sites.len() as u32
         }
         None => 0,
@@ -515,7 +774,7 @@ pub fn record_constraint(tc: &mut Tc<'_>, c: ConstraintId) {
     let s = current_site(tc);
     let call = tc.env.call.clone();
     if let Some(e) = records(tc) {
-        if let Some(i) = innermost_check_expr(e, call.as_ref()) {
+        if let Some(i) = innermost_expr_call(e, call.as_ref()) {
             e.wanted.insert(i);
         }
         e.constraints.insert(c, ConstraintRecord { call, vars: s.vars, scope: s.scope, installed: s.installed });
@@ -598,6 +857,7 @@ fn renders(k: &TypeError) -> bool {
         TypeError::UnequalTerms { .. }
             | TypeError::UnequalTypes { .. }
             | TypeError::MismatchedProjectionsError(..)
+            | TypeError::ShouldBeRecordType(..)
     )
 }
 
@@ -848,13 +1108,17 @@ fn render_with(
         TypeError::MismatchedProjectionsError(f, g) => {
             mismatched_projections(st, recs, d, opts, &mut ps, *f, *g)?
         }
+        TypeError::ShouldBeRecordType(_) => should_be_record_type(st, recs, d, opts, &mut ps)?,
         _ => return Err("not a constructor this module renders"),
     };
-    let frame_ty = error_site(st, recs, d)?.frame_ty.flatten().map(|(t, _)| t);
+    let es = error_site(st, recs, d)?;
+    let frame_ty = es.frame_ty.flatten().map(|(t, _)| t);
+    let frame_terms = es.frame_terms.clone();
     // `maybeDropCall` drops a `CheckIApplyConfluence` call only for a
     // `ConversionError_`.
     let conversion = matches!(d.kind, TypeError::UnequalTerms { .. } | TypeError::UnequalTypes { .. });
-    let (frame, range) = call_frame(st, recs, d.call.as_ref(), frame_ty, conversion, opts, &mut ps)?;
+    let (frame, range) =
+        call_frame(st, recs, d.call.as_ref(), frame_ty, frame_terms.as_ref(), conversion, opts, &mut ps)?;
     one_spelling(&ps)?;
     Ok((render(&vcat([body, frame])), range))
 }
@@ -881,7 +1145,7 @@ fn mismatched_projections(
     let env = site_env(st, recs.top_module, &es.site, 0, ps)?;
     let mut a2c = AbsToCon::make_env(
         env.scope.clone(),
-        env.ctx.clone(),
+        env.taken.clone(),
         a2c_builtins_of(st),
         opts.unicode,
         &mut ps.concrete_names,
@@ -899,6 +1163,30 @@ fn mismatched_projections(
     ws.extend(pwords("and"));
     ws.push(name(g)?);
     ws.extend(pwords("do not match"));
+    Ok(fsep(ws))
+}
+
+/// ```haskell
+/// ShouldBeRecordType t -> fsep $
+///   pwords "Expected non-abstract record type, found " ++ [prettyTCM t]
+/// ```
+///
+/// (`Errors.hs:287`), `t` as of the throw, at the error's site.  Only a
+/// raise that records its site (`rules::record::should_be_record_type`)
+/// is printed; the others have none and refuse.
+fn should_be_record_type(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let es = error_site(st, recs, d)?;
+    let env = site_env(st, recs.top_module, &es.site, 0, ps)?;
+    let t = es.inst.first().copied().flatten().map(|(t, _)| t).ok_or("a term that did not instantiate")?;
+    let dt = pretty_term_scope_prec(st, &env, opts, ps, t)?;
+    let mut ws = pwords("Expected non-abstract record type, found");
+    ws.push(dt);
     Ok(fsep(ws))
 }
 
@@ -950,7 +1238,7 @@ pub fn clause_frame(
     let dcl = {
         let mut a2c = AbsToCon::make_env(
             env.scope.clone(),
-            env.ctx.clone(),
+            env.taken.clone(),
             a2c_builtins_of(st),
             opts.unicode,
             &mut ps.concrete_names,
@@ -1000,11 +1288,25 @@ pub fn lhs_frame(
 ) -> Result<String, &'static str> {
     printing_as_checked(st, opts)?;
     let mut ps = PrintState::default();
-    let env = site_env(st, top_module, site, 0, &mut ps)?;
+    let d = lhs_frame_doc(st, top_module, site, lhs, opts, &mut ps)?;
+    one_spelling(&ps)?;
+    Ok(render(&d))
+}
+
+/// [`lhs_frame`]'s document, printed with `ps`.
+fn lhs_frame_doc(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    lhs: &a::SpineLHS,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let env = site_env(st, top_module, site, 0, ps)?;
     let dlhs = {
         let mut a2c = AbsToCon::make_env(
             env.scope.clone(),
-            env.ctx.clone(),
+            env.taken.clone(),
             a2c_builtins_of(st),
             opts.unicode,
             &mut ps.concrete_names,
@@ -1018,8 +1320,7 @@ pub fn lhs_frame(
         // `toConcrete (A.SpineLHS …)` is `C.LHS p [] []`, which prints as `p`.
         ni(a2c.lhs(&lhs.def_name, &lhs.pats), "abstractToConcrete of the left-hand side")?.pretty()
     };
-    one_spelling(&ps)?;
-    Ok(render(&vcat([fsep(pwords("when checking the clause left hand side")), dlhs])))
+    Ok(vcat([fsep(pwords("when checking the clause left hand side")), dlhs]))
 }
 
 /// Are the printers checked against the goldens under these options?
@@ -1062,7 +1363,12 @@ fn error_site<'r>(st: &TCState, recs: &'r ErrorRecords, d: &TypeErrorData) -> R<
         .and_then(|i| recs.sites.get(i as usize))
         .ok_or("no site recorded for the error")?;
     if es.site.rollbacks != st.rollback_count() {
-        let metas = es.inst.iter().chain(es.frame_ty.iter()).any(|t| t.is_none_or(|(_, m)| m));
+        let metas = es
+            .inst
+            .iter()
+            .chain(es.frame_ty.iter())
+            .chain(es.frame_terms.iter().flat_map(|(_, ts)| ts.iter()))
+            .any(|t| t.is_none_or(|(_, m)| m));
         if metas {
             return Err("a rollback since the error was raised, and a metavariable it prints");
         }
@@ -1075,6 +1381,12 @@ struct SiteEnv {
     site: PrintSite,
     scope: Rc<ScopeInfo>,
     ctx: Vec<AName>,
+    /// `eLetBindings`' user-written bindings `tryReifyAsLetBinding` folds
+    /// to: each value in the whole context [`SiteEnv::ctx`], with its name.
+    let_folds: Vec<(TermId, AName)>,
+    /// `makeEnv`'s `takenVarNames`: the context's names and every let's
+    /// (`getContextNames' ++ Map.keys eLetBindings`).
+    taken: Vec<AName>,
 }
 
 /// `binders` innermost context entries are binders the conversion checker
@@ -1117,15 +1429,13 @@ fn site_env(
     if !has(&scope.current) || !scope.modules.get(&scope.current).is_some_and(|s| s.parents.iter().all(has)) {
         return Err("a slim scope snapshot");
     }
-    // A `let` in the variable stack would fold (`tryReifyAsLetBinding`);
-    // not handled here.
-    let mut cur = site.vars.clone();
-    while let Some(n) = cur {
-        if matches!(n.entry, crate::rules::VarEntry::Let { .. }) {
-            return Err("a let binding in the context");
-        }
-        cur = n.parent.clone();
-    }
+    // `eLetBindings`, which upstream keeps beside the context: their values
+    // fold back to their names (`tryReifyAsLetBinding`, below), and their
+    // names are taken.
+    let lets = ni(
+        crate::interaction::goals::lets_of(st, &site.vars, &scope),
+        "the let bindings of the context",
+    )?;
     let mut entries = site.context.entries_inner_first();
     entries.reverse();
     let names: Vec<agda_utils::Symbol> = entries.iter().map(|e| e.name).collect();
@@ -1134,6 +1444,18 @@ fn site_env(
         .checked_sub(binders as usize)
         .ok_or("fewer context entries than conversion binders")?;
     let (mut ctx, aligned) = context_names(&scope, &site.vars, &names[..outer], ps);
+    // A let's value is in the stack's context, which is the context only
+    // when the two line up entry for entry (as for a goal, `meta_env`).
+    if !lets.is_empty() && !aligned {
+        return Err("a let binding in a context that does not line up with the elaborator's names");
+    }
+    // Whether a let folds is its origin (`UserWritten`), which the scope's
+    // binding source and the elaborator's flag must agree on: a binding
+    // the two disagree about (a telescope pattern's variable,
+    // `test/Fail/TelescopePatternEta`) is not known to fold as upstream's.
+    if lets.iter().any(|l| l.user_written == l.inserted) {
+        return Err("a let binding whose origin is not known");
+    }
     // Which outer entries carry no elaborator name (a binder the checker
     // inserted): made the same fresh name at every site, below.
     let unnamed: Vec<bool> = if aligned {
@@ -1181,7 +1503,23 @@ fn site_env(
             ctx[i].is_record_name = true;
         }
     }
-    Ok(SiteEnv { site: site.clone(), scope, ctx })
+    // The conversion checker's binders are inside the lets: raise past them.
+    let let_folds = lets
+        .iter()
+        // `LetBinding _ UserWritten body _`, `not $ isNoName name`.
+        .filter(|l| {
+            l.user_written
+                && !matches!(l.name.concrete, agda_syntax::concrete::name::Name::NoName { .. })
+                && l.name.concrete.to_raw_name() != "_"
+        })
+        .map(|l| {
+            let v = crate::substitute::raise(&mut st.terms, crate::syntax_internal::Tier::Scratch, binders, l.value);
+            (st.terms.promote(v).get(), l.name.clone())
+        })
+        .collect();
+    let mut taken = ctx.clone();
+    taken.extend(lets.iter().map(|l| l.name.clone()));
+    Ok(SiteEnv { site: site.clone(), scope, ctx, let_folds, taken })
 }
 
 /// Is `v` something the reifier prints the way upstream does, as far as this
@@ -1437,7 +1775,7 @@ fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintS
         base_ctx_len: env.ctx.len(),
         base_checkpoint: env.site.checkpoint,
         display_origins,
-        let_folds: Vec::new(),
+        let_folds: env.let_folds.clone(),
         metas_bare: false,
         register_bare_metas: false,
         printing_pattern_lambdas: Vec::new(),
@@ -1491,7 +1829,7 @@ fn a2c_at(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, 
 fn a2c_with(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr, top: bool) -> R<Doc> {
     let mut a2c = AbsToCon::make_env(
         env.scope.clone(),
-        env.ctx.clone(),
+        env.taken.clone(),
         a2c_builtins_of(st),
         opts.unicode,
         &mut ps.concrete_names,
@@ -1715,10 +2053,21 @@ fn call_frame(
     recs: &ErrorRecords,
     call: Option<&Rc<CallNode>>,
     frame_ty: Option<TermId>,
+    frame_terms: Option<&(u32, Vec<Option<(TermId, bool)>>)>,
     conversion: bool,
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> R<(Doc, Option<agda_syntax::position::Range>)> {
+    // The terms of call `i`, as of the throw (`record_error_site`).
+    let terms_of = |i: u32| -> R<Vec<TermId>> {
+        match frame_terms {
+            Some((j, ts)) if *j == i => ts
+                .iter()
+                .map(|t| t.map(|(t, _)| t).ok_or("a frame's term that did not instantiate"))
+                .collect(),
+            _ => Err("the frame's terms were not recorded at the error"),
+        }
+    };
     // `envRange` is the range of the innermost call that has one, interesting
     // or not (`traceClosureCall`).  `None` while undecided, `Some(None)`
     // once a call whose range is not known here has decided it.
@@ -1812,6 +2161,84 @@ fn call_frame(
                     ]);
                     return Ok((d, range.flatten()));
                 }
+                Some(CallRecord::MetaSolution { m, range: r, site, .. }) => {
+                    decide(r.clone());
+                    let ts = terms_of(i)?;
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    let dv = pretty_term(st, &env, opts, ps, ts[1])?;
+                    let dm = meta_id_doc(st, *m)?;
+                    let da = pretty_term(st, &env, opts, ps, ts[0])?;
+                    let mut ws = pwords("when checking that the solution");
+                    ws.push(dv);
+                    ws.extend(pwords("of metavariable"));
+                    ws.push(dm);
+                    ws.extend(pwords("has the expected type"));
+                    ws.push(da);
+                    return Ok((fsep(ws), range.flatten()));
+                }
+                Some(CallRecord::TargetType { range: r, site, .. }) => {
+                    decide(r.clone());
+                    let ts = terms_of(i)?;
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    let di = pretty_term(st, &env, opts, ps, ts[0])?;
+                    let de = pretty_term(st, &env, opts, ps, ts[1])?;
+                    let d = sep([
+                        text("when checking that the inferred type of an application"),
+                        nest(2, di),
+                        text("matches the expected type"),
+                        nest(2, de),
+                    ]);
+                    return Ok((d, range.flatten()));
+                }
+                Some(CallRecord::WithFunctionType { range: r, site, .. }) => {
+                    decide(r.clone());
+                    let ts = terms_of(i)?;
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    let da = pretty_term(st, &env, opts, ps, ts[0])?;
+                    let mut ws = pwords("when checking that the type");
+                    ws.push(da);
+                    ws.extend(pwords("of the generated with function is well-formed"));
+                    // `parens $ url $ docsUrl "language/with-abstraction.html#…"`.
+                    ws.push(text(
+                        "(https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions)",
+                    ));
+                    return Ok((fsep(ws), range.flatten()));
+                }
+                Some(CallRecord::DotPattern { expr, range: r, site, .. }) => {
+                    decide(r.clone());
+                    let ts = terms_of(i)?;
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    no_inserted_lambda(expr)?;
+                    let de = a2c_at(st, &env, opts, ps, expr)?;
+                    let dv = pretty_term(st, &env, opts, ps, ts[0])?;
+                    let mut ws = pwords("when checking that the given dot pattern");
+                    ws.push(de);
+                    ws.extend(pwords("matches the inferred value"));
+                    ws.push(dv);
+                    return Ok((fsep(ws), range.flatten()));
+                }
+                Some(CallRecord::PatternLinearity { value, name, range: r }) => {
+                    decide(r.clone());
+                    let mut ws = pwords("when checking that all occurrences of pattern variable");
+                    ws.push(text(name.clone()));
+                    ws.extend(pwords(if *value { "have the same value" } else { "have the same type" }));
+                    return Ok((fsep(ws), range.flatten()));
+                }
+                Some(CallRecord::Lhs { call, range: r }) => {
+                    decide(r.clone());
+                    let d = lhs_frame_doc(st, recs.top_module, &call.site, &call.clause.lhs, opts, ps)?;
+                    return Ok((d, range.flatten()));
+                }
+                Some(CallRecord::InferExpr { expr, range: r, site }) => {
+                    let expr = expr.as_deref().ok_or("the frame's expression was not kept")?;
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    no_inserted_lambda(expr)?;
+                    let de = a2c_at(st, &env, opts, ps, expr)?;
+                    decide((!matches!(r, agda_syntax::position::Range::None)).then(|| r.clone()));
+                    let mut ws = pwords("when inferring the type of");
+                    ws.push(de);
+                    return Ok((fsep(ws), range.flatten()));
+                }
                 Some(CallRecord::Opaque(w)) => {
                     if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
                         eprintln!("error_pretty: innermost call {w}");
@@ -1827,6 +2254,18 @@ fn call_frame(
     Err("no call recorded")
 }
 
+/// `prettyTCM m` for a `MetaId` (`Pretty.hs:420`): `prettyTCM (NamedMeta
+/// mn m)` with its name suggestion, `_` ++ `mn` ++ `_n`.  A meta of another
+/// module would be qualified by it; only the loaded module's are printed,
+/// and only while its numbering is upstream's.
+fn meta_id_doc(st: &TCState, m: agda_syntax::common::MetaId) -> R<Doc> {
+    if !crate::interaction::goals::meta_number_printable(st, m) {
+        return Err("a metavariable whose number is not known to be upstream's");
+    }
+    let base = crate::interaction::goals::meta_number_base(st);
+    Ok(text(crate::interaction::abs_to_con::named_meta(st.meta_suggestion(m), m.id.saturating_sub(base))))
+}
+
 /// `prettyTCM q` for a defined name (`Pretty.hs:330`):
 /// `pretty <$> abstractToConcrete_ q`, which is `lookupQName
 /// AmbiguousConProjs` (`AbstractToConcrete.hs:758`), at `env`.
@@ -1839,7 +2278,7 @@ fn qname_doc(
 ) -> R<Doc> {
     let mut a2c = AbsToCon::make_env(
         env.scope.clone(),
-        env.ctx.clone(),
+        env.taken.clone(),
         a2c_builtins_of(st),
         opts.unicode,
         &mut ps.concrete_names,
@@ -2036,7 +2475,7 @@ pub fn binding_in_is_type_frame(
     let db = {
         let mut a2c = AbsToCon::make_env(
             env.scope.clone(),
-            env.ctx.clone(),
+            env.taken.clone(),
             a2c_builtins_of(st),
             opts.unicode,
             &mut ps.concrete_names,

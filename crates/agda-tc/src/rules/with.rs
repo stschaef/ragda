@@ -1480,8 +1480,8 @@ pub fn tele_pi_path_(
             entries: vec![tel.entries[k].clone()],
         };
         let Some(&(_, u0, u1)) = bndry.iter().find(|(i, _, _)| *i == x) else {
-            // `Nothing -> Create a Π type.`
-            out = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &single, out);
+            // `Nothing -> Create a Π type.`: `Pi a (reAbs b)` with `reAbs = id`.
+            out = crate::telescope::tele_pi_abs(&mut tc.st.terms, Tier::Scratch, &single, out);
             continue;
         };
         // `getLevel b`, with `b` under `tel`'s first `k + 1` entries.
@@ -1574,7 +1574,7 @@ pub fn with_function_type(
         // `d2b <- telePiPath_ delta2 b bndry` (`With.hs:145`).  With no
         // boundary this is `telePi_`.
         let d2b = if bndry.is_empty() {
-            crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &delta2_owned, b)
+            crate::telescope::tele_pi_abs(&mut tc.st.terms, Tier::Scratch, &delta2_owned, b)
         } else {
             tele_pi_path_(tc, &delta2_owned, b, bndry)?
         };
@@ -1663,8 +1663,10 @@ pub fn with_function_type(
     let nwithargs = count_with_args(&vtys);
     let nwithpats = count_with_pats(&vtys);
     // `d1wd2b <- telePiPath_ delta1 wd2b bndry'` (`With.hs:169`).
+    // `telePiPath_ = telePiPath id …`: every binder stays an `Abs`, used or
+    // not, so the type prints `(q : Q p) → Set₁` (`test/Fail/Issue206`).
     let d1wd2b = if bndry1.is_empty() {
-        crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, delta1, wd2b)
+        crate::telescope::tele_pi_abs(&mut tc.st.terms, Tier::Scratch, delta1, wd2b)
     } else {
         tele_pi_path_(tc, delta1, wd2b, &bndry1)?
     };

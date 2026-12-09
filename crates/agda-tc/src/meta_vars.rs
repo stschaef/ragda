@@ -2203,7 +2203,8 @@ fn check_solution_sort(
         // compareSort cmp s' s` (`MetaVars.hs:906`): an error here is at the
         // meta's range.
         let r = tc.call_range_of(tc.st.meta(x).info.range);
-        return crate::error_pretty::opaque_call_ranged(tc, "CheckMetaSolution", r, |tc| {
+        let a = tc.st.terms.sort_term(Tier::Scratch, s);
+        return crate::error_pretty::meta_solution_call(tc, x, a, v, r, |tc| {
             crate::conversion::sorts::compare_sort(tc, Comparison::CmpEq, sv, s)
         });
     }
@@ -2581,11 +2582,7 @@ pub fn assign_meta(
             crate::monad::base::catch_pattern_err(
                 tc,
                 |tc| {
-                    tc.add_context_tele(&m_tel, |tc| {
-                        crate::error_pretty::opaque_call_ranged(tc, "CheckMetaSolution", r, |tc| {
-                            check_solution_for_meta(tc, x, v2, residual)
-                        })
-                    })
+                    tc.add_context_tele(&m_tel, |tc| check_solution_for_meta(tc, x, v2, residual, r))
                 },
                 |tc, b| {
                     crate::constraints::add_constraint(
@@ -2612,14 +2609,38 @@ pub fn assign_meta(
 ///     s <- shouldBeSort (El __DUMMY_SORT__ v)
 ///     inferInternal s
 /// ```
-fn check_solution_for_meta(tc: &mut Tc<'_>, x: MetaId, v: TermId, a: Type) -> TCM<()> {
+///
+/// with each check under `traceCall (CheckMetaSolution (getRange m) x a v)`
+/// (`MetaVars.hs:1461`), resp. `traceCall (CheckMetaSolution (getRange m) x
+/// (sort (univSort s)) (Sort s))` (`MetaVars.hs:1467`); `r` is `getRange m`.
+fn check_solution_for_meta(
+    tc: &mut Tc<'_>,
+    x: MetaId,
+    v: TermId,
+    a: Type,
+    r: crate::monad::base::CallRange,
+) -> TCM<()> {
     let cmp = match &tc.st.meta(x).judgement {
         crate::monad::base::Judgement::HasType { cmp, .. } => Some(*cmp),
         crate::monad::base::Judgement::IsSort { .. } => None,
     };
     match cmp {
-        Some(cmp) => crate::check_internal::check_internal(tc, v, cmp, a),
-        None => crate::check_internal::infer_sort_solution(tc, v),
+        Some(cmp) => crate::error_pretty::meta_solution_call(tc, x, a.term, v, r, |tc| {
+            crate::check_internal::check_internal(tc, v, cmp, a)
+        }),
+        None => {
+            let s = crate::check_internal::solution_sort(tc, v)?;
+            // `univSort s = fromMaybe (UnivSort s) (univSort' s)`.
+            let us = match crate::conversion::sorts::univ_sort_of(tc, Tier::Scratch, s) {
+                Ok(us) => us,
+                Err(_) => tc.st.terms.univ_sort_of(Tier::Scratch, s),
+            };
+            let a = tc.st.terms.sort_term(Tier::Scratch, us);
+            let sv = tc.st.terms.sort_term(Tier::Scratch, s);
+            crate::error_pretty::meta_solution_call(tc, x, a, sv, r, |tc| {
+                crate::check_internal::infer_sort(tc, s).map(|_| ())
+            })
+        }
     }
 }
 
@@ -2857,7 +2878,10 @@ pub fn check_meta_inst(tc: &mut Tc<'_>, m: MetaId) -> TCM<()> {
             }
             crate::monad::base::catch_pattern_err(
                 tc,
-                |tc| tc.add_context_tele(&tel, |tc| check_solution_for_meta(tc, m, body, a)),
+                |tc| {
+                    let r = tc.call_range_of(tc.st.meta(m).info.range);
+                    tc.add_context_tele(&tel, |tc| check_solution_for_meta(tc, m, body, a, r))
+                },
                 |tc, b| {
                     crate::constraints::add_constraint(
                         tc,

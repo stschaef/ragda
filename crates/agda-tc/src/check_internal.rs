@@ -940,12 +940,18 @@ pub fn infer_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<SortId> {
 /// inferInternal s
 /// ```
 pub fn infer_sort_solution(tc: &mut Tc<'_>, v: TermId) -> TCM<()> {
+    let s = solution_sort(tc, v)?;
+    infer_sort(tc, s).map(|_| ())
+}
+
+/// `shouldBeSort (El __DUMMY_SORT__ v)`, the first half of
+/// [`infer_sort_solution`].
+pub fn solution_sort(tc: &mut Tc<'_>, v: TermId) -> TCM<SortId> {
     let dummy = tc
         .st
         .terms
         .dummy_s(Tier::Scratch, agda_utils::intern("checkSolutionForMeta"));
-    let s = should_be_sort(tc, Type { sort: dummy, term: v })?;
-    infer_sort(tc, s).map(|_| ())
+    should_be_sort(tc, Type { sort: dummy, term: v })
 }
 
 /// `checkInternal s cmp ()`: the `Sort` instance takes a [`Comparison`] and

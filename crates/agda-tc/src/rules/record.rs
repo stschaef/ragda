@@ -1438,6 +1438,22 @@ fn empty_function_data() -> FunctionData {
 
 /// `orderFields`/`insertMissingFields` (`TypeChecking/Records.hs:63,141`),
 /// fused, as `insertMissingFieldsWarn` calls them from
+/// `typeError $ ShouldBeRecordType t` from `checkRecordExpression`, with
+/// the printing site of `t` recorded on a run that renders error bodies
+/// (`crate::error_pretty`).
+fn should_be_record_type<T>(tc: &mut Tc<'_>, t: crate::syntax_internal::Persistent<Type>) -> TCM<T> {
+    let site = if crate::error_pretty::recording(tc) {
+        crate::error_pretty::record_error_site(tc, &[t.get().term])
+    } else {
+        0
+    };
+    let mut e = type_error(tc, TypeError::ShouldBeRecordType(t));
+    if let Err(crate::monad::base::TCErr::TypeError(d)) = &mut e {
+        d.site = site;
+    }
+    e
+}
+
 /// `checkRecordExpression` (`Rules/Term.hs:1162-1168`):
 ///
 /// ```haskell
@@ -1900,7 +1916,7 @@ pub fn check_record_expression(
             sort: t.sort,
             term: tred,
         });
-        return type_error(tc, TypeError::ShouldBeRecordType(p));
+        return should_be_record_type(tc, p);
     };
     // `let vs = mustAllApplyElims es`.
     let es: Vec<Elim> = tc.st.terms.spine(tred).to_vec();
@@ -1908,20 +1924,21 @@ pub fn check_record_expression(
         return crate::monad::base::impossible();
     };
 
-    // `def <- getRecordDef r`, whose failure arm is `ShouldBeRecordType` too.
+    // `def <- getRecordDef r`, whose failure arm is `ShouldBeRecordType` too,
+    // at the bare name: `err = typeError $ ShouldBeRecordType (El
+    // __DUMMY_SORT__ $ Def r [])` (`Records.hs:210`), which prints `Wrap`,
+    // not `Wrap A` (`test/Fail/Issue759a`).
+    let bare = |tc: &mut Tc<'_>| {
+        let term = tc.st.terms.def(crate::syntax_internal::Tier::Scratch, r, &[]);
+        tc.st.terms.promote_ty(Type { sort: t.sort, term })
+    };
     let Some(d) = tc.st.def_id(r).and_then(|i| crate::opacity::visible_def(tc.st, &tc.env, i)) else {
-        let p = tc.st.terms.promote_ty(Type {
-            sort: t.sort,
-            term: tred,
-        });
-        return type_error(tc, TypeError::ShouldBeRecordType(p));
+        let p = bare(tc);
+        return should_be_record_type(tc, p);
     };
     let Defn::Record(rd) = &d.the_def else {
-        let p = tc.st.terms.promote_ty(Type {
-            sort: t.sort,
-            term: tred,
-        });
-        return type_error(tc, TypeError::ShouldBeRecordType(p));
+        let p = bare(tc);
+        return should_be_record_type(tc, p);
     };
     let con = rd.con_head;
     let fields: Vec<Arg<QNameId>> = rd.fields.to_vec();

@@ -4236,7 +4236,7 @@ fn check_with_function(
     let cs_range = agda_syntax::position::fuse_ranges(
         p.clauses.iter().map(agda_syntax::position::HasRange::range),
     );
-    tc.trace_range(crate::monad::base::CallRange::of(cs_range), |tc| {
+    crate::error_pretty::with_function_type_call(tc, with_fun_type.term, crate::monad::base::CallRange::of(cs_range), |tc| {
         crate::constraints::no_constraints(tc, |tc| crate::check_internal::check_type(tc, with_fun_type))
     })?;
 
