@@ -2573,7 +2573,7 @@ fn check_arguments_e_go(
                             }
                         }
                         let tr = crate::monad::base::CallRange::of(tr);
-                        let pid = crate::error_pretty::opaque_call_ranged(tc, "CheckTargetType", tr, |tc| {
+                        let pid = crate::error_pretty::target_type_call(tc, tgt1.term, rt.term, tr, |tc| {
                             crate::constraints::new_problem(tc, |tc| {
                                 crate::conversion::compare_type(tc, cmp, tgt1, rt)
                             })

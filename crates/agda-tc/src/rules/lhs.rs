@@ -353,18 +353,26 @@ pub fn check_left_hand_side_mf<R>(
     k: impl FnOnce(&mut Tc<'_>, &LHSResult) -> TCM<R>,
 ) -> TCM<R> {
     // `traceCallCPS (CheckLHS lhs)` (`Rules/LHS.hs:725`), for error rendering
-    // only.  The continuation runs under it here, which only makes rendering
-    // refuse more.
+    // only: a clause's is printed ([`crate::error_pretty::lhs_call`]), a let
+    // pattern's `CheckPattern p` is not.
     //
-    // `envRange`: the call's range; the continuation gets the range the
-    // call was entered with back (`traceCallCPS` restores `eRange` for
-    // `ret`), as a closure frame.
+    // The continuation gets back the call and the range the call was entered
+    // with (`traceCallCPS` restores `eCall` and `eRange` for `ret`), the
+    // range as a closure frame.
     let outer = tc.closure_range();
-    crate::error_pretty::opaque_call_ranged(tc, "CheckLHS", call_range, |tc| {
+    let outer_call = tc.env.call.clone();
+    let body = move |tc: &mut Tc<'_>| {
         check_left_hand_side_mf_(tc, mf, ps, a, with, move |tc, r| {
-            tc.trace_range(crate::monad::base::CallRange::Base(outer), |tc| k(tc, r))
+            tc.scoped(
+                |e| e.call = outer_call,
+                |tc| tc.trace_range(crate::monad::base::CallRange::Base(outer), |tc| k(tc, r)),
+            )
         })
-    })
+    };
+    match mf {
+        LetOrClause::ClauseLHS(_) => crate::error_pretty::lhs_call(tc, call_range, body),
+        LetOrClause::LetLHS => crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", call_range, body),
+    }
 }
 
 fn check_left_hand_side_mf_<R>(
@@ -4624,10 +4632,11 @@ fn check_pattern_linearity(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<Prob
                     // `traceCall (CheckPatternLinearityType/Value $
                     // A.nameConcrete y)`: the repeated occurrence's range.
                     let yr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(x.un_bind()));
-                    tc.trace_range(yr.clone(), |tc| {
+                    let y = &x.un_bind().concrete;
+                    crate::error_pretty::pattern_linearity_call(tc, false, y, yr.clone(), |tc| {
                         crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_type(tc, ty, b))
                     })?;
-                    tc.trace_range(yr, |tc| {
+                    crate::error_pretty::pattern_linearity_call(tc, true, y, yr, |tc| {
                         crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_term(tc, ty, eq.term, v))
                     })?;
                 } else {
@@ -4880,7 +4889,8 @@ fn final_checks
         for eq in &st.eqs {
             no_shadowing_of_constructors(tc, mf, eq)?;
         }
-        let eqs = crate::error_pretty::opaque_call_ranged(tc, "CheckPatternLinearity", crate::monad::base::CallRange::Inherit, |tc| check_pattern_linearity(tc, st.eqs))?;
+        // Its calls are traced per variable, in `check_pattern_linearity`.
+        let eqs = check_pattern_linearity(tc, st.eqs)?;
         let lo = get_leftover_patterns(tc, &eqs)?;
         // `unless (null otherPats) __IMPOSSIBLE__` (`Rules/LHS.hs:789`): by
         // the time the problem is solved every pattern has been classified.
@@ -4956,7 +4966,7 @@ fn final_checks
         // as-variable: `f n@.n [] = …` (`test/Succeed/AsPatterns`).
         bind_as_patterns(tc, &result.as_bindings, |tc| {
             for d in &dots {
-                crate::error_pretty::opaque_call_ranged(tc, "CheckDotPattern", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&d.expr)), |tc| check_dot_pattern(tc, d))?;
+                check_dot_pattern(tc, d)?;
             }
             for x in &absurds {
                 // `ensureEmptyType r a`: an `IsEmpty r a` it posts has the
@@ -5378,8 +5388,14 @@ pub fn bind_as_patterns<R>(
 ///
 /// The `equalTerm` is the whole point: it is what stops a dot pattern from
 /// being an unchecked assertion.  Upstream skips it for an irrelevant domain,
-/// and so do we.
+/// and so do we.  All of it runs under `traceCall (CheckDotPattern e v)`
+/// (`Rules/LHS.hs:397`), whose range is the expression's.
 fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
+    let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&d.expr));
+    crate::error_pretty::dot_pattern_call(tc, &d.expr, d.term, r, |tc| check_dot_pattern_(tc, d))
+}
+
+fn check_dot_pattern_(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
     let ty = crate::rules::term::dom_type(tc, d.dom);
     let info = tc.st.terms.arg_info(tc.st.terms.dom(d.dom).info).clone();
     let u = crate::rules::term::check_expr(tc, &d.expr, ty)?;

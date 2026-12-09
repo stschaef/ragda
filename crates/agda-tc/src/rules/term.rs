@@ -4358,7 +4358,7 @@ pub fn infer_expr_exh(
     // `traceCall (InferExpr e)`: the expression's range.
     let r = agda_syntax::position::HasRange::range(e0);
     tc.with_display_range(&r, |tc| {
-        crate::error_pretty::opaque_call(tc, "InferExpr", |tc| infer_expr_exh_(tc, exh, e0))
+        crate::error_pretty::trace_infer_expr(tc, e0, |tc| infer_expr_exh_(tc, exh, e0))
     })
 }
 

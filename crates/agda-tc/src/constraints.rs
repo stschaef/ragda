@@ -1299,11 +1299,9 @@ pub fn solve_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<()> {
         }
         // `solveConstraint_ (CheckSizeLtSat t) = checkSizeLtSat t`.
         Constraint::CheckSizeLtSat(t) => crate::sized_types::check_size_lt_sat(tc, t.get()),
-        Constraint::CheckMetaInst(m) => {
-            // `CheckMetaSolution (getRange m) …` (`MetaVars.hs:1461`).
-            let r = tc.call_range_of(tc.st.meta(m).info.range);
-            crate::error_pretty::opaque_call_ranged(tc, "CheckMetaSolution", r, |tc| crate::meta_vars::check_meta_inst(tc, m))
-        }
+        // `checkMetaInst x`: its `CheckMetaSolution` call is traced in
+        // `checkSolutionForMeta` (`MetaVars.hs:1461`).
+        Constraint::CheckMetaInst(m) => crate::meta_vars::check_meta_inst(tc, m),
         Constraint::UnBlock(m) => solve_unblock(tc, m),
         // `solveConstraint_ (FindInstance m cands)`.
         //

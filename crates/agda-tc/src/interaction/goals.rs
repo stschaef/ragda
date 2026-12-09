@@ -295,6 +295,9 @@ pub(crate) struct MetaLet {
     /// `UserWritten` (a `let` the user wrote), as opposed to an inserted
     /// binding such as an as-pattern's, which is never folded.
     pub user_written: bool,
+    /// The elaborator's own `letOrigin == Inserted` for the binding
+    /// (`VarEntry::Let::inserted`).
+    pub inserted: bool,
 }
 
 /// The `let`s of a meta's variable stack, with their scope names.
@@ -303,8 +306,19 @@ fn meta_lets(
     site: &crate::monad::state::MetaSite,
     scope: &ScopeInfo,
 ) -> TCM<Vec<MetaLet>> {
+    lets_of(st, &site.vars, scope)
+}
+
+/// The `let`s of a variable stack (`eLetBindings`), with their scope names,
+/// in `Map.toAscList` order, each value and type in the stack's whole
+/// context.
+pub(crate) fn lets_of(
+    st: &mut TCState,
+    vars: &Option<Rc<crate::rules::VarStack>>,
+    scope: &ScopeInfo,
+) -> TCM<Vec<MetaLet>> {
     let mut out = Vec::new();
-    let mut cur = site.vars.clone();
+    let mut cur = vars.clone();
     // How many bound variables are inside the binding being looked at.
     let mut idx: u32 = 0;
     while let Some(n) = cur {
@@ -317,7 +331,7 @@ fn meta_lets(
                 modality,
                 instance,
                 open_at,
-                inserted: _,
+                inserted,
             } => {
                 // A checkpoint-relative binding (a flattened system's
                 // `getOpen`) is not located by counting `Bound` entries,
@@ -360,6 +374,7 @@ fn meta_lets(
                     modality: modality.clone(),
                     instance: instance.is_some(),
                     user_written,
+                    inserted: *inserted,
                 });
             }
         }

@@ -886,7 +886,7 @@ impl Loaded {
         for t in tokens {
             let Token::H(h) = t else { continue };
             let points = self.state.st.interaction_point_count();
-            let he = self.parse_in_hole(ii, rng, h, "a Mimer hint in")?;
+            let he = self.parse_hint_in_hole(ii, rng, h)?;
             if he.resume.interaction_points.len() != he.points_before || self.state.st.interaction_point_count() != points {
                 return Err(refuse("a Mimer hint with a hole in it"));
             }
@@ -1560,6 +1560,20 @@ impl Loaded {
         s: &str,
         what: &str,
     ) -> Result<ConcreteHole, CommandFailure> {
+        self.parse_concrete_in_hole_(ii, rng, s, what, false)
+    }
+
+    /// [`Loaded::parse_concrete_in_hole`]; `render`: a parse error is
+    /// reported as upstream reports it (`ParseError`'s `pretty`, at its
+    /// position), not refused.  Measured only for Mimer's hints.
+    fn parse_concrete_in_hole_(
+        &mut self,
+        ii: InteractionId,
+        rng: &Range,
+        s: &str,
+        what: &str,
+        render: bool,
+    ) -> Result<ConcreteHole, CommandFailure> {
         let s = s.trim();
         let (tii, mi) = self.open_point(ii, what)?;
         let st = &self.state.st;
@@ -1596,6 +1610,25 @@ impl Loaded {
         }
         let ew = match ew {
             Ok(ew) => ew,
+            // `runPM` throws the `ParseError`; `prettyError` prints it whole
+            // (`instance Pretty ParseError`, `Parser/Monad.hs`), and the
+            // jump is to its position.
+            //
+            // Only Happy's own error (`happyError`, no message) at the end of
+            // the input: the whole string was a viable prefix, here and (the
+            // grammars agreeing) for Happy, which then fails on `<EOF>` too.
+            // This hand-written parser's messages elsewhere are not Happy's:
+            // for the hint `λ` it says "Missing body for lambda" where agda
+            // prints `<EOF><ERROR> ...`.
+            Err(e @ agda_syntax::parser::monad::ParseError::ParseError { pos: Some(_), .. })
+                if render
+                    && matches!(&e, agda_syntax::parser::monad::ParseError::ParseError { input, msg, .. }
+                        if msg.is_empty() && input.is_empty()) =>
+            {
+                let message = e.to_string();
+                let jump_to = crate::interaction::jump_target(&message);
+                return Err(CommandFailure::Error { message, jump_to });
+            }
             Err(_) => {
                 return Err(refuse(format!(
                     "{what} an expression that does not parse (the parse error is not rendered)"
@@ -1635,8 +1668,24 @@ impl Loaded {
         self.scope_check_in_hole(h, what)
     }
 
+    /// `parseExprIn ii range h` for one of Mimer's hints (`Mimer/Options.hs:35`):
+    /// [`Loaded::parse_in_hole`], with the hint's parse error, or the
+    /// `InvalidDottedExpression` of a hint that is a lone `.x`, reported as
+    /// upstream reports them.
+    fn parse_hint_in_hole(&mut self, ii: InteractionId, rng: &Range, s: &str) -> Result<HoleExpr, CommandFailure> {
+        let what = "a Mimer hint in";
+        let h = self.parse_concrete_in_hole_(ii, rng, s, what, true)?;
+        self.scope_check_in_hole_(h, what, true)
+    }
+
     /// `concreteToAbstract_ e` in the hole's scope (`withInteractionId ii`).
     fn scope_check_in_hole(&self, h: ConcreteHole, what: &str) -> Result<HoleExpr, CommandFailure> {
+        self.scope_check_in_hole_(h, what, false)
+    }
+
+    /// [`Loaded::scope_check_in_hole`]; `render`: also report a whole
+    /// expression `.x` as upstream does.
+    fn scope_check_in_hole_(&self, h: ConcreteHole, what: &str, render: bool) -> Result<HoleExpr, CommandFailure> {
         let ConcreteHole {
             tii,
             mi,
@@ -1685,6 +1734,16 @@ impl Loaded {
                 agda_syntax::concrete::Expr::Ident(x) => Some((**x).clone()),
                 _ => None,
             };
+            // A whole expression `.x` (Mimer's hint `.fst`), for
+            // `InvalidDottedExpression` below.
+            let dotted = match &ce {
+                agda_syntax::concrete::Expr::Dot(_, inner)
+                    if render && matches!(&**inner, agda_syntax::concrete::Expr::Ident(_)) =>
+                {
+                    Some(ce.clone())
+                }
+                _ => None,
+            };
             let r = agda_syntax::translation::concrete_to_abstract::to_abstract_expr(&mut sm, ce);
             if !sm.warnings.is_empty() {
                 return Err(refuse(format!("{what} an expression whose scope check warned (not rendered)")));
@@ -1716,6 +1775,29 @@ impl Loaded {
                         )));
                     };
                     return Err(not_in_scope_error(&sm, &q, sr.to_string()));
+                }
+                // `toAbstract (C.Dot _ _) = typeError InvalidDottedExpression`
+                // (`ConcreteToAbstract.hs`), at the expression, under the
+                // `ScopeCheckExpr e` frame `toAbstract` pushes there:
+                // `Invalid dotted expression` / `when scope checking .x`.
+                Err(agda_syntax::scope::monad::ScopeError::InvalidDottedExpression(r))
+                    if dotted.as_ref().is_some_and(|d| agda_syntax::position::HasRange::range(d) == r) =>
+                {
+                    let Some(sr) = crate::report::src_range(&r) else {
+                        return Err(refuse(format!(
+                            "{what} an expression whose scope error has no range (not rendered)"
+                        )));
+                    };
+                    let call = agda_syntax::scope::monad::ScopeCall::Expr(Box::new(dotted.expect("matched")));
+                    let d = crate::report::Diagnostic::new(
+                        crate::report::Location::File(sr.to_string()),
+                        "InvalidDottedExpression",
+                        "Invalid dotted expression".to_owned(),
+                    )
+                    .with_context(Some(call.to_string()));
+                    let message = d.to_string();
+                    let jump_to = crate::interaction::jump_target(&message);
+                    return Err(CommandFailure::Error { message, jump_to });
                 }
                 Err(_) => {
                     return Err(refuse(format!(
