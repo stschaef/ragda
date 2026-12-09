@@ -90,19 +90,24 @@ pub fn interaction_metas(st: &TCState) -> FxHashMap<MetaId, InteractionId> {
 
 /// May the non-interaction meta `m` be printed by its number (`_8`)?
 ///
-/// Only when the driver vouched for the loaded file
-/// ([`DisplaySites::meta_numbers_file`](crate::monad::state::DisplaySites))
-/// and `m` was made in that file: a meta made while checking an import, a
-/// builtin or a macro's expansion is numbered in a module (or an order) this
-/// port does not reproduce.  Measured over `test/interaction` (2026-10-31):
-/// with the file guards the printed numbers agreed with `agda` 2.9.0 in every
-/// case that listed one; the three disagreements were a `let` pattern
-/// (Issue7639) and two macro/builtin metas (Issue5700, ElaborateGive).
+/// Only a meta of the loaded module (an import's is numbered in that
+/// module's own count, which this port does not keep), and only while the
+/// module's numbering is known to be upstream's
+/// ([`TCState::meta_numbers_in_sync`]).  The earlier guard, a meta made in
+/// the loaded file's own text, is gone: its three known disagreements
+/// (Issue7639's `let` pattern, Issue5700's macro, ElaborateGive) number as
+/// `agda` 2.9.0 does now, and so does every goal list of `test/interaction`
+/// with the guard lifted (2026-12).
 pub fn meta_number_printable(st: &TCState, m: MetaId) -> bool {
-    let Some(file) = st.display.as_deref().and_then(|d| d.meta_numbers_file) else {
-        return false;
-    };
-    st.side.range(st.meta(m).info.range).file().path() == Some(file)
+    st.meta_numbers_in_sync() && m.id >= meta_number_base(st)
+}
+
+/// The first slot of the loaded module's metas: a meta prints as its slot
+/// less this ([`PrintSites::meta_numbers_base`](crate::monad::state::PrintSites)).
+pub fn meta_number_base(st: &TCState) -> u64 {
+    st.printing
+        .meta_numbers_base
+        .unwrap_or_else(|| st.display.as_deref().map_or(0, |d| d.meta_base as u64))
 }
 
 /// `getGoals` followed by `prettyGoals`.
@@ -147,11 +152,9 @@ pub fn render_goals(
         }
     }
     // A hidden goal is printed by its number, `_8`, and upstream numbers
-    // metas in creation order.  This port does not create exactly the metas
-    // upstream creates for every file (`scripts/interaction-oracle.sh`
-    // `RejWithUnsolvedMeta`: `_E_8` there, `_E_6` here), so a number is
-    // printed only under [`meta_number_printable`]'s guards.  Silence is the
-    // allowed answer otherwise.
+    // metas in creation order: a number is printed only under
+    // [`meta_number_printable`]'s guards.  Silence is the allowed answer
+    // otherwise.
     if !hidden_ids.iter().all(|m| meta_number_printable(st, *m)) {
         return Err(ni(
             "listing unsolved non-interaction metas, whose numbers this port does not reproduce",
@@ -203,12 +206,8 @@ fn type_of_meta(
     iis: &FxHashMap<MetaId, InteractionId>,
 ) -> TCM<(String, Option<Doc>)> {
     let mv = st.meta(m).clone();
-    let suggestion = st.meta_aux(mv.aux).and_then(|a| a.name_suggestion);
-    let suggestion = match st.display.as_deref() {
-        Some(d) => d.suggestion(suggestion, m),
-        None => suggestion,
-    };
-    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let suggestion = st.meta_suggestion(m);
+    let meta_base = meta_number_base(st);
     let name = super::abs_to_con::named_meta(suggestion, m.id.saturating_sub(meta_base));
     if matches!(mv.judgement, Judgement::IsSort { .. }) {
         return Ok((name, None));
@@ -430,7 +429,7 @@ pub(crate) fn meta_env(
                 .collect(),
         };
     }
-    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let meta_base = crate::interaction::goals::meta_number_base(st);
     let display_origins = st.printing.display_origins.clone();
     let (scope, site, ctx, aligned) = meta_site_names_aligned(st, m, &teletype, ps)?;
     // See `ColdEnv::in_flattened_def`: upstream's context there keeps the
@@ -1386,7 +1385,7 @@ pub fn render_unsolved_constraints(
         agda_syntax::position::Range::None => "error: [UnsolvedConstraints]".to_owned(),
         r => format!("{r}: error: [UnsolvedConstraints]"),
     };
-    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let meta_base = crate::interaction::goals::meta_number_base(st);
     // `prettyTCM (x :: MetaId)`: `NamedMeta` of its suggestion.
     let meta_doc = |st: &TCState, m: MetaId| -> TCM<Doc> {
         if !meta_number_printable(st, m) {
@@ -1394,11 +1393,7 @@ pub fn render_unsolved_constraints(
                 "a constraint blocked on a meta whose number this port does not reproduce",
             ));
         }
-        let aux = st.meta_aux(st.meta(m).aux).and_then(|a| a.name_suggestion);
-        let s = match st.display.as_deref() {
-            Some(d) => d.suggestion(aux, m),
-            None => aux,
-        };
+        let s = st.meta_suggestion(m);
         Ok(text(super::abs_to_con::named_meta(s, m.id.saturating_sub(meta_base))))
     };
     let mut docs: Vec<Doc> = Vec::new();
@@ -1821,7 +1816,7 @@ fn constraint_env(
     // `teletype.ty` is never read for a constraint; any type will do.
     let s = st.terms.inf_sort(crate::syntax_internal::Tier::Scratch, crate::syntax_internal::Univ::UType, 0);
     let ty = crate::syntax_internal::Type { sort: s, term: st.terms.sort_term(crate::syntax_internal::Tier::Scratch, s) };
-    let meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let meta_base = crate::interaction::goals::meta_number_base(st);
     let display_origins = st.printing.display_origins.clone();
     let fold_upto = lets.len();
     Ok(MetaEnv {

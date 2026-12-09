@@ -305,7 +305,7 @@ pub(crate) fn a2c_top_in(
     }
     a2c.hidden_argument_puns = opts.hidden_argument_puns;
     a2c.def_site_files = ps.def_site_files.clone();
-    a2c.meta_base = st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    a2c.meta_base = crate::interaction::goals::meta_number_base(st);
     Ok(a2c.expr_top(e)?.pretty())
 }
 

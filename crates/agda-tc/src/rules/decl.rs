@@ -1492,6 +1492,7 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
             let before = mark.metas();
             // Upstream does not roll back: `handleErr` reads this state.
             crate::interaction::highlighting::note_unsolved_at_error(tc);
+            let first_metas = tc.st.meta_count();
             tc.st.rollback_keeping_error_warnings(mark);
             if debug {
                 eprintln!("UNDODEBUG arm metas-at-start={before} metas-after-rollback={}", tc.st.meta_count());
@@ -1500,7 +1501,7 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
             // again to render the error's body, if it is one that has one.
             if crate::error_pretty::renders_in_place(tc, &e, false) {
                 crate::rules::term::restore_scope(tc, scope);
-                crate::error_pretty::render_in_place(tc, &e, false, &k);
+                crate::error_pretty::render_in_place(tc, &e, false, first_metas, &k);
             }
             Err(e)
         }
@@ -1524,9 +1525,10 @@ fn render_on_error<T>(tc: &mut Tc<'_>, wider: bool, keep: bool, k: impl Fn(&mut 
             // Rolled back to check the declaration again; under `keep` that
             // check's failing state is kept, as the first's is for an error
             // with no body (below).
+            let first_metas = tc.st.meta_count();
             tc.st.rollback_keeping_error_warnings(mark);
             crate::rules::term::restore_scope(tc, scope);
-            crate::error_pretty::render_in_place(tc, &e, keep, &k);
+            crate::error_pretty::render_in_place(tc, &e, keep, first_metas, &k);
             Err(e)
         }
         r => {

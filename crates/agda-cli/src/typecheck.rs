@@ -2078,6 +2078,12 @@ fn finish_cone(
         st.printing.whole_scopes = whole;
         st.printing.enabled = enabled;
     }
+    // The loaded module's metas are the ones a body may print by number,
+    // counted from here (`PrintSites::meta_numbers_base`), with their name
+    // suggestions (`PrintSites::meta_suggestions`).
+    st.printing.record_meta_suggestions = true;
+    st.printing.meta_numbers_base = Some(metas_now as u64);
+    st.printing.meta_numbers_unsure = None;
     if let Some(d) = st.display.as_deref_mut() {
         d.record_sites = mode == AuditMode::Interaction;
         // A declaration's leftover constraints are kept for the goal

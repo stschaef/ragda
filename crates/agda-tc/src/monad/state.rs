@@ -2429,9 +2429,6 @@ pub struct DisplaySites {
     pub current: ScopeId,
     /// What `buildClosure` would have captured at each meta's creation.
     pub meta_sites: FxHashMap<MetaId, MetaSite>,
-    /// `miNameSuggestion`s this port does not keep in `MetaAux` (see
-    /// `rules::application::inserted_meta` for why).
-    pub suggestions: FxHashMap<MetaId, Symbol>,
     /// `ipClause`: the clause each interaction point was checked in
     /// (`connectInteractionPoint`'s `viewTC eClause`), which `Cmd_give`'s
     /// `redoChecks` re-checks the termination of and `Cmd_make_case` splits.
@@ -2447,18 +2444,6 @@ pub struct DisplaySites {
     /// asked for highlighting; `None` otherwise.  See
     /// [`crate::interaction::highlighting`].
     pub highlight: Option<Box<crate::interaction::highlighting::HighlightLog>>,
-    /// The loaded file, when its goals may print a non-interaction meta by
-    /// its number (`_8`, `_A_8`).  Upstream numbers a module's metas from 0
-    /// in creation order (`stFreshMetaId`, `Monad/State.hs:468-494`); this
-    /// port creates the same metas in the same order for most files, but not
-    /// for every shape, and it cannot tell per run.  The interaction driver
-    /// sets this only for a file free of the shapes known to diverge
-    /// (generalisation, `let`, macros and reflection), and a meta made
-    /// outside this file is never numbered
-    /// ([`crate::interaction::goals::meta_number_printable`]).  `None`
-    /// everywhere else, which keeps the "numbers not reproduced" refusal.
-    /// Display only: nothing reads it while checking.
-    pub meta_numbers_file: Option<agda_utils::file_name::AbsolutePath>,
 }
 
 /// `defDisplay`, `stImportsDisplayForms` and `stImportedDisplayForms`
@@ -2592,11 +2577,47 @@ impl PartialEq for IPClause {
     }
 }
 
-impl DisplaySites {
-    /// A meta's name suggestion for printing: `MetaAux`'s, else the
-    /// display-only one.
-    pub fn suggestion(&self, st_aux: Option<Symbol>, m: MetaId) -> Option<Symbol> {
-        st_aux.or_else(|| self.suggestions.get(&m).copied())
+impl TCState {
+    /// May a non-interaction meta of the loaded module be printed by its
+    /// number?  See [`PrintSites::meta_numbers_unsure`].
+    pub fn meta_numbers_in_sync(&self) -> bool {
+        self.printing.meta_numbers_base.is_some() && self.printing.meta_numbers_unsure.is_none()
+    }
+
+    /// From here on the loaded module's meta numbers are not known to be
+    /// upstream's; the first reason is kept.
+    pub fn meta_numbers_unsure(&mut self, why: &'static str) {
+        if self.printing.meta_numbers_base.is_some() && self.printing.meta_numbers_unsure.is_none() {
+            if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                eprintln!("meta numbering: out of sync: {why}");
+            }
+            self.printing.meta_numbers_unsure = Some(why);
+        }
+    }
+
+    /// A meta's name suggestion for printing (`miNameSuggestion`):
+    /// `MetaAux`'s, else the printing-only one
+    /// ([`PrintSites::meta_suggestions`]).
+    pub fn meta_suggestion(&self, m: MetaId) -> Option<Symbol> {
+        self.meta_aux(self.meta(m).aux)
+            .and_then(|a| a.name_suggestion)
+            .or_else(|| self.printing.meta_suggestions.get(&m).copied())
+    }
+
+    /// `setMetaNameSuggestion m s` for printing only, where this port keeps
+    /// it out of `MetaAux` (see `rules::application::inserted_meta`), on a
+    /// run that records them ([`PrintSites::record_meta_suggestions`]).
+    /// `setMetaNameSuggestion` ignores "" and "_"; `keep`: an existing one
+    /// wins.
+    pub fn suggest_meta_name(&mut self, m: MetaId, s: Symbol, keep: bool) {
+        if !self.printing.record_meta_suggestions || s.as_str().is_empty() || s.as_str() == "_" {
+            return;
+        }
+        if keep {
+            self.printing.meta_suggestions.entry(m).or_insert(s);
+        } else {
+            self.printing.meta_suggestions.insert(m, s);
+        }
     }
 }
 
@@ -2624,6 +2645,41 @@ pub struct MetaSite {
 /// checking.  The scope itself is [`TCState::whole_scope`].
 #[derive(Default)]
 pub struct PrintSites {
+    /// `miNameSuggestion`s this port does not keep in `MetaAux` (see
+    /// `rules::application::inserted_meta` for why), for printing a meta
+    /// as `_A_7`.  Recorded only while [`PrintSites::record_meta_suggestions`]
+    /// (the loaded module's own declarations, batch and interaction alike);
+    /// a slot's entry is dropped when the slot is made again
+    /// ([`TCState::new_meta`]), so a rolled-back meta's name never passes to
+    /// the meta that reuses its slot.
+    pub meta_suggestions: FxHashMap<MetaId, Symbol>,
+    pub record_meta_suggestions: bool,
+    /// The slot of the loaded module's first meta, once its own
+    /// declarations are being checked: upstream's `MetaId` counts per
+    /// module from 0 (`setTopLevelModule`, `Monad/State.hs:463`), so a meta
+    /// prints as `_N` with `N` its slot less this.  `None` before (a meta of
+    /// the import cone is never printed by number).
+    pub meta_numbers_base: Option<u64>,
+    /// Why the loaded module's meta numbers may no longer be upstream's,
+    /// once something happened that this port does not know to number its
+    /// metas as `fresh` does (`newMetaTCM'`): a printed `_N` could then be
+    /// wrong, and every printer that would print one refuses instead
+    /// ([`TCState::meta_numbers_in_sync`]).  `None`: in sync.
+    ///
+    /// What clears it ([`TCState::meta_numbers_unsure`]): a replay of
+    /// recorded mutations (`apply_redo`, the proof search's), and a
+    /// declaration whose second check (the one an error body is rendered
+    /// from) did not end with the meta count its first check ended with.
+    ///
+    /// What does not: the meta-creation paths this port has, which were
+    /// measured to number as upstream does (2026-12, `agda` 2.9.0): every
+    /// `test/Fail` body and goal list that prints a meta, both in batch and
+    /// in an Emacs load, the cubical-categorical-logic error bodies, and
+    /// probes past implicit insertion, instance search, generalisation,
+    /// `let`, macros, tactics, `unquoteDecl`, `with`/`rewrite`, records,
+    /// module applications, extended and pattern lambdas, levels, sized
+    /// types, `--rewriting`, `--prop`, `--cubical` paths and `hcomp`.
+    pub meta_numbers_unsure: Option<&'static str>,
     /// The data and record types defined under `{-# NO_POSITIVITY_CHECK #-}`
     /// (`dataPositivityCheck`/`recPositivityCheck`, issue #3355): the
     /// positivity check skips their strict-positivity test whatever the
@@ -4004,6 +4060,9 @@ impl TCState {
     pub fn apply_redo(&mut self, r: &Redo) {
         match r {
             Redo::MetaPush(mv, site) => {
+                // Upstream runs the search again, minting what it mints;
+                // a replay is not known to take the slots that would.
+                self.meta_numbers_unsure("a replayed proof search made a meta");
                 let m = self.new_meta(ModuleNameHash::NONE, (**mv).clone());
                 // The rollback this replays dropped the meta's
                 // `ever_constrained` mark with the meta; whether it had one is
@@ -4588,6 +4647,12 @@ impl TCState {
         crate::stats::bump(crate::stats::Counter::Metas);
         let open = mv.instantiation.is_open();
         let id = MetaId::new(self.metas.local.len() as u64, module);
+        // A slot freed by a rollback is made again: what was recorded for
+        // its old meta is not this one's.
+        self.printing.meta_suggestions.remove(&id);
+        if let Some(d) = self.display.as_deref_mut() {
+            d.meta_sites.remove(&id);
+        }
         self.push_undo(Undo::MetaCreated);
         self.metas.local.push(mv);
         bitset_set(&mut self.metas.open, meta_slot(id), open);

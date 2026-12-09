@@ -666,10 +666,17 @@ pub fn renders_in_place(tc: &Tc<'_>, e: &crate::monad::base::TCErr, wider: bool)
 /// error left that state again, and it is kept; one that did not is rolled
 /// back like any other, and the interaction load's highlighting, which would
 /// then miss the failed declaration's metavariables, refuses.
+///
+/// `first_metas`: the meta count the first check failed with.  The body
+/// names metas by the numbers the second check gave them, which are the
+/// first's (and so upstream's) only if the second started from the same
+/// count and minted as many; when the counts disagree, the meta numbers are
+/// no longer known to be upstream's ([`TCState::meta_numbers_unsure`]).
 pub fn render_in_place<T>(
     tc: &mut Tc<'_>,
     e: &crate::monad::base::TCErr,
     keep: bool,
+    first_metas: usize,
     again: impl Fn(&mut Tc<'_>) -> TCM<T>,
 ) {
     let crate::monad::base::TCErr::TypeError(d) = e else {
@@ -717,6 +724,11 @@ pub fn render_in_place<T>(
                 && tc.st.side.range(d2.range) == tc.st.side.range(range) =>
         {
             reproduced = true;
+            if tc.st.meta_count() != first_metas {
+                tc.st.meta_numbers_unsure(
+                    "the check an error body is printed from made a different number of metas",
+                );
+            }
             render_type_error(tc.st, &d2, opts)
         }
         r => {
@@ -890,6 +902,14 @@ fn mismatched_projections(
     Ok(fsep(ws))
 }
 
+/// May a printed body name a non-interaction metavariable by its number?
+/// Only while the loaded module's numbering is known to be upstream's
+/// ([`TCState::meta_numbers_in_sync`]); a meta of the import cone never
+/// ([`crate::interaction::goals::meta_number_printable`]).
+fn metas_numbered(st: &TCState) -> bool {
+    st.meta_numbers_in_sync()
+}
+
 /// One variable, one spelling: upstream's `stConcreteNames` makes a name
 /// print the same at every site of one message.  A name this printer
 /// spelled two ways means its sites disagree on what is in scope.
@@ -939,13 +959,14 @@ pub fn clause_frame(
         a2c.set_pattern_syns(&st.pattern_syns);
     }
         a2c.hidden_argument_puns = opts.hidden_argument_puns;
-        a2c.refuse_metas = true;
+        a2c.refuse_metas = !metas_numbered(st);
+        a2c.meta_base = crate::interaction::goals::meta_number_base(st);
         let ds = ni(a2c.spine_clause(cl), "abstractToConcrete of the clause")?;
         vcat(ds.iter().map(Pretty::pretty))
     };
     // `prettyTCM t` in the state the warning is raised in.
     let (t, metas) = freeze(&mut Tc::new(st), t).ok_or("the clause's type did not instantiate")?;
-    if metas {
+    if metas && !metas_numbered(st) {
         return Err("a metavariable in the clause's type");
     }
     let dt = pretty_term(st, &env, opts, &mut ps, t)?;
@@ -992,7 +1013,8 @@ pub fn lhs_frame(
         a2c.set_pattern_syns(&st.pattern_syns);
     }
         a2c.hidden_argument_puns = opts.hidden_argument_puns;
-        a2c.refuse_metas = true;
+        a2c.refuse_metas = !metas_numbered(st);
+        a2c.meta_base = crate::interaction::goals::meta_number_base(st);
         // `toConcrete (A.SpineLHS …)` is `C.LHS p [] []`, which prints as `p`.
         ni(a2c.lhs(&lhs.def_name, &lhs.pats), "abstractToConcrete of the left-hand side")?.pretty()
     };
@@ -1385,6 +1407,8 @@ fn pretty_term(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut Pri
 }
 
 fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<a::Expr> {
+    // `isInteractionMeta`: a hole prints as `?n`, in an error as anywhere.
+    let interaction_of = crate::interaction::goals::interaction_metas(st);
     let mut tc = Tc::new(st);
     let module = env.site.module;
     let display_origins = tc
@@ -1401,7 +1425,7 @@ fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintS
         opts,
         supply,
         scope: env.scope.clone(),
-        interaction_of: FxHashMap::default(),
+        interaction_of,
         module_free_vars: Box::new(move |tc: &mut Tc<'_>, x| {
             let mname = tc.st.terms.qname(x).module_name.clone();
             let mid = tc.st.side.intern_module(mname);
@@ -1441,7 +1465,30 @@ fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintS
     Ok(e)
 }
 
+/// `prettyTCM v` with no `prettyTCMCtx`: `abstractToConcrete_` starts from
+/// the precedence of the scope the message is printed in
+/// (`makeEnv`'s `currentScope`, `AbstractToConcrete.hs:264`), not
+/// `TopCtx`.  An error raised while checking an argument is printed in the
+/// argument's scope, whose precedence is `ArgumentCtx`, so an application
+/// there is bracketed: `are not equal at type (D A)` (test/Fail/Issue821).
+fn pretty_term_scope_prec(
+    st: &mut TCState,
+    env: &SiteEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    v: TermId,
+) -> R<Doc> {
+    printable(st, &env.site, v)?;
+    unnamed_var(st, env, v)?;
+    let e = reify_at(st, env, opts, ps, v)?;
+    a2c_with(st, env, opts, ps, &e, false)
+}
+
 fn a2c_at(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr) -> R<Doc> {
+    a2c_with(st, env, opts, ps, e, true)
+}
+
+fn a2c_with(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr, top: bool) -> R<Doc> {
     let mut a2c = AbsToCon::make_env(
         env.scope.clone(),
         env.ctx.clone(),
@@ -1453,8 +1500,9 @@ fn a2c_at(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, 
         a2c.set_pattern_syns(&st.pattern_syns);
     }
     a2c.hidden_argument_puns = opts.hidden_argument_puns;
-    a2c.refuse_metas = true;
-    let c = ni(a2c.expr_top(e), "abstractToConcrete")?;
+    a2c.refuse_metas = !metas_numbered(st);
+    a2c.meta_base = crate::interaction::goals::meta_number_base(st);
+    let c = if top { ni(a2c.expr_top(e), "abstractToConcrete")? } else { ni(a2c.expr(e), "abstractToConcrete")? };
     Ok(c.pretty())
 }
 
@@ -1616,7 +1664,9 @@ fn conversion_error(
         // `FailAsTermsOf t t`: `pureBlockOrEqualType t t` is `Right True`.
         Some(t) => {
             let _ = t;
-            let dt = pretty_term(st, &env, opts, ps, frozen(2)?)?;
+            // `"are not equal at type " <> prettyTCM lhs_t`: not
+            // `prettyTCMCtx TopCtx`, unlike the terms.
+            let dt = pretty_term_scope_prec(st, &env, opts, ps, frozen(2)?)?;
             let mut line = text("are not equal at type ").beside(dt);
             if because {
                 line = line.beside(text(",").beside_sp(text("because:")));
@@ -1879,7 +1929,7 @@ pub fn expr_frame(
     let de = a2c_at(st, &env, opts, &mut ps, e)?;
     // `prettyTCM t` in the state the warning is raised in.
     let (t, metas) = freeze(&mut Tc::new(st), t).ok_or("the expression's type did not instantiate")?;
-    if metas {
+    if metas && !metas_numbered(st) {
         return Err("a metavariable in the expression's type");
     }
     let dt = pretty_term(st, &env, opts, &mut ps, t)?;
@@ -1914,7 +1964,7 @@ pub fn terms_at(
     let mut out = Vec::with_capacity(ts.len());
     for &t in ts {
         let (t, metas) = freeze(&mut Tc::new(st), t).ok_or("a term that did not instantiate")?;
-        if metas {
+        if metas && !metas_numbered(st) {
             return Err("a metavariable in a term");
         }
         out.push(render(&pretty_term(st, &env, opts, &mut ps, t)?));
@@ -1995,7 +2045,8 @@ pub fn binding_in_is_type_frame(
         a2c.set_pattern_syns(&st.pattern_syns);
     }
         a2c.hidden_argument_puns = opts.hidden_argument_puns;
-        a2c.refuse_metas = true;
+        a2c.refuse_metas = !metas_numbered(st);
+        a2c.meta_base = crate::interaction::goals::meta_number_base(st);
         ni(a2c.typed_binding_top(tb), "abstractToConcrete")?.pretty()
     };
     one_spelling(&ps)?;

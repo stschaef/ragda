@@ -2776,14 +2776,12 @@ pub(crate) fn inserted_meta(
     // `newMeta (argNameToString x)`, `x = bareNameWithDefault (absName b)
     // dom`: the meta's name suggestion, which is what makes a hidden goal
     // print as `_A_7`.  Recorded for printing only
-    // (`DisplaySites::suggestions`), not in `MetaAux`, because
+    // (`PrintSites::meta_suggestions`), not in `MetaAux`, because
     // generalisation reads `MetaAux`'s suggestion to name what it abstracts,
     // and an interaction load must check exactly what a batch run checks.
-    if tc.st.display.as_deref().is_some_and(|s| s.record_sites) {
+    if tc.st.printing.record_meta_suggestions {
         let label = dom_label(tc, d, binder);
-        if let Some(s) = tc.st.display.as_deref_mut() {
-            s.suggestions.insert(r.0, label);
-        }
+        tc.st.suggest_meta_name(r.0, label, false);
     }
     // ```haskell
     // whenJust (dom ^. dTactic) \ tac -> liftTCM do

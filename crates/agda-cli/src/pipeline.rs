@@ -3087,15 +3087,6 @@ fn render_goals(
             return Outcome::unsupported(Stage::TypeCheck, format!("the module has goals and {why}"))
         }
     };
-    // Whether this file's goals may name a non-interaction meta by number:
-    // see `DisplaySites::meta_numbers_file`.
-    if let Some(f) = _inv.agda.input_file.as_deref() {
-        if let Ok(path) = agda_utils::AbsolutePath::new(f) {
-            if let Some(d) = st.display.as_deref_mut() {
-                d.meta_numbers_file = Some(path);
-            }
-        }
-    }
     let mut ps = agda_tc::interaction::goals::PrintState::default();
     // `nameAspects`' definition sites, for the info buffer.
     ps.def_site_files = LOAD_FILES.with(|x| x.borrow().as_ref().map(|(_, f)| std::rc::Rc::new(f.clone())));

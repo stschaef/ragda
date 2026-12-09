@@ -463,16 +463,16 @@ fn failure_blocked(tc: &mut Tc<'_>, q: QNameId, b: &Blocker) -> TCM<Checked> {
     ds.dedup();
     // `prettyTCM m` of a `MetaId`: `NamedMeta`, numbered as the goal
     // buffers number it (`interaction::goals`).
-    let meta_base = tc.st.display.as_deref().map_or(0, |d| d.meta_base) as u64;
+    let meta_base = crate::interaction::goals::meta_number_base(&tc.st);
     let meta_name = |tc: &Tc<'_>, m: agda_syntax::common::MetaId| {
-        let mv = tc.st.meta(m);
-        let suggestion = tc.st.meta_aux(mv.aux).and_then(|a| a.name_suggestion);
-        let suggestion = match tc.st.display.as_deref() {
-            Some(d) => d.suggestion(suggestion, m),
-            None => suggestion,
-        };
+        let suggestion = tc.st.meta_suggestion(m);
         crate::interaction::abs_to_con::named_meta(suggestion, m.id.saturating_sub(meta_base))
     };
+    if !ms.iter().all(|m| crate::interaction::goals::meta_number_printable(&tc.st, *m)) {
+        return Ok(Checked::Undecided(
+            "a rewrite rule blocked on a meta whose number this port does not reproduce",
+        ));
+    }
     let (name, what, items): (&'static str, String, Vec<String>) = if !ms.is_empty() {
         (
             "RewriteContainsUnsolvedMetaVariables",

@@ -571,10 +571,10 @@ pub fn new_meta_with_info(
         if let Some(site) = d.meta_sites.get(&from).cloned() {
             d.meta_sites.insert(m, site);
         }
-        // `miNameSuggestion`, for an inserted implicit kept here.
-        if let Some(s) = d.suggestions.get(&from).copied() {
-            d.suggestions.insert(m, s);
-        }
+    }
+    // `miNameSuggestion`, for an inserted implicit kept apart.
+    if let Some(s) = tc.st.printing.meta_suggestions.get(&from).copied() {
+        tc.st.printing.meta_suggestions.insert(m, s);
     }
     Ok(m)
 }
@@ -1001,16 +1001,14 @@ fn eta_expand_meta_in_context(
     let parent_range = tc.st.meta(m).info.range;
     // `newRecordMetaCtx (miNameSuggestion (mvInfo meta))`: the parent's
     // suggestion, as a prefix.  This port keeps an inserted implicit's
-    // suggestion in `DisplaySites::suggestions` (printing only; see
+    // suggestion in `PrintSites::meta_suggestions` (printing only; see
     // `rules::application::inserted_meta`), so that is where it is read and
     // where the fields' suggestions go.
-    let pref: Option<Symbol> = match tc.st.display.as_deref() {
-        Some(d) if d.record_sites => {
-            let aux = tc.st.meta_aux(tc.st.meta(m).aux).and_then(|a| a.name_suggestion);
-            Some(d.suggestion(aux, m).unwrap_or_else(|| agda_utils::intern("")))
-        }
-        _ => None,
-    };
+    let pref: Option<Symbol> = tc
+        .st
+        .printing
+        .record_meta_suggestions
+        .then(|| tc.st.meta_suggestion(m).unwrap_or_else(|| agda_utils::intern("")));
     // (Off an interaction load the range is a closure frame, and `cold.range`
     // -- the error range there -- is left alone.)
     //
@@ -1085,7 +1083,7 @@ fn eta_expand_meta_in_context(
 ///
 /// `pref` is `Some` only on an interaction load: then each field meta gets
 /// `setMetaNameSuggestion m (suffixNameSuggestion pref (absName codom))`,
-/// recorded for printing in `DisplaySites::suggestions`.
+/// recorded for printing in `PrintSites::meta_suggestions`.
 fn new_record_meta_ctx(
     tc: &mut Tc<'_>,
     r: QNameId,
@@ -1116,11 +1114,7 @@ fn new_record_meta_ctx(
                 p => format!("{p}.{field}"),
             };
             // `setMetaNameSuggestion` ignores "" and "_".
-            if !s.is_empty() && s != "_" {
-                if let Some(d) = tc.st.display.as_deref_mut() {
-                    d.suggestions.insert(fm, agda_utils::intern(&s));
-                }
-            }
+            tc.st.suggest_meta_name(fm, agda_utils::intern(&s), false);
         }
         fields.push(Elim::Apply(dom.info, u));
         ftel = crate::telescope::tele_apply_tele(&mut tc.st.terms, Tier::Scratch, &ftel, &[u]);
