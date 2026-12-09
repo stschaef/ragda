@@ -140,16 +140,64 @@ thread_local! {
     /// since the last [`take_library_warnings`] raised, rendered.  This port
     /// does not raise them as warnings; an interaction load that met one
     /// refuses rather than print its buffers without it.
-    static LIB_WARNINGS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static LIB_WARNINGS: std::cell::RefCell<Vec<LibWarned>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// One `LibraryWarning` raised by reading a library file (`libToTCM`'s
+/// `warnings $ fmap LibraryWarning warns`), with where it was raised.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibWarned {
+    /// The source file whose `parseSource` read the library file
+    /// (`getAgdaLibFiles`, under `setCurrentRange (beginningOfFile rf)`,
+    /// `Imports.hs:206-210`), or `None` for a read with no range
+    /// (`setLibraryPaths`).
+    pub file: Option<PathBuf>,
+    /// The library file the warning is about.
+    pub lib: Option<PathBuf>,
+    /// `libraryWarningName`.
+    pub name: &'static str,
+    /// `pretty lw` (`Pretty/Warning.hs:393`).
+    pub text: String,
+}
+
+impl std::fmt::Display for LibWarned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+fn note_library_warnings_at(ws: &[agda_driver::interaction::library::base::LibWarning], file: Option<&Path>) {
+    use agda_driver::interaction::library::base::LibWarningKind;
+    LIB_WARNINGS.with(|l| {
+        l.borrow_mut().extend(ws.iter().map(|w| LibWarned {
+            file: file.map(Path::to_path_buf),
+            lib: w.0.as_ref().map(|p| p.file_pos.clone()),
+            name: match w.1 {
+                LibWarningKind::UnknownField(_) => "LibUnknownField",
+            },
+            text: w.to_string(),
+        }))
+    });
 }
 
 fn note_library_warnings(ws: &[agda_driver::interaction::library::base::LibWarning]) {
-    LIB_WARNINGS.with(|l| l.borrow_mut().extend(ws.iter().map(ToString::to_string)));
+    note_library_warnings_at(ws, None);
 }
 
 /// Take (and clear) the library warnings noted since the last call.
-pub fn take_library_warnings() -> Vec<String> {
+pub fn take_library_warnings() -> Vec<LibWarned> {
     LIB_WARNINGS.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+/// Note `ws` again, as raised now.
+pub fn restore_library_warnings(ws: Vec<LibWarned>) {
+    LIB_WARNINGS.with(|l| l.borrow_mut().extend(ws));
+}
+
+/// `resetState`'s fresh `stLibCache`: the next read of a library file reads
+/// it, and raises its warnings, again.
+pub fn clear_lib_cache() {
+    LIB_CACHE.with(|c| *c.borrow_mut() = LibCache::new());
 }
 
 /// Run `f` with the load's library cache.  Not re-entrant: `f` must not
@@ -334,7 +382,7 @@ pub fn library_options(
         return Ok(Vec::new());
     }
     let (libs, warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
-    note_library_warnings(&warnings);
+    note_library_warnings_at(&warnings, Some(&cwd.join(file)));
     Ok(libs
         .into_iter()
         .map(|l| l.pragmas)
@@ -376,7 +424,7 @@ pub fn library_too_far_down(
         return Ok(None);
     }
     let (libs, warnings) = get_agda_lib_file(&root, cache).map_err(|e| render(&e))?;
-    note_library_warnings(&warnings);
+    note_library_warnings_at(&warnings, Some(&cwd.join(file)));
     // `lib ^. libAbove < size m - 1`, with `size m >= 1`.
     let limit = name_size.saturating_sub(1);
     Ok(libs.into_iter().find(|l| (l.above as usize) < limit).map(|l| {

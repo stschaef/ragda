@@ -117,7 +117,8 @@ pub struct PipelineLoader {
     /// (`crate::libraries::take_library_warnings`): an `argv`-free load
     /// reuses `base`, and upstream's `setCommandLineOptions'` reads the
     /// library files, and raises them, again for every load.
-    base_lib_warnings: Vec<String>,
+    #[cfg(feature = "libraries")]
+    base_lib_warnings: Vec<crate::libraries::LibWarned>,
 }
 
 /// The modules the last load visited, as far as this loader knows them.
@@ -221,8 +222,6 @@ impl PipelineLoader {
             decoded: std::collections::BTreeSet::new(),
             #[cfg(feature = "libraries")]
             base_lib_warnings: crate::libraries::take_library_warnings(),
-            #[cfg(not(feature = "libraries"))]
-            base_lib_warnings: Vec::new(),
         }
     }
 
@@ -371,6 +370,13 @@ impl FileLoader for PipelineLoader {
             .collect()
     }
 
+    fn take_running_info_reports(&mut self) -> Vec<(i32, String, bool)> {
+        crate::take_running_info_kinds()
+            .into_iter()
+            .map(|(level, msg, kind)| (level as i32, msg, kind == crate::InfoKind::Report))
+            .collect()
+    }
+
     fn take_module_report(&mut self) -> Option<ModuleReport> {
         self.module_report.take()
     }
@@ -426,12 +432,28 @@ impl FileLoader for PipelineLoader {
         inv.agda.input_file = Some(std::path::PathBuf::from(file));
         inv.ragda.interaction_load = true;
         inv.ragda.interaction_highlighting = self.highlighting;
+        // `resetState` starts the load with an empty `stLibCache`, so the
+        // main file's `parseSource` reads its project's library file, and
+        // raises its warnings, first; `setCommandLineOptions'` reads the
+        // library files after it (an `argv`-free load reuses what `base`'s
+        // read raised).  `crate::pipeline::library_warnings` sorts them out.
+        #[cfg(feature = "libraries")]
+        {
+            let mut set = crate::libraries::take_library_warnings();
+            if argv.is_empty() {
+                set.extend(self.base_lib_warnings.iter().cloned());
+            }
+            crate::libraries::clear_lib_cache();
+            crate::libraries::restore_library_warnings(set);
+        }
         // Nothing an earlier load left unreported belongs to this one, nor
         // any highlighting an earlier load logged and left untaken.
         let _ = crate::take_running_info();
         let _ = crate::typecheck::take_highlighting();
         let _ = crate::warnings::take_interaction_warnings();
         let _ = crate::warnings::take_module_report();
+        #[cfg(feature = "scope")]
+        let _ = crate::imports::take_report_events();
         self.module_report = None;
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_scope_error_range();
@@ -442,15 +464,14 @@ impl FileLoader for PipelineLoader {
         let _ = crate::pipeline::take_load_pragma_status();
 
         let outcome = crate::pipeline::run(&inv);
-        // A library file the load read raised a warning (`libToTCM`), which
-        // the load's report and buffers list and this port does not raise.
+        // A library file the load read raised a warning (`libToTCM`) that the
+        // load did not raise as one (it stopped before its type checking
+        // took them up), which the load's report and buffers list.
         #[cfg(all(feature = "libraries", feature = "warnings"))]
         {
             use agda_driver::interaction::options::warnings::WarningName;
-            let mut lib = crate::libraries::take_library_warnings();
-            if argv.is_empty() {
-                lib.extend(self.base_lib_warnings.iter().cloned());
-            }
+            let lib: Vec<String> =
+                crate::libraries::take_library_warnings().iter().map(ToString::to_string).collect();
             if !lib.is_empty()
                 && crate::warnings::warning_mode(&inv.agda.pragma_options).contains(WarningName::LibUnknownField)
             {
@@ -566,7 +587,26 @@ impl FileLoader for PipelineLoader {
                     // it decoded already.
                     let report = crate::warnings::take_module_report();
                     if self.decoded.insert((main_key.clone(), r.text_hash)) {
-                        self.module_report = report.map(ModuleReport::Loaded);
+                        // `loadDecodedModule` then reaches each import,
+                        // which reports as it is read unless the session
+                        // holds it decoded: after this module's report.
+                        let imports: Vec<String> =
+                            r.import_reports.iter().filter_map(|(_, _, m)| m.clone()).collect();
+                        if imports.is_empty() {
+                            self.module_report = report.map(ModuleReport::Loaded);
+                        } else {
+                            for m in report.into_iter().chain(imports) {
+                                crate::push_running_report(m);
+                            }
+                        }
+                    }
+                    // `storeDecodedModule`: the whole cone is now decoded.
+                    crate::imports::store_decoded_source(&main_key, r.text_hash);
+                    for (p, h, _) in &r.import_reports {
+                        crate::imports::store_decoded_source(p, *h);
+                    }
+                    for (p, h) in &r.import_hashes {
+                        crate::imports::store_decoded_source(p, *h);
                     }
                     files.insert(main_key, None);
                     self.visited = Visited::Files {
@@ -634,6 +674,8 @@ impl FileLoader for PipelineLoader {
                     self.visited = Visited::of_load(file, files.as_ref(), visit, "the last load recorded no files");
                     if let Visited::Files { main: Some(m), .. } = &self.visited {
                         self.decoded.insert((m.path.clone(), m.text_hash));
+                        // A later load that imports it finds it decoded.
+                        crate::imports::store_decoded_source(&m.path, m.text_hash);
                     }
                     let give_hl = loaded::GiveHlContext::of_load(files);
                     LoadResult::Checked {

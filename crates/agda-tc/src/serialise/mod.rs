@@ -2289,6 +2289,29 @@ impl LazyModule {
     }
 }
 
+/// The `WARNING_REPORT` section of an image ([`LazyModule::report_section`])
+/// without verifying, decoding or even reading the rest of it: the format
+/// id, the shape hash and that one section's checksum.  For a caller that
+/// prints what an interface recorded before it has decided whether to use
+/// the interface (`loadInterfaceFile`'s `reportWarningsForModule`).
+pub fn verified_report_section(bs: &[u8]) -> Result<Option<&[u8]>> {
+    let img = Image::parse(bs)?;
+    let (_, _, sums) = read_header_section(&img)?;
+    let kind = SectionKind::WARNING_REPORT;
+    let body = img.section(kind)?;
+    match (body, sums.iter().find(|(k, _)| *k == kind.0)) {
+        (None, None) => Ok(None),
+        (Some(body), Some((_, expected))) => {
+            let found = fnv1a(body);
+            if found != *expected {
+                return Err(Error::Checksum { kind: kind.0, found, expected: *expected });
+            }
+            Ok(Some(body))
+        }
+        _ => Err(Error::BadSectionTable { kind: kind.0 }),
+    }
+}
+
 /// Verify an image without materialising it: lazy loading.
 ///
 /// Runs every check that gates a [`CertificateRecord`] — format id, shape

@@ -276,6 +276,14 @@ pub trait FileLoader {
         Vec::new()
     }
 
+    /// [`FileLoader::take_running_info`], each message with whether it is a
+    /// module's warning report (`reportWarningsForModule`'s
+    /// `alwaysReportSDoc`, a document whose warning headers the info buffer
+    /// annotates, as [`ModuleReport`]'s are) rather than a plain string.
+    fn take_running_info_reports(&mut self) -> Vec<(i32, String, bool)> {
+        self.take_running_info().into_iter().map(|(l, m)| (l, m, false)).collect()
+    }
+
     /// The main module's own `reportWarningsForModule` message of the last
     /// [`FileLoader::load`] (`Imports.hs:1104`), if it printed one: `vcat`
     /// of an empty line and the warning before each of its benign warnings.
@@ -1355,12 +1363,15 @@ impl Session {
                 }
             }
         }
-        out.extend(
-            loader
-                .take_running_info()
-                .into_iter()
-                .map(|(level, msg)| Response::Resp_RunningInfo(level, msg.into())),
-        );
+        out.extend(loader.take_running_info_reports().into_iter().map(|(level, msg, report)| {
+            if report {
+                let ann = super::emacs_top::annotate_diagnostic_headers(&msg)
+                    .unwrap_or_else(|| agda_syntax::common::pretty::AnnText::plain(msg));
+                Response::Resp_RunningInfo(level, ann)
+            } else {
+                Response::Resp_RunningInfo(level, msg.into())
+            }
+        }));
         // The main module's own report ([`ModuleReport`]): one read from its
         // interface reports before its highlighting, as one whose load prints
         // no highlighting does; one checked, after the highlighting the

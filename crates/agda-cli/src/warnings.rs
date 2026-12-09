@@ -893,7 +893,7 @@ pub fn scope_warning_highlighting(
             }
             // `UserWarning{} -> mempty`, `DeprecationWarning{} -> mempty`,
             // `LibraryWarning{} -> mempty` (`Generate.hs:507-509`).
-            _ if matches!(n.name, "UserWarning" | "DeprecationWarning" | "LibraryWarning") => Vec::new(),
+            _ if matches!(n.name, "UserWarning" | "DeprecationWarning" | "LibraryWarning" | "LibUnknownField") => Vec::new(),
             // `SafeFlagPostulate{} -> errorWarningHighlighting w`:
             // `continuousPerLine (getRange w)` (`Generate.hs:418, 494`).
             ScopeWarning::SafeFlagPostulate(..) => {
@@ -1102,6 +1102,82 @@ pub fn encode_report(entries: &[ReportEntry]) -> Vec<u8> {
     w.into_vec()
 }
 
+/// One module of an answer's cone, as [`encode_answer_report`] records it:
+/// its [`file_key`], its file and `hashText` of its text.
+pub type ConeModule = (u64, String, u64);
+
+/// An interaction answer's `iWarnings` ([`encode_report`] of every warning
+/// of the load), followed by the modules of its cone in the order a load
+/// answered from it reaches them (`loadDecodedModule` of each import in
+/// `iImportedModules` order), each of which reports its own warnings out of
+/// its own interface as it is reached.
+#[must_use]
+pub fn encode_answer_report(entries: &[ReportEntry], order: &[ConeModule]) -> Vec<u8> {
+    use agda_tc::serialise::bytes::Writer;
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    let mut out = encode_report(entries);
+    let mut w = Writer::new();
+    w.seq(order.iter(), |w, (k, p, h)| {
+        w.u64(*k);
+        w.str(p);
+        w.u64(*h);
+    });
+    out.extend_from_slice(&w.into_vec());
+    out
+}
+
+/// [`encode_answer_report`]'s inverse.  The order is `None` for an answer
+/// that records none.
+#[must_use]
+pub fn decode_answer_report(bytes: &[u8]) -> Option<(Vec<ReportEntry>, Option<Vec<ConeModule>>)> {
+    use agda_tc::serialise::bytes::Reader;
+    let mut r = Reader::new(bytes, "WARNING_REPORT");
+    let entries = read_report_entries(&mut r)?;
+    if r.at_end() {
+        return Some((entries, None));
+    }
+    let order = r
+        .seq(|r| {
+            let k = r.u64()?;
+            let p = r.str()?.to_owned();
+            let h = r.u64()?;
+            Ok((k, p, h))
+        })
+        .ok()?;
+    r.finish().ok()?;
+    Some((entries, Some(order)))
+}
+
+fn read_report_entries(r: &mut agda_tc::serialise::bytes::Reader<'_>) -> Option<Vec<ReportEntry>> {
+    use agda_syntax::position::{Interval, Position};
+    use agda_tc::serialise::bytes::Reader;
+    let pos = |r: &mut Reader<'_>| -> agda_tc::serialise::Result<Position> {
+        let p = u32::try_from(r.uvar()?).unwrap_or(u32::MAX);
+        let l = u32::try_from(r.uvar()?).unwrap_or(u32::MAX);
+        let c = u32::try_from(r.uvar()?).unwrap_or(u32::MAX);
+        Ok(Position::new(p, l, c))
+    };
+    r.seq(|r| {
+        let key = r.opt(|r| r.u64())?;
+        let ivs = r.seq(|r| {
+            let s = pos(r)?;
+            let e = pos(r)?;
+            Ok(Interval::new(s, e))
+        })?;
+        let text = r.str()?.to_owned();
+        let name = r.str()?.to_owned();
+        Ok(ReportEntry {
+            key,
+            range: Range::from_intervals(agda_syntax::position::SrcFile::NONE, ivs),
+            text,
+            name,
+        })
+    })
+    .ok()
+}
+
 /// [`encode_report`]'s inverse; `None` for bytes it did not write.  The
 /// section has passed its checksum before this is asked.
 #[must_use]
@@ -1148,6 +1224,7 @@ pub fn highlighting_is_empty(name: &str) -> bool {
         "UserWarning"
             | "DeprecationWarning"
             | "LibraryWarning"
+            | "LibUnknownField"
             | "UnsupportedIndexedMatch"
             | "ConflictingPragmaOptions"
             | "WithoutKFlagPrimEraseEquality"
@@ -1228,6 +1305,14 @@ pub fn set_module_own(own: Vec<ReportEntry>) {
     MODULE_OWN.with(|c| *c.borrow_mut() = Some(own));
 }
 
+/// A warning whose `tcWarningOrigin` is `Strict.Nothing` (no range, so no
+/// file): `reportWarningsForModule`'s filter drops it from every module's
+/// report, and only `printAccumulatedWarnings` lists it (a library file's
+/// warning raised by `setLibraryPaths`, before any file is read).
+pub fn is_rangeless(e: &ReportEntry) -> bool {
+    e.key.is_none() && e.range.intervals().is_empty()
+}
+
 /// `reportWarningsForModule x ws` (`Imports.hs:1104`) for the main module,
 /// whose [`file_key`] is `main`, out of what [`set_module_own`] recorded:
 ///
@@ -1245,10 +1330,19 @@ pub fn set_module_own(own: Vec<ReportEntry>) {
 /// print a report that may lack it.
 pub fn settle_module_report(main: u64) -> Result<(), String> {
     let own = MODULE_OWN.with(|c| c.borrow_mut().take()).unwrap_or_default();
+    let msg = report_message(&own, main)?;
+    MODULE_REPORT.with(|c| *c.borrow_mut() = msg);
+    Ok(())
+}
+
+/// `reportWarningsForModule x ws`'s message for the module whose
+/// [`file_key`] is `module`, out of `entries` (see
+/// [`settle_module_report`]): `None` when it prints nothing.
+pub fn report_message(entries: &[ReportEntry], module: u64) -> Result<Option<String>, String> {
     let mut ws: Vec<&ReportEntry> = Vec::new();
-    for e in own.iter().filter(|e| severity(&e.name) == Severity::Warning) {
+    for e in entries.iter().filter(|e| severity(&e.name) == Severity::Warning) {
         match e.key {
-            Some(k) if k == main => ws.push(e),
+            Some(k) if k == module => ws.push(e),
             Some(_) => {}
             // `tcWarningOrigin` of a range-less warning is `Strict.Nothing`.
             None if e.range.intervals().is_empty() => {}
@@ -1261,9 +1355,7 @@ pub fn settle_module_report(main: u64) -> Result<(), String> {
             }
         }
     }
-    let msg = (!ws.is_empty()).then(|| ws.iter().map(|e| format!("\n{}", e.text)).collect::<Vec<_>>().join("\n"));
-    MODULE_REPORT.with(|c| *c.borrow_mut() = msg);
-    Ok(())
+    Ok((!ws.is_empty()).then(|| ws.iter().map(|e| format!("\n{}", e.text)).collect::<Vec<_>>().join("\n")))
 }
 
 /// Take (and clear) [`MODULE_REPORT`], and anything [`set_module_own`]
@@ -1274,6 +1366,7 @@ pub fn take_module_report() -> Option<String> {
 }
 
 #[cfg(feature = "warnings")]
+#[allow(dead_code)]
 pub fn on_success(
     opts: &crate::options::PragmaOptions,
     parse: &[ScopeWarning],
@@ -1450,8 +1543,10 @@ pub fn on_success_with_imports(
         // the benign warnings only) and nothing else precedes the error:
         // `getAllWarningsOfTCErr` is empty for `NonFatalErrors`.
         if take_non_fatal_failure() {
-            let own: Vec<ReportEntry> =
-                own.into_iter().filter(|e| severity(&e.name) == Severity::Warning).collect();
+            let own: Vec<ReportEntry> = own
+                .into_iter()
+                .filter(|e| severity(&e.name) == Severity::Warning && !is_rangeless(e))
+                .collect();
             let mut reports: Vec<&[ReportEntry]> = imports.iter().map(Vec::as_slice).collect();
             reports.push(&own);
             let lead: String = reports
@@ -1480,6 +1575,7 @@ pub fn on_success_with_imports(
     #[cfg(all(feature = "scope", feature = "typecheck", feature = "pragma-options"))]
     if crate::chase::is_worker() {
         let mut first: Vec<String> = imports.iter().filter(|m| !m.is_empty()).map(|m| join_blocks(m)).collect();
+        let own: Vec<ReportEntry> = own.iter().filter(|e| !is_rangeless(e)).cloned().collect();
         if !own.is_empty() {
             first.push(join_blocks(&own));
         }
@@ -1493,6 +1589,7 @@ pub fn on_success_with_imports(
         return crate::pipeline::Outcome::Ok { stdout: format!("{stdout}\n{first}\n") };
     }
     set_interaction_warnings(interaction_rendering(&all));
+    let own: Vec<ReportEntry> = own.into_iter().filter(|e| !is_rangeless(e)).collect();
     let mut reports: Vec<&[ReportEntry]> = imports.iter().map(Vec::as_slice).collect();
     reports.push(&own);
     crate::pipeline::Outcome::Ok { stdout: format!("{stdout}{}", reports_stdout(&reports, &all)) }
@@ -1794,9 +1891,9 @@ mod tests {
         let loud = on_success(
             &crate::options::PragmaOptions::default(),
             &[],
-            &[nicifier(W::EmptyGeneralize(
-                <agda_syntax::common::KwRange as agda_syntax::common::Null>::empty(),
-            ))],
+            // A ranged warning: `reportWarningsForModule` drops a range-less
+            // one (`tcWarningOrigin` is `Strict.Nothing`).
+            &[nicifier(W::EmptyGeneralize(agda_syntax::common::kw_range(&at(3, 9))))],
             &[],
             Outcome::Ok {
                 stdout: String::new(),

@@ -251,6 +251,7 @@ pub struct Imported {
     /// warning the cone raised could have been enabled (see
     /// `crate::warnings::enabled_in_any`).
     pub warning_options: crate::options::PragmaOptions,
+    #[allow(dead_code)]
     pub warned: bool,
     /// This module's own parse and scope warnings (`warned` is whether one is
     /// enabled); empty for a module read from an interface.
@@ -1313,6 +1314,16 @@ impl FileImports {
         let rss0 = if census { agda_tc::promote_state::rss_kb() } else { 0 };
         if census { LOAD_STACK.with(|s| s.borrow_mut().push(0)); }
         let r = self.load_go(x, path, rss0, census);
+        // `createInterface`'s report, for a module checked rather than
+        // answered from its interface: printed once everything its imports
+        // printed is out.
+        if r.is_ok()
+            && !self.probe_only
+            && self.certify.as_deref().is_some_and(|c| c.inv.ragda.interaction_load)
+            && self.imported.iter().rev().find(|i| i.name == x.to_string()).is_some_and(|i| i.from_image.is_none())
+        {
+            note_report_event(ReportEvent::Checked { name: x.to_string() });
+        }
         if census {
             let rss2 = agda_tc::promote_state::rss_kb();
             let total = rss2.saturating_sub(rss0);
@@ -3136,6 +3147,22 @@ impl FileImports {
             }
             bytes
         };
+        // `loadInterfaceFile`: the interface is read and its source hash
+        // matches, so its warnings are reported now, before anything else
+        // about it is checked -- unless the session holds the module decoded
+        // (`getDecodedModule`), which reports nothing.  An interface whose
+        // report does not read is `readInterface`'s failure, which reports
+        // nothing either, and is not used below.
+        if ctx.inv.ragda.interaction_load && !self.probe_only && !decoded_source(abs.as_path(), text_hash) {
+            let report = match ser::verified_report_section(&bytes) {
+                Ok(None) => Some(Vec::new()),
+                Ok(Some(body)) => crate::warnings::decode_report(body),
+                Err(_) => None,
+            };
+            if let Some(report) = report {
+                note_report_event(ReportEvent::Read { name: x.to_string(), report });
+            }
+        }
         let probe = ser::read_probe(&bytes).ok()?;
         if probe.header.source_hash != text_hash {
             return None;
@@ -3231,6 +3258,7 @@ impl FileImports {
         // `storeDecodedModule mi`, for a module answered from its interface.
         if inv_for_trace.ragda.interaction_load {
             store_decoded_module(ifile.clone(), image_id);
+            store_decoded_source(abs.as_path(), text_hash);
         }
         self.imported.push(Imported {
             name: x.to_string(),
@@ -3777,6 +3805,85 @@ pub fn store_decoded_module(ifile: PathBuf, image_id: u64) {
 /// `getDecodedModule`: the image this session has at `ifile`, if any.
 fn decoded_module(ifile: &Path) -> Option<u64> {
     DECODED_MODULES.with(|d| d.borrow().get(ifile).copied())
+}
+
+thread_local! {
+    /// `stDecodedModules` by source: the file and `hashText` of each module
+    /// an interaction session has checked, or loaded from its interface,
+    /// main modules answered from theirs included.  Upstream keeps every
+    /// module it checked without error warnings or loaded
+    /// (`storeDecodedModule`, `Imports.hs:874`, `miWarnings` being
+    /// `getAllWarnings' isMain ErrorWarnings`), and a module answered from
+    /// there reports nothing (`loadDecodedModule` without
+    /// `loadInterfaceFile`).  What decides whether an imported module's
+    /// recorded warnings are reported again ([`ReportEvent::Read`]).
+    static DECODED_SOURCES: std::cell::RefCell<std::collections::HashSet<(PathBuf, u64)>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+fn source_key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// `storeDecodedModule`, as [`DECODED_SOURCES`] records it.
+pub fn store_decoded_source(path: &Path, text_hash: u64) {
+    DECODED_SOURCES.with(|d| d.borrow_mut().insert((source_key(path), text_hash)));
+}
+
+/// Whether this session holds the module at `path`, read with `hashText`
+/// `text_hash`, decoded ([`DECODED_SOURCES`]).
+pub fn decoded_source(path: &Path, text_hash: u64) -> bool {
+    DECODED_SOURCES.with(|d| d.borrow().contains(&(source_key(path), text_hash)))
+}
+
+/// Where an imported module's warning report goes among an interaction
+/// load's running info: `reportWarningsForModule` prints it with
+/// `alwaysReportSDoc "warning" 1` (`Imports.hs:1104`) at one of two points.
+#[derive(Clone, Debug)]
+pub enum ReportEvent {
+    /// `loadInterfaceFile`'s `reportWarningsForModule x $ iWarnings i`
+    /// (`Imports.hs:1059`): the module's interface was read, its source hash
+    /// matching, before its imports are looked at.  Printed whether the
+    /// interface is then used or turns out stale (an import is out of date,
+    /// the options changed) and the module is checked after all.
+    Read {
+        name: String,
+        report: Vec<crate::warnings::ReportEntry>,
+    },
+    /// `createInterface`'s `withMsgs` finaliser (`Imports.hs:1371-1375`):
+    /// the module was checked, after everything its imports printed.  Its
+    /// report is the one its check computes.
+    Checked { name: String },
+}
+
+thread_local! {
+    /// The [`ReportEvent`]s of the interaction load in progress, each with
+    /// the running-info position ([`crate::running_info_len`]) it happened
+    /// at, in the order they happened.
+    static REPORT_EVENTS: std::cell::RefCell<Vec<(usize, ReportEvent)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn note_report_event(ev: ReportEvent) {
+    let pos = crate::running_info_len();
+    REPORT_EVENTS.with(|e| {
+        let mut e = e.borrow_mut();
+        // A module is visited once per load; a second scope check of the
+        // same cone (`crate::pipeline::whole_scopes`) is not a second visit.
+        let dup = e.iter().any(|(_, x)| match (x, &ev) {
+            (ReportEvent::Read { name: a, .. }, ReportEvent::Read { name: b, .. })
+            | (ReportEvent::Checked { name: a }, ReportEvent::Checked { name: b }) => a == b,
+            _ => false,
+        });
+        if !dup {
+            e.push((pos, ev));
+        }
+    });
+}
+
+/// Take (and clear) the [`ReportEvent`]s noted since the last call.
+pub fn take_report_events() -> Vec<(usize, ReportEvent)> {
+    REPORT_EVENTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
 }
 
 thread_local! {
