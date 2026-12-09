@@ -8,7 +8,10 @@
 //!
 //! # What refuses
 //!
-//! * A cubical goal (`telViewPath`, `contextDimensions`).
+//! * Under `--cubical`, a goal headed by an indexed data type or one with
+//!   path constructors: `introData`'s `splitLast` keeps `--without-K` and
+//!   its clauses are filtered by `contextDimensions`, neither of which is
+//!   ported.
 //! * Every reason upstream's `catchError \_ -> return []` would hide other
 //!   than a type error: a refusal is not "no introduction forms".  A type
 //!   error (a `SplitError` of `splitLast` included) is `[]`, as upstream.
@@ -49,9 +52,6 @@ pub fn intro_tactic(
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> TCM<Vec<String>> {
-    if st.pragma_options().cubical.is_some() {
-        return Err(ni("Cmd_intro under --cubical (telViewPath, contextDimensions)"));
-    }
     let mv = st.meta(m).clone();
     let teletype = match &mv.judgement {
         Judgement::HasType { ty, .. } => ty.clone(),
@@ -145,6 +145,19 @@ fn decide(tc: &mut Tc<'_>, ty: Type, show_implicit: bool) -> TCM<Intro> {
         match &def.the_def {
             // `Datatype{} -> addContext tel' $ introData AmbiguousNothing t`.
             Defn::Datatype(dd) => {
+                // `introData`: under `--cubical`, `splitLast` keeps
+                // `--without-K` and `filter dimension` drops the clauses of
+                // constructors of a higher dimension than `contextDimensions`.
+                // With no index and no path constructor every clause is a
+                // point constructor's (no `IApply` pattern), which the
+                // filter keeps whatever the context, as below.
+                let cubical = tc.st.pragma_options().cubical.is_some();
+                if cubical && (dd.n_ixs != 0 || !dd.path_cons.is_empty()) {
+                    return Err(ni(
+                        "Cmd_intro under --cubical at an indexed or higher inductive type \
+                         (splitLast with --without-K, contextDimensions)",
+                    ));
+                }
                 if dd.n_ixs == 0 {
                     // No index to unify: every constructor fits, which is
                     // what `splitLast` answers for an unindexed type.
@@ -173,12 +186,57 @@ fn decide(tc: &mut Tc<'_>, ty: Type, show_implicit: bool) -> TCM<Intro> {
             _ => {}
         }
     }
-    // `fallback`: `TelV tel _ <- telView t`, in the context extended by
-    // `tel'`.
+    // `fallback`: `TelV tel _ <- (if cubical then telViewPath else
+    // telView) t`, in the context extended by `tel'`.
+    let cubical = tc.st.pragma_options().cubical.is_some();
     let mut tel2: Vec<(agda_utils::Symbol, Hiding)> = Vec::new();
     let mut ext = tel1.clone();
     let mut u = t;
     loop {
+        if cubical {
+            // `pathViewAsPi`: a path type `PathP a x y` is the domain
+            // `defaultDom (El intervalSort interval)`, named after `a`'s
+            // binder (`"i"` when it is no lambda), with body `El (raise 1 s)
+            // (raise 1 a `apply` [var 0])`.  `u` is reduced here, as
+            // `pathViewAsPi'` reduces.
+            if let crate::monad::builtin::PathView::PathType { sort, ty: (_, a), .. } =
+                crate::monad::builtin::path_view(tc, u)
+            {
+                let name = match tc.st.terms.view(a) {
+                    Term::Lam(_, abs) => abs.name,
+                    _ => agda_utils::intern("i"),
+                };
+                let it = crate::conversion::cubical::interval_type(tc);
+                let info = tc.st.terms.intern_arg_info(agda_syntax::common::default_arg_info());
+                let d = tc.st.terms.alloc_dom(
+                    Tier::Scratch,
+                    Dom {
+                        info,
+                        name: NamedNameId::NONE,
+                        is_finite: false,
+                        tactic: None,
+                        sort: Some(it.sort),
+                        value: it.term,
+                    },
+                );
+                tel2.push((name, Hiding::NotHidden));
+                ext.extend(name, d);
+                let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+                let s1 = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, sort);
+                let a1 = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, 1, a);
+                let v0 = tc.st.terms.var(Tier::Scratch, 0, &[]);
+                let body = crate::substitute::apply_elims(
+                    &mut tc.st.terms,
+                    Tier::Scratch,
+                    a1,
+                    &[crate::syntax_internal::Elim::Apply(info, v0)],
+                );
+                let so_far = ext.clone();
+                let r = tc.add_context_tele(&so_far, |tc| crate::reduce::reduce(tc, body))?;
+                u = Type { sort: s1, term: r };
+                continue;
+            }
+        }
         let Term::Pi(d, b) = tc.st.terms.view(u.term) else { break };
         let info = tc.st.terms.dom(d).info;
         tel2.push((b.name, tc.st.terms.arg_info(info).hiding));

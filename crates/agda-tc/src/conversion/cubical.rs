@@ -347,7 +347,7 @@ pub fn leq_conj(tc: &mut Tc<'_>, r: &Conj, q: &Conj) -> TCM<bool> {
 
 /// The type `I`, for labelling comparisons.  Falls back to a dummy when the
 /// builtin is not registered; see the module header.
-fn interval_type(tc: &mut Tc<'_>) -> Type {
+pub(crate) fn interval_type(tc: &mut Tc<'_>) -> Type {
     let s = tc
         .st
         .terms
