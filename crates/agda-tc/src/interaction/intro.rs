@@ -8,10 +8,6 @@
 //!
 //! # What refuses
 //!
-//! * Under `--cubical`, a goal headed by an indexed data type or one with
-//!   path constructors: `introData`'s `splitLast` keeps `--without-K` and
-//!   its clauses are filtered by `contextDimensions`, neither of which is
-//!   ported.
 //! * Every reason upstream's `catchError \_ -> return []` would hide other
 //!   than a type error: a refusal is not "no introduction forms".  A type
 //!   error (a `SplitError` of `splitLast` included) is `[]`, as upstream.
@@ -147,16 +143,34 @@ fn decide(tc: &mut Tc<'_>, ty: Type, show_implicit: bool) -> TCM<Intro> {
             Defn::Datatype(dd) => {
                 // `introData`: under `--cubical`, `splitLast` keeps
                 // `--without-K` and `filter dimension` drops the clauses of
-                // constructors of a higher dimension than `contextDimensions`.
-                // With no index and no path constructor every clause is a
-                // point constructor's (no `IApply` pattern), which the
-                // filter keeps whatever the context, as below.
+                // constructors of a higher dimension than `contextDimensions`
+                // (both in [`intro_data`]).  With no index and no path
+                // constructor every clause is a point constructor's (no
+                // `IApply` pattern), which the filter keeps whatever the
+                // context, as below.
                 let cubical = tc.st.pragma_options().cubical.is_some();
                 if cubical && (dd.n_ixs != 0 || !dd.path_cons.is_empty()) {
-                    return Err(ni(
-                        "Cmd_intro under --cubical at an indexed or higher inductive type \
-                         (splitLast with --without-K, contextDimensions)",
-                    ));
+                    // At an indexed family the split's unification may have
+                    // no left inverse, and `split'` then warns
+                    // `UnsupportedIndexedMatch` (`Coverage.hs:1082`), a
+                    // warning upstream keeps and prints after the command.
+                    // This port raises it only from a definition's coverage
+                    // check (`warning_pretty::unsupported_indexed_match`),
+                    // so unless the options switch it off, refuse.
+                    let shown = tc
+                        .st
+                        .printing
+                        .enabled
+                        .as_ref()
+                        .is_none_or(|f| f("UnsupportedIndexedMatch"));
+                    if dd.n_ixs != 0 && shown {
+                        return Err(ni(
+                            "Cmd_intro under --cubical at an indexed family with \
+                             UnsupportedIndexedMatch on (the split's warning is not raised here)",
+                        ));
+                    }
+                    let so_far = tel1.clone();
+                    return tc.add_context_tele(&so_far, |tc| intro_data(tc, t, AllowAmbiguousNames::AmbiguousNothing));
                 }
                 if dd.n_ixs == 0 {
                     // No index to unify: every constructor fits, which is
@@ -322,8 +336,73 @@ fn intro_data(tc: &mut Tc<'_>, t: Type, amb: AllowAmbiguousNames) -> TCM<Intro> 
         overlap: true,
         lazy: false,
     };
-    // `locallyTCState (stPragmaOptions . lensOptWithoutK) (const (Value
-    // False))` (not under `--cubical`, which is refused above).
+    // `cubical <- isJust <$> cubicalOption`; `(if cubical then id else
+    // locallyTCState (stPragmaOptions . lensOptWithoutK) (const (Value
+    // False)))`.
+    let cubical = tc.st.pragma_options().cubical.is_some();
+    if cubical {
+        // `dim <- traverse (const contextDimensions) =<< cubicalOption`.
+        let dim = context_dimensions(tc)?;
+        let warnings_before = tc.st.warnings().len();
+        let r = tc.scoped(
+            |e| std::rc::Rc::make_mut(&mut e.cold).ambient_rigid = true,
+            |tc| {
+                crate::coverage::split::split(
+                    tc,
+                    crate::coverage::split::AllowPartialCover::NoAllowPartialCover,
+                    &sc,
+                    &bv,
+                )
+            },
+        );
+        // A split under `--cubical-compatible` may warn
+        // (`UnsupportedIndexedMatch`, `Coverage.hs:1082`); upstream keeps
+        // the warning in the state, printed after the command
+        // (interaction/Issue6787-2), which is not reproduced here; one the
+        // options switch off is never printed.
+        let enabled = tc.st.printing.enabled.clone();
+        let shown = tc.st.warnings()[warnings_before.min(tc.st.warnings().len())..]
+            .iter()
+            .any(|w| enabled.as_ref().is_none_or(|f| f(w.name)));
+        if shown {
+            return Err(ni(
+                "introData under --cubical whose split raised a warning (it would be \
+                 printed after the command)",
+            ));
+        }
+        return match r {
+            // `mapM (showUnambiguousConName amb) $ concatMap (conName .
+            // scPats) $ filter dimension $ splitClauses cov`, `dimension cl
+            // = length (iApplyVars (scPats cl)) <= n`.
+            Ok(cov) => {
+                let mut cons = Vec::with_capacity(cov.clauses.len());
+                for (tag, csc) in &cov.clauses {
+                    let ps = crate::coverage::split_pattern::from_split_patterns(&csc.pats);
+                    if crate::iapply_confluence::iapply_vars(&ps).len() > dim {
+                        continue;
+                    }
+                    // `conName [p] = [ c | I.ConP c _ _ <- [namedArg p] ]`:
+                    // the `hcomp` branch is a `DefP` and contributes nothing.
+                    let [p] = csc.pats.as_slice() else {
+                        return Err(ni("introData: a split clause of more than one pattern (__IMPOSSIBLE__)"));
+                    };
+                    match (&p.thing.thing, tag) {
+                        (crate::syntax_internal::Pattern::ConP(..), crate::coverage::split_tree::SplitTag::SplitCon(c)) => {
+                            cons.push(*c)
+                        }
+                        (crate::syntax_internal::Pattern::DefP(..), _) => {}
+                        _ => return Err(ni("introData: a split clause that is neither a constructor nor hcomp")),
+                    }
+                }
+                Ok(Intro::Cons(cons, amb))
+            }
+            Err(TCErr::TypeError(_)) => Ok(Intro::Nothing),
+            Err(TCErr::NotImplemented(why)) if why == crate::coverage::split::CERTIFIED_UNIFICATION_STUCK => {
+                Ok(Intro::Nothing)
+            }
+            Err(e) => Err(e),
+        };
+    }
     let saved = tc.st.pragma_options();
     // Under `--cubical-compatible` with `--without-K` switched off, a
     // `Deletion` makes `buildLeftInverse` fail and `split'` emits the
@@ -374,6 +453,22 @@ fn intro_data(tc: &mut Tc<'_>, t: Type, amb: AllowAmbiguousNames) -> TCM<Intro> 
     }
 }
 
+
+/// `contextDimensions` (`BasicOps.hs:1291`): how many variables of the
+/// context have the interval type (`isInterval`, reducing each type).
+fn context_dimensions(tc: &mut Tc<'_>) -> TCM<usize> {
+    let tel = tc.env.context.to_telescope();
+    let mut n = 0;
+    for k in 0..tel.entries.len() {
+        let prefix = crate::syntax_internal::Tele { entries: tel.entries[..k].to_vec() };
+        let a = tc.st.terms.dom(tel.entries[k].dom).value;
+        let r = tc.in_top_context(|tc| tc.add_context_tele(&prefix, |tc| crate::reduce::reduce(tc, a)))?;
+        if crate::primitive::cubical::kan::is_interval_type(tc, r) {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
 
 /// `introFun tel`: `λ x y → ?` (or `λ { x y → ? }`), the variables printed in
 /// the extended context, the hidden ones braced, and all of them shown when
