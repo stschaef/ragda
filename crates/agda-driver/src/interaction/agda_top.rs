@@ -31,10 +31,10 @@ pub trait Frontend {
     /// One response, as one line (without the trailing newline).
     fn render(&mut self, r: &Response) -> std::io::Result<String>;
     /// Called with a command's responses before they are rendered, in the
-    /// session state they were produced in; may replace them (with a
+    /// session state they were produced in; `Err` replaces them (with a
     /// refusal) when they cannot all be encoded faithfully.
-    fn prepare(&mut self, _session: &Session, rs: Vec<Response>) -> Vec<Response> {
-        rs
+    fn prepare(&mut self, _session: &Session, rs: Vec<Response>) -> Result<Vec<Response>, Vec<Response>> {
+        Ok(rs)
     }
 }
 
@@ -58,9 +58,9 @@ impl Frontend for Emacs {
             self.buffer_hl.as_ref(),
         )?))
     }
-    fn prepare(&mut self, session: &Session, rs: Vec<Response>) -> Vec<Response> {
+    fn prepare(&mut self, session: &Session, rs: Vec<Response>) -> Result<Vec<Response>, Vec<Response>> {
         self.buffer_hl = session.buffer_highlighting_map();
-        rs
+        Ok(rs)
     }
 }
 
@@ -86,7 +86,7 @@ impl Frontend for Json {
             Ok(crate::interaction::json_top::encode_response(r, &mut w)?.encode_aeson())
         })
     }
-    fn prepare(&mut self, session: &Session, rs: Vec<Response>) -> Vec<Response> {
+    fn prepare(&mut self, session: &Session, rs: Vec<Response>) -> Result<Vec<Response>, Vec<Response>> {
         use crate::interaction::json_top as j;
         self.ips.clear();
         for r in &rs {
@@ -108,16 +108,16 @@ impl Frontend for Json {
             if let Err(e) = res {
                 let msg = e.to_string();
                 if let Some(why) = msg.strip_prefix(j::ENCODING_GAP) {
-                    return crate::interaction::interaction_top::Unimplemented {
+                    return Err(crate::interaction::interaction_top::Unimplemented {
                         command: "the JSON encoding",
                         requires: crate::interaction::interaction_top::Requires::TypeChecker,
                         detail: Some(why.to_owned()),
                     }
-                    .into_responses(session.status());
+                    .into_responses(session.status()));
                 }
             }
         }
-        rs
+        Ok(rs)
     }
 }
 
@@ -195,16 +195,25 @@ pub fn repl<F: Frontend>(
         let iotcm = cmd.with_top_level_module_name(None);
         let is_exit = matches!(iotcm.interaction, Interaction::Cmd_exit);
 
-        let (responses, raised) = match run_catching_panics(session, &iotcm, loader) {
-            Ok(Ok(rs)) => (rs, session.raised()),
-            Ok(Err(u)) => (u.into_responses(session.status()), Some(Raised::Unimplemented)),
+        let result = run_catching_panics(session, &iotcm, loader);
+        // The responses that went out as they happened
+        // ([`Session::set_stream`]): the start of the command's answer.
+        let streamed = session.take_streamed();
+        // An answer that replaces the command's whole answer (a refusal, an
+        // internal error) follows what went out already.
+        let (responses, raised, streamed) = match result {
+            Ok(Ok(rs)) => (rs, session.raised(), streamed),
+            Ok(Err(u)) => (u.into_responses(session.status()), Some(Raised::Unimplemented), 0),
             Err(panic) => {
                 session.forget_after_internal_error();
                 let command = iotcm.interaction.constructor_name();
-                (session.internal_error_responses(command, &panic), Some(Raised::Unimplemented))
+                (session.internal_error_responses(command, &panic), Some(Raised::Unimplemented), 0)
             }
         };
-        let responses = frontend.prepare(session, responses);
+        let responses = match frontend.prepare(session, responses) {
+            Ok(mut rs) => rs.split_off(streamed.min(rs.len())),
+            Err(refusal) => refusal,
+        };
         for r in &responses {
             writeln!(output, "{}", frontend.render(r)?)?;
         }
@@ -215,7 +224,8 @@ pub fn repl<F: Frontend>(
                 Some(Raised::Error) => {
                     // `agdaErrorToInt TCMError`.
                     let exit = session.exit_failure_transcript(42);
-                    for r in &frontend.prepare(session, exit) {
+                    let exit = frontend.prepare(session, exit).unwrap_or_else(|refusal| refusal);
+                    for r in &exit {
                         writeln!(output, "{}", frontend.render(r)?)?;
                     }
                     return Ok(Outcome::TCMError);
@@ -299,6 +309,7 @@ pub fn mimic_ghci(
 ) -> std::io::Result<Outcome> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
+    session.set_stream(stream_to_stdout(Emacs::default(), |f, hl| f.buffer_hl = hl.cloned()));
     repl(
         session,
         &mut Emacs::default(),
@@ -318,6 +329,7 @@ pub fn json_repl(
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     session.json = true;
+    session.set_stream(stream_to_stdout(Json::default(), |_, _| {}));
     repl(
         session,
         &mut Json::default(),
@@ -326,6 +338,26 @@ pub fn json_repl(
         &mut stdout.lock(),
         exit_on_error,
     )
+}
+
+/// [`Session::set_stream`]'s writer for stdin/stdout: each response rendered
+/// by `frontend` (after `set_hl` hands it `wantBufferHighlighting`'s map),
+/// written as a line and flushed.  The loop's own `StdoutLock` is held on
+/// this thread, which takes the same lock again, so the lines keep their
+/// order.
+fn stream_to_stdout<F: Frontend + 'static>(
+    mut frontend: F,
+    set_hl: fn(&mut F, Option<&crate::interaction::base::ModuleToSource>),
+) -> Box<dyn FnMut(&Response, Option<&crate::interaction::base::ModuleToSource>)> {
+    Box::new(move |r, hl| {
+        set_hl(&mut frontend, hl);
+        if let Ok(line) = frontend.render(r) {
+            let out = std::io::stdout();
+            let mut out = out.lock();
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
+    })
 }
 
 /// `Agda.Utils.IO.TempFile.writeToTempFile`.

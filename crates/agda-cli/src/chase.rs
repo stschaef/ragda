@@ -66,6 +66,14 @@
 //!   files than the main module's run does (a different project root): the
 //!   main run checks it in its cone.  Upstream has one include path per
 //!   session, so the question does not arise there.
+//! * An interaction load (`Cmd_load` under `-j`, on the process's command
+//!   line or the load's own options) chases its imports the same way.  Its
+//!   workers run as a batch run's do; what they report (`chaseMsg`,
+//!   `reportWarningsForModule`) is sent to the load's thread, which reports
+//!   it as the load's running info as it arrives
+//!   (`crate::push_running_info`), where upstream's workers call the
+//!   session's interaction callback behind a lock.  Their number is the
+//!   process's `-j`, which fixed the capabilities at startup.
 //! * When interfaces may not be written (`--ignore-interfaces`,
 //!   `--no-write-interfaces`) there is nothing for the workers to hand over,
 //!   and the run is the sequential one.
@@ -173,6 +181,35 @@ static ANNOUNCED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// error while waiting on its imports), so it is never announced.
 static ERRORED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The modules an interaction session holds decoded when its load's workers
+/// start (`crate::imports::decoded_sources`): upstream's workers start from
+/// the session's `DecodedModules` (`wantsParallelChecking`), and a module
+/// found there reports nothing (`loadDecodedModule`).  Empty otherwise.
+static SESSION_DECODED: Mutex<Option<HashSet<(PathBuf, u64)>>> = Mutex::new(None);
+
+/// Whether the interaction session whose load this worker serves holds `m`
+/// decoded ([`SESSION_DECODED`]): its report is not printed again.
+pub fn session_decoded(m: &crate::imports::Imported) -> bool {
+    m.path.as_ref().is_some_and(|p| {
+        SESSION_DECODED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|set| crate::imports::decoded_in(set, p.as_path(), m.text_hash))
+    })
+}
+
+/// Forget what an earlier interaction load of the session left of its `-j`
+/// workers: upstream's `TCWorkers` are made afresh by each `typeCheckMain`
+/// (`wantsParallelChecking`), and this process outlives one load.
+pub fn reset_for_load() {
+    REPORTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    ANNOUNCED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    ERRORED.store(false, std::sync::atomic::Ordering::SeqCst);
+    ROLE.with(|r| r.set(Role::Main));
+    CHASE_PREFIX.with(|p| *p.borrow_mut() = None);
+}
+
 /// Keep a worker's report.
 pub fn publish_report(id: u64, blocks: Vec<Keyed>) {
     if blocks.is_empty() {
@@ -213,20 +250,27 @@ pub fn announced(module: &str) -> bool {
 /// `-jN`'s N: `setNumCapabilities` (`Main.hs:329-332`).  `None` for a
 /// sequential run.
 pub fn capabilities(inv: &Invocation) -> Option<usize> {
-    match inv.agda.parallel_checking {
+    let n = |p: Parallelism| match p {
         Parallelism::Sequential => None,
         Parallelism::Parallel(Some(n)) => Some(n.max(1)),
         Parallelism::Parallel(None) => {
             Some(std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get))
         }
-    }
+    };
+    let wanted = n(inv.agda.parallel_checking)?;
+    // An interaction load: `wantsParallelChecking` reads the load's options
+    // (`Cmd_load`'s own on top of the session's), but the capabilities are
+    // the ones the process started with, one for a sequential process.
+    Some(match inv.ragda.process_parallelism {
+        Some(p) => n(p).unwrap_or(1),
+        None => wanted,
+    })
 }
 
 /// Whether a run can hand its workers' results over: it writes the
 /// interface cache on disk.  See the module documentation.
 pub fn can_chase(inv: &Invocation) -> bool {
-    !inv.ragda.interaction_load
-        && inv.ragda.dump.is_none()
+    inv.ragda.dump.is_none()
         && crate::iface::Policy::read(inv).writes()
 }
 
@@ -449,7 +493,11 @@ fn work(cmdline: &Invocation, path: &Path, prefix: String, call: Option<String>)
     inv.agda.input_file = Some(path.to_path_buf());
     match crate::pipeline::run(&inv) {
         crate::pipeline::Outcome::Ok { stdout } => {
-            if !stdout.is_empty() {
+            // A worker of an interaction load: the module's report, as the
+            // load's running info.
+            if !stdout.is_empty()
+                && !crate::route_report(1, stdout.strip_suffix('\n').unwrap_or(&stdout), crate::InfoKind::Report)
+            {
                 use std::io::Write as _;
                 let out = std::io::stdout();
                 let mut out = out.lock();
@@ -670,8 +718,10 @@ impl Session {
                 // `loadInterfaceFile`'s `reportWarningsForModule`: a module
                 // this job loaded from an image no worker of this run
                 // reported reports what its image records.
+                // Nor one the interaction session holds decoded
+                // (`loadDecodedModule`, [`SESSION_DECODED`]).
                 Some(id) => {
-                    if report_of(id).is_none() {
+                    if report_of(id).is_none() && !session_decoded(m) {
                         print_report(id, m.image_report.iter().map(crate::warnings::ReportEntry::keyed).collect());
                     }
                 }
@@ -879,6 +929,23 @@ fn run_workers(
     n: usize,
     total: usize,
 ) -> (Vec<Status>, usize) {
+    run_workers_routed(cmdline, nodes, index, anchor, n, total, false)
+}
+
+/// [`run_workers`]; with `route`, for an interaction load: what the workers
+/// report (`chaseMsg`, `reportWarningsForModule`) is not printed but sent to
+/// this thread, which reports it as the load's running info as it arrives
+/// (upstream's workers share the interaction output callback, behind a
+/// lock, `wantsParallelChecking`).
+fn run_workers_routed(
+    cmdline: &Invocation,
+    nodes: &[Node],
+    index: &HashMap<String, usize>,
+    anchor: (&Path, &c::Module, bool),
+    n: usize,
+    total: usize,
+    route: bool,
+) -> (Vec<Status>, usize) {
     let count = nodes.len();
     let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); count];
     for (i, node) in nodes.iter().enumerate() {
@@ -1053,17 +1120,30 @@ fn run_workers(
         drop(guard);
         drop(session);
     };
+    let (tx, rx) = std::sync::mpsc::channel::<crate::Routed>();
     std::thread::scope(|scope| {
         let worker = &worker;
         let mut handles = Vec::new();
         for w in 0..n.max(1) {
+            let tx = route.then(|| tx.clone());
             if let Ok(h) = std::thread::Builder::new()
                 .name(format!("TC worker {w}"))
                 .stack_size(WORKER_STACK_BYTES)
-                .spawn_scoped(scope, move || worker(w))
+                .spawn_scoped(scope, move || {
+                    // Dropped with the thread's locals however it ends,
+                    // which is what ends the loop below.
+                    crate::route_running_info(tx);
+                    worker(w);
+                    crate::route_running_info(None);
+                })
             {
                 handles.push(h);
             }
+        }
+        // Until every worker is done.
+        drop(tx);
+        for (level, msg, kind) in rx {
+            crate::push_running_info(level, msg, kind);
         }
         for h in handles {
             let _ = h.join();
@@ -1085,12 +1165,30 @@ pub fn chase_main(cmdline: &Invocation, main: &Path, module: &c::Module) {
     if is_worker() || !can_chase(cmdline) {
         return;
     }
+    // An interaction load's workers check their modules as a batch run's
+    // do (the import role has nothing of the editor's), and their running
+    // info is the load's ([`run_workers`]).
+    let mut workers_inv = cmdline.clone();
+    workers_inv.ragda.interaction_load = false;
+    workers_inv.ragda.interaction_highlighting = false;
+    workers_inv.ragda.interaction_no_replay = false;
+    let workers_inv = &workers_inv;
+    *SESSION_DECODED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+        cmdline.ragda.interaction_load.then(crate::imports::decoded_sources);
     let resolver = crate::imports::FileImports::new(&cmdline.agda.include_paths, main, &module.name);
     let roots = vec![(String::new(), main.to_path_buf(), import_calls(&module.decls))];
-    let (nodes, index) = discover(cmdline, &resolver, &roots, false);
+    let (nodes, index) = discover(workers_inv, &resolver, &roots, false);
     // The main module has a slot in `workerThreads` too.
     let total = nodes.len() + 1;
-    let (status, started) = run_workers(cmdline, &nodes, &index, (main, module, false), n, total);
+    let (status, started) = run_workers_routed(
+        workers_inv,
+        &nodes,
+        &index,
+        (main, module, false),
+        n,
+        total,
+        cmdline.ragda.interaction_load,
+    );
     let _ = status;
     if ERRORED.load(std::sync::atomic::Ordering::SeqCst) {
         use agda_syntax::concrete::name::IsNoName;
@@ -1565,6 +1663,12 @@ fn print_report(id: u64, report: Vec<Keyed>) {
         return;
     }
     let text = report.iter().map(|(_, _, b)| b.as_str()).collect::<Vec<_>>().join("\n\n");
+    // A worker of an interaction load: as the load's running info, the
+    // same line.
+    if crate::route_report(1, &format!("\n{text}"), crate::InfoKind::Report) {
+        publish_report(id, report);
+        return;
+    }
     use std::io::Write as _;
     let out = std::io::stdout();
     let mut out = out.lock();

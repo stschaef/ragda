@@ -663,10 +663,174 @@ pub fn take_running_info() -> Vec<(u32, String)> {
     take_running_info_kinds().into_iter().map(|(l, m, _)| (l, m)).collect()
 }
 
-/// [`take_running_info`], with each message's [`InfoKind`].
+/// [`take_running_info`], with each message's [`InfoKind`].  Every message,
+/// the ones already streamed ([`RunningInfoSink`]) included: the caller
+/// answers with all of them, and the editor protocol skips what it sent.
 pub fn take_running_info_kinds() -> Vec<(u32, String, InfoKind)> {
     CHASED.with(|c| c.borrow_mut().clear());
+    STREAM.with(|s| *s.borrow_mut() = InfoStream::default());
     RUNNING_INFO.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// Where an interaction load's running info goes as it happens: upstream's
+/// `displayDebugMessage` hands each `Resp_RunningInfo` to the interaction
+/// output callback at once, which writes it to the editor.  Called with
+/// `(level, message, kind)`, in order, for each message whose place among
+/// the load's running info is final ([`InfoStream`]).
+pub type RunningInfoSink = Box<dyn FnMut(u32, &str, InfoKind)>;
+
+/// A message on its way from a `-j` worker to the load's thread.
+pub type Routed = (u32, String, InfoKind);
+
+thread_local! {
+    /// The sink of the interaction load in progress, installed for its
+    /// main run only ([`with_running_info_sink`]).
+    static SINK: std::cell::RefCell<Option<RunningInfoSink>> = const { std::cell::RefCell::new(None) };
+    /// What [`SINK`] has been given of [`RUNNING_INFO`], and what holds the
+    /// rest back.
+    static STREAM: std::cell::RefCell<InfoStream> = std::cell::RefCell::new(InfoStream::default());
+    /// Set on a `-j` worker of an interaction load: its running info goes to
+    /// the load's thread, which reports it as its own
+    /// (`crate::chase`'s `run_workers`).
+    static ROUTE: std::cell::RefCell<Option<std::sync::mpsc::Sender<Routed>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The streaming state of [`RUNNING_INFO`].
+///
+/// A message is given to the sink once nothing can be put before it or take
+/// it away.  During a load, messages are only appended (deduplicated as they
+/// are reported, [`CHASED`]), never removed; what can still change is
+///
+/// * an import's warning report, inserted at the position its
+///   `crate::imports::ReportEvent` was noted at once the cone is checked
+///   ([`insert_running_reports`]): each event that may insert one holds back
+///   every message from its position on ([`InfoStream::blockers`]) until it is
+///   known to insert nothing ([`stream_unblock`]) or the load ends;
+/// * the main file's parser warnings, whose highlighting a load that stops
+///   on a scope error prints ahead of all its running info
+///   (`Session::cmd_load`): a load with any holds everything back
+///   ([`stream_hold_all`]).
+///
+/// What is held back goes out with the load's answer, in the answer's
+/// order, so the transcript is the same either way.
+#[derive(Default)]
+struct InfoStream {
+    /// How many [`RUNNING_INFO`] messages, from the start, the sink has
+    /// been given.
+    emitted: usize,
+    /// The positions (as [`running_info_len`]) of the report events that may
+    /// still insert a report there: with its module, a checked module's
+    /// (which [`stream_unblock`] may settle early); without, one settled
+    /// only at the end of the load.
+    blockers: Vec<(usize, Option<String>)>,
+    hold_all: bool,
+    /// [`set_stream_report_words`].
+    report_words: Option<Vec<String>>,
+}
+
+/// Give the sink every message whose place is final ([`InfoStream`]).
+fn stream_running_info() {
+    let Some(mut sink) = SINK.with(|s| s.borrow_mut().take()) else { return };
+    loop {
+        let next = STREAM.with(|s| {
+            let s = s.borrow();
+            if s.hold_all {
+                return None;
+            }
+            let limit = s.blockers.iter().map(|(p, _)| *p).min().unwrap_or(usize::MAX);
+            if s.emitted >= limit {
+                return None;
+            }
+            RUNNING_INFO.with(|r| r.borrow().get(s.emitted).cloned())
+        });
+        let Some((level, msg, kind)) = next else { break };
+        STREAM.with(|s| s.borrow_mut().emitted += 1);
+        sink(level, &msg, kind);
+    }
+    SINK.with(|s| *s.borrow_mut() = Some(sink));
+}
+
+/// Run `f` (an interaction load's main run) with its running info streamed
+/// to `sink` as it becomes final.  The sink is uninstalled afterwards, also
+/// when `f` panics.
+pub fn with_running_info_sink<R>(sink: RunningInfoSink, f: impl FnOnce() -> R) -> R {
+    struct Uninstall;
+    impl Drop for Uninstall {
+        fn drop(&mut self) {
+            SINK.with(|s| s.borrow_mut().take());
+        }
+    }
+    let _guard = Uninstall;
+    SINK.with(|s| *s.borrow_mut() = Some(sink));
+    stream_running_info();
+    f()
+}
+
+/// A report event at `pos` (the [`running_info_len`] when it was noted) may
+/// insert a report there: hold back every message from `pos` on
+/// ([`InfoStream`]).  `checked` is the module of a `ReportEvent::Checked`,
+/// which [`stream_unblock`] may settle before the load ends.
+pub fn stream_block(pos: usize, checked: Option<&str>) {
+    STREAM.with(|s| s.borrow_mut().blockers.push((pos, checked.map(str::to_owned))));
+}
+
+/// The `-W` words of the load's command line, which an import's report is
+/// rendered under ([`stream_report_words`]).
+pub fn set_stream_report_words(words: Vec<String>) {
+    STREAM.with(|s| s.borrow_mut().report_words = Some(words));
+}
+
+/// The command line's `-W` words, when the report event of the checked
+/// module `module` holds running info back; `None` otherwise, and outside an
+/// interaction load.
+pub fn stream_report_words(module: &str) -> Option<Vec<String>> {
+    STREAM.with(|s| {
+        let s = s.borrow();
+        s.blockers.iter().any(|(_, m)| m.as_deref() == Some(module)).then(|| s.report_words.clone()).flatten()
+    })
+}
+
+/// The checked module `module` reports nothing: release what its report
+/// event held back.
+pub fn stream_unblock(module: &str) {
+    let found = STREAM.with(|s| {
+        let mut s = s.borrow_mut();
+        let before = s.blockers.len();
+        s.blockers.retain(|(_, m)| m.as_deref() != Some(module));
+        before != s.blockers.len()
+    });
+    if found {
+        stream_running_info();
+    }
+}
+
+/// Hold back all of the load's running info ([`InfoStream::hold_all`]).
+pub fn stream_hold_all() {
+    STREAM.with(|s| s.borrow_mut().hold_all = true);
+}
+
+/// Send this thread's running info to `route` ([`ROUTE`]); `None` stops.
+pub fn route_running_info(route: Option<std::sync::mpsc::Sender<Routed>>) {
+    ROUTE.with(|r| *r.borrow_mut() = route);
+}
+
+/// Report `msg` through this thread's [`ROUTE`]; `false`, and nothing
+/// done, when it has none.
+pub fn route_report(level: u32, msg: &str, kind: InfoKind) -> bool {
+    ROUTE.with(|r| match r.borrow().as_ref() {
+        Some(tx) => {
+            let _ = tx.send((level, msg.to_owned(), kind));
+            true
+        }
+        None => false,
+    })
+}
+
+/// Report a message a `-j` worker routed here, as this load's own.
+pub fn push_running_info(level: u32, msg: String, kind: InfoKind) {
+    RUNNING_INFO.with(|r| r.borrow_mut().push((level, msg, kind)));
+    stream_running_info();
 }
 
 /// How many running-info messages the load in progress has reported so far:
@@ -684,6 +848,9 @@ pub fn running_info_kinds() -> Vec<InfoKind> {
 /// ([`running_info_len`]) it had when upstream prints it.  `reports` is in
 /// printing order, and positions never decrease along it.
 pub fn insert_running_reports(reports: Vec<(usize, String)>) {
+    // The messages from each inserting event's position on were held back
+    // ([`InfoStream`]): none goes before one already streamed.
+    debug_assert!(reports.iter().all(|(p, _)| *p >= STREAM.with(|s| s.borrow().emitted)));
     RUNNING_INFO.with(|r| {
         let old = std::mem::take(&mut *r.borrow_mut());
         let mut out = Vec::with_capacity(old.len() + reports.len());
@@ -697,11 +864,15 @@ pub fn insert_running_reports(reports: Vec<(usize, String)>) {
         out.extend(reports.map(|(_, msg)| (1, msg, InfoKind::Report)));
         *r.borrow_mut() = out;
     });
+    // Every event is settled.
+    STREAM.with(|s| s.borrow_mut().blockers.clear());
+    stream_running_info();
 }
 
 /// Report `msg` now, as a level-1 [`InfoKind::Report`].
 pub fn push_running_report(msg: String) {
     RUNNING_INFO.with(|r| r.borrow_mut().push((1, msg, InfoKind::Report)));
+    stream_running_info();
 }
 
 /// `alwaysReportSLn key level msg` (TypeChecking/Monad/Debug.hs:253): the
@@ -720,8 +891,12 @@ fn report_running(inv: &Invocation, key: &[&str], level: u32, msg: String, kind:
     if TRACE_SUPPRESSED.with(std::cell::Cell::get) || level > verbosity_at(inv, key) {
         return;
     }
+    // A `-j` worker of an interaction load: the load's thread reports it.
+    if route_report(level, &msg, kind) {
+        return;
+    }
     if inv.ragda.interaction_load {
-        RUNNING_INFO.with(|r| r.borrow_mut().push((level, msg, kind)));
+        push_running_info(level, msg, kind);
     } else if inv.ragda.dump.is_none() {
         use std::io::Write;
         let out = std::io::stdout();
@@ -994,6 +1169,49 @@ mod tests {
             chase_msg(&i, "Checking", "M", Some("/d/M.agda"), 0);
             assert!(take_running_info().is_empty());
         }
+    }
+
+    /// The sink gets each message once its place is final: up to a report
+    /// event that may insert before it, until the event is settled; the
+    /// inserted report in its place; nothing under `hold_all`; and the
+    /// answer still holds every message.
+    #[test]
+    fn running_info_streams_what_is_final_in_order() {
+        let _ = take_running_info();
+        let got: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let log = got.clone();
+        let mut i = inv(&[]);
+        i.ragda.interaction_load = true;
+        let all = with_running_info_sink(Box::new(move |_, m, _| log.borrow_mut().push(m.to_owned())), || {
+            chase_msg(&i, "Checking", "M", Some("/d/M.agda"), 0);
+            chase_msg(&i, "Checking", "A", Some("/d/A.agda"), 1);
+            // A's report event, then B's, then one that settles only at the
+            // end (a read interface's).
+            stream_block(running_info_len(), Some("A"));
+            chase_msg(&i, "Checking", "B", Some("/d/B.agda"), 1);
+            stream_block(running_info_len(), Some("B"));
+            chase_msg(&i, "Checking", "C", Some("/d/C.agda"), 1);
+            stream_block(running_info_len(), None);
+            chase_msg(&i, "Checking", "D", Some("/d/D.agda"), 1);
+            assert_eq!(*got.borrow(), vec!["Checking M (/d/M.agda).", " Checking A (/d/A.agda)."]);
+            stream_unblock("B");
+            assert_eq!(got.borrow().len(), 2, "A's event still holds B back");
+            stream_unblock("A");
+            assert_eq!(got.borrow().len(), 4, "up to the unsettled event: {:?}", got.borrow());
+            insert_running_reports(vec![(4, "\nreport".to_owned())]);
+            assert_eq!(got.borrow().len(), 6, "{:?}", got.borrow());
+            assert_eq!(got.borrow()[4], "\nreport");
+            stream_hold_all();
+            chase_msg(&i, "Checking", "E", Some("/d/E.agda"), 1);
+            assert_eq!(got.borrow().len(), 6);
+            take_running_info()
+        });
+        assert_eq!(all.len(), 7);
+        assert_eq!(all.iter().take(6).map(|(_, m)| m.clone()).collect::<Vec<_>>(), *got.borrow());
+        // Uninstalled: a later report goes nowhere but the buffer.
+        chase_msg(&{ let mut j = inv(&[]); j.ragda.interaction_load = true; j }, "Checking", "Z", None, 0);
+        assert_eq!(got.borrow().len(), 6);
+        let _ = take_running_info();
     }
 
     #[test]

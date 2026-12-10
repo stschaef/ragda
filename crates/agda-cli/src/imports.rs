@@ -3368,7 +3368,18 @@ impl FileImports {
         // (`getDecodedModule`), which reports nothing.  An interface whose
         // report does not read is `readInterface`'s failure, which reports
         // nothing either, and is not used below.
-        if ctx.inv.ragda.interaction_load && !self.probe_only && !decoded_source(abs.as_path(), text_hash) {
+        // Nor for an image a `-j` worker of this load wrote and reported
+        // (`crate::chase::report_of`): upstream the main module finds that
+        // module in the workers' `DecodedModules` (`loadDecodedModule`).
+        #[cfg(all(feature = "typecheck", feature = "warnings", feature = "pragma-options"))]
+        let reported_by_worker = ser::image_id(&bytes).ok().is_some_and(|id| crate::chase::report_of(id).is_some());
+        #[cfg(not(all(feature = "typecheck", feature = "warnings", feature = "pragma-options")))]
+        let reported_by_worker = false;
+        if ctx.inv.ragda.interaction_load
+            && !self.probe_only
+            && !reported_by_worker
+            && !decoded_source(abs.as_path(), text_hash)
+        {
             let report = match ser::verified_report_section(&bytes) {
                 Ok(None) => Some(Vec::new()),
                 Ok(Some(body)) => crate::warnings::decode_report(body),
@@ -4066,6 +4077,18 @@ fn source_key(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// This thread's [`DECODED_SOURCES`], for the `-j` workers of an interaction
+/// load, which run on other threads ([`decoded_in`]).
+pub fn decoded_sources() -> std::collections::HashSet<(PathBuf, u64)> {
+    DECODED_SOURCES.with(|d| d.borrow().clone())
+}
+
+/// Whether `set` ([`decoded_sources`]) holds the module at `path`, read
+/// with `hashText` `text_hash`, decoded.
+pub fn decoded_in(set: &std::collections::HashSet<(PathBuf, u64)>, path: &Path, text_hash: u64) -> bool {
+    !set.is_empty() && set.contains(&(source_key(path), text_hash))
+}
+
 /// `storeDecodedModule`, as [`DECODED_SOURCES`] records it.
 pub fn store_decoded_source(path: &Path, text_hash: u64) {
     DECODED_SOURCES.with(|d| d.borrow_mut().insert((source_key(path), text_hash)));
@@ -4116,9 +4139,23 @@ fn note_report_event(ev: ReportEvent) {
             | (ReportEvent::Checked { name: a }, ReportEvent::Checked { name: b }) => a == b,
             _ => false,
         });
-        if !dup {
-            e.push((pos, ev));
+        if dup {
+            return;
         }
+        // Until it is known to insert no report, the event holds back the
+        // load's running info from `pos` on (`crate::InfoStream`).  A read
+        // interface's report is known now; a checked module's once its
+        // check is done ([`crate::typecheck`]'s cone check), or at the end.
+        match &ev {
+            ReportEvent::Read { name, report } => {
+                let key = agda_syntax::top_level_module_name::hash_dotted_module_name(name).0;
+                if !matches!(crate::warnings::report_message(report, key), Ok(None)) {
+                    crate::stream_block(pos, None);
+                }
+            }
+            ReportEvent::Checked { name } => crate::stream_block(pos, Some(name)),
+        }
+        e.push((pos, ev));
     });
 }
 
