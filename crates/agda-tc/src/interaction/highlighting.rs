@@ -278,10 +278,26 @@ pub fn store_disambiguated_projection(tc: &mut Tc<'_>, q: &QName) {
 pub fn compute_unsolved_info(
     st: &crate::monad::state::TCState,
 ) -> Result<Vec<(Range, Aspects)>, String> {
+    compute_unsolved_info_solving(st, None)
+}
+
+/// [`compute_unsolved_info`] after `removeInteractionPoint` of the point
+/// whose meta is `solved`: that point is no longer one of
+/// `getInteractionMetas` (`ipSolved` filters it out), so its meta, still
+/// open, is highlighted as an unsolved meta.  `give_gen` does this before
+/// parsing the given string, and a command that fails after it is reported
+/// in that state (`catchError_` keeps the failing state for `handleErr`).
+pub fn compute_unsolved_info_solving(
+    st: &crate::monad::state::TCState,
+    solved: Option<agda_syntax::common::MetaId>,
+) -> Result<Vec<(Range, Aspects)>, String> {
     use crate::monad::base::MetaInstantiation as MI;
     use crate::monad::state::Constraint as C;
     let base = st.display.as_deref().map_or(0, |d| d.meta_base);
-    let iis = super::goals::interaction_metas(st);
+    let mut iis = super::goals::interaction_metas(st);
+    if let Some(m) = solved {
+        iis.remove(&m);
+    }
     let meta_range = |m: agda_syntax::common::MetaId| -> Result<Range, String> {
         let rid = st.meta(m).info.range;
         if rid.is_unknown() {

@@ -1210,9 +1210,27 @@ fn record_module_assignment(
 /// stay unmatched for it.
 pub fn to_abstract_expr(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
     sm.unrecorded_frames += 1;
+    // `ScopeM::record_expr_frames`: this node's frame, kept for the error
+    // path.
+    let frame = sm.record_expr_frames.then(|| e.clone());
     // Recursive on the expression's nesting: grow the stack on demand
     // (`agda_utils::stack`).
-    let e = agda_utils::stack::ensure_sufficient_stack(|| to_abstract_expr_(sm, e))?;
+    let e = agda_utils::stack::ensure_sufficient_stack(|| to_abstract_expr_(sm, e));
+    let e = match (e, frame) {
+        (Ok(e), _) => e,
+        (Err(err), Some(x)) => {
+            // The innermost frame wins: claim the error only when no inner
+            // expression frame did, and no inner frame of another kind.
+            let claimed = sm.expr_error_frame.as_ref().is_some_and(|(e0, _, _)| *e0 == err)
+                || sm.expr_frame_poison.as_ref() == Some(&err);
+            if !claimed {
+                let r = x.range();
+                sm.expr_error_frame = Some((err.clone(), Box::new(x), r));
+            }
+            return Err(err);
+        }
+        (Err(err), None) => return Err(err),
+    };
     sm.unrecorded_frames -= 1;
     Ok(sm.annotate_expr(e))
 }
@@ -2068,11 +2086,22 @@ fn to_abstract_argument(
                 Box::new(e.thing.thing.clone()),
             ));
         }
+        // `toAbstractIdent ex $ fail InvalidDottedExpression`: both under
+        // `traceCall (ScopeCheckExpr ex)`, the dot's body.
         let y = match inner.as_ref() {
-            c::Expr::Ident(x) => old_qname(sm, x, None)?,
-            c::Expr::KnownIdent(_, x) => old_qname(sm, x, None)?,
+            c::Expr::Ident(x) => old_qname(sm, x, None),
+            c::Expr::KnownIdent(_, x) => old_qname(sm, x, None),
             // `r (.proj)`, issue #7954: parentheses are not an identifier.
-            _ => return Err(ScopeError::InvalidDottedExpression(r)),
+            _ => Err(ScopeError::InvalidDottedExpression(r.clone())),
+        };
+        let y = match y {
+            Ok(y) => y,
+            Err(err) => {
+                if sm.record_expr_frames {
+                    sm.expr_error_frame = Some((err.clone(), inner.clone(), inner.range()));
+                }
+                return Err(err);
+            }
         };
         let dot = a::Expr::Dot(Box::new(a::expr::Dot {
             info: ExprInfo::new(r),
@@ -3592,6 +3621,29 @@ fn has_expanded_ellipsis(core: &c::LHSCore) -> crate::common::ExpandedEllipsis {
 
 /// `toAbstract :: C.Clause -> ScopeM A.Clause` for one clause of a `FunDef`.
 fn to_abstract_clause(
+    sm: &mut ScopeM<'_>,
+    top: &QName,
+    cl: crate::concrete::definitions::types::Clause,
+) -> ScopeResult<a::Clause> {
+    let r = to_abstract_clause_(sm, top, cl);
+    poison_unclaimed(sm, r)
+}
+
+/// [`ScopeM::record_expr_frames`]: an error leaving a bracket whose
+/// innermost frame upstream is not an expression's (a declaration, a clause's
+/// left-hand side) and that no expression inside claimed.
+fn poison_unclaimed<A>(sm: &mut ScopeM<'_>, r: ScopeResult<A>) -> ScopeResult<A> {
+    if let Err(e) = &r {
+        if sm.record_expr_frames
+            && !sm.expr_error_frame.as_ref().is_some_and(|(e0, _, _)| e0 == e)
+        {
+            sm.expr_frame_poison = Some(e.clone());
+        }
+    }
+    r
+}
+
+fn to_abstract_clause_(
     sm: &mut ScopeM<'_>,
     top: &QName,
     cl: crate::concrete::definitions::types::Clause,
@@ -5636,6 +5688,7 @@ fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declara
             sm.unrecorded_frames = saved_unrecorded;
             Ok(sm.annotate_decls(ds))
         }
+        Err(e) if sm.record_expr_frames => poison_unclaimed(sm, Err(e)),
         Err(mut e) => {
             // The innermost frame was an identifier this error came up
             // through (see `note_ident_error`): that frame, and its range as

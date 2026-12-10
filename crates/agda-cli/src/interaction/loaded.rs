@@ -18,12 +18,17 @@
 //!
 //! # What refuses
 //!
-//! Every error path: a parse error, a scope error, a type error, "Cannot
-//! refine".  Upstream reports each as an Agda error, and rendering those
-//! faithfully needs the error printer the batch path does not have either; a
-//! refusal is "cannot say", never a different message.  A failed command
-//! leaves the module exactly as it was, as `handleCommand`'s state restore
-//! does.
+//! Most error paths: a parse error, a type error.  Upstream reports each as
+//! an Agda error, and rendering those faithfully needs the error printer the
+//! batch path does not have either; a refusal is "cannot say", never a
+//! different message.  A failed command leaves the module exactly as it was,
+//! as `handleCommand`'s state restore does.
+//!
+//! The scope errors of a typed-in expression are rendered when their message
+//! is known to be upstream's ([`expr_scope_error`]): with the innermost
+//! `when scope checking e` frame (`ScopeM::record_expr_frames`) and
+//! `handleErr`'s highlighting ([`scope_error_failure`]).  The others refuse,
+//! naming the error.
 
 use agda_driver::interaction::interaction_top::{
     CommandFailure, GiveOutcome, GoalQuery, GoalTypeAux, LoadedModule, TopQuery,
@@ -48,6 +53,10 @@ pub struct Loaded {
     give_hl: Option<GiveHlContext>,
     /// [`LoadedModule::set_give_highlighting`].
     give_hl_on: bool,
+    /// The names of the defined functions a `BUILTIN` pragma binds, which
+    /// upstream's scope checker `rebindName`s at the builtin's kind and this
+    /// port's does not (see [`why_in_scope_doc`]).
+    builtin_defs: Vec<agda_syntax::abstract_syntax::name::NameId>,
 }
 
 /// The part of the load's [`agda_tc::interaction::highlighting::HighlightLog`]
@@ -73,34 +82,154 @@ impl Loaded {
             state.print.def_site_files =
                 give_hl.as_ref().map(|c| std::rc::Rc::new(c.file_modules.clone()));
         }
+        let builtin_defs = builtin_defs(&mut state.st);
         Loaded {
             state,
             warned,
             give_hl,
             give_hl_on: false,
+            builtin_defs,
         }
     }
 }
 
-/// `NotInScope x`, raised by `toAbstract` on an expression that is the bare
-/// identifier `x`: upstream's message is `prettyNotInScopeNames` (`Not in
-/// scope: x at r`), under the `ScopeCheckExpr x` frame `toAbstract` pushes at
-/// every expression node, so the trail is `when scope checking x`.
-/// `location` is the rendered range of `x`.
-fn not_in_scope_error(
-    sm: &agda_syntax::scope::monad::ScopeM<'_>,
-    q: &agda_syntax::concrete::QName,
-    location: String,
-) -> CommandFailure {
-    let body = agda_syntax::scope::monad::not_in_scope_message(sm, q);
-    let call = agda_syntax::scope::monad::ScopeCall::Expr(Box::new(
-        agda_syntax::concrete::Expr::Ident(Box::new(q.clone())),
-    ));
-    let d = crate::report::Diagnostic::new(crate::report::Location::File(location), "NotInScope", body)
-        .with_context(Some(call.to_string()));
-    let message = d.to_string();
-    let jump_to = crate::interaction::jump_target(&message);
-    CommandFailure::Error { message, jump_to }
+/// [`Loaded::builtin_defs`]: the names the `BUILTIN` pragmas bound to a
+/// definition.
+fn builtin_defs(st: &mut agda_tc::monad::state::TCState) -> Vec<agda_syntax::abstract_syntax::name::NameId> {
+    let ts: Vec<agda_tc::syntax_internal::TermId> = st
+        .builtins()
+        .all_bindings()
+        .filter_map(|b| match b {
+            agda_tc::monad::builtin::Builtin::Builtin(t) => Some(t.get()),
+            _ => None,
+        })
+        .collect();
+    let mut bound = Vec::new();
+    for t in ts {
+        if let agda_tc::syntax_internal::Term::Def(q, _) = st.terms.view(t) {
+            bound.push(st.terms.qname(q).name.id);
+        }
+    }
+    bound
+}
+
+/// `explainWhyInScope (WhyInScopeData y _ v xs ms)` (`Errors.hs:2181`), for
+/// a `y` that is in scope (`v`, `xs` or `ms` not empty).
+fn why_in_scope_doc(
+    ys: &str,
+    v: Option<&agda_syntax::scope::base::LocalVar>,
+    xs: &[agda_syntax::abstract_syntax::name::AbstractName],
+    ms: &[agda_syntax::abstract_syntax::name::AbstractModule],
+    builtin_defs: &[agda_syntax::abstract_syntax::name::NameId],
+) -> Result<agda_syntax::common::pretty::Doc, String> {
+    use agda_syntax::abstract_syntax::name::{AbstractModule, AbstractName, KindOfName, WhyInScope};
+    use agda_syntax::common::pretty::{nest, sep, text, vcat, Doc};
+    // Upstream's `BUILTIN` pragma `rebindName`s a defined name at the
+    // builtin's kind when that is `PrimName` or `AxiomName` (pr #4574,
+    // `ConcreteToAbstract.hs:3183`), which this port's scope checker
+    // does not, so a function a `BUILTIN` binds (`_+_`, NATPLUS) would
+    // be called a "defined name" where agda says "primitive function".
+    if xs.iter().any(|a| {
+        matches!(a.kind, KindOfName::FunName | KindOfName::OtherDefName) && builtin_defs.contains(&a.name.name.id)
+    }) {
+        return Err("a name a BUILTIN pragma binds (the scope checker's \
+             rebindName at the builtin's kind is not ported)"
+            .to_owned());
+    }
+    // `prettyTCM r` of a range.
+    let range = |r: &agda_syntax::position::Range| -> Result<Doc, String> {
+        crate::report::src_range(r)
+            .map(|sr| text(sr.to_string()))
+            .ok_or_else(|| "a name whose binding site has no range".to_owned())
+    };
+    let p_kind = |k: KindOfName| match k {
+        KindOfName::ConName => "constructor",
+        KindOfName::CoConName => "coinductive constructor",
+        KindOfName::FldName => "record field",
+        KindOfName::PatternSynName => "pattern synonym",
+        KindOfName::GeneralizeName => "generalizable variable",
+        KindOfName::DisallowedGeneralizeName => "generalizable variable from let open",
+        KindOfName::MacroName => "macro name",
+        KindOfName::QuotableName => "quotable name",
+        KindOfName::DataName => "data type",
+        KindOfName::RecName => "record type",
+        KindOfName::AxiomName => "postulate",
+        KindOfName::PrimName => "primitive function",
+        KindOfName::FunName | KindOfName::OtherDefName => "defined name",
+    };
+    // `pWhy r w`, iteratively: each step is a line above the rest.
+    let p_why = |r: &agda_syntax::position::Range, w: &WhyInScope| -> Result<Doc, String> {
+        let mut lines: Vec<Doc> = Vec::new();
+        let mut cur = w;
+        loop {
+            match cur {
+                WhyInScope::Defined => {
+                    lines.push(text("- its definition at").beside_sp(range(r)?));
+                    break;
+                }
+                // `pWhy r (Opened (C.QName x) w) | isNoName x = pWhy r w`.
+                WhyInScope::Opened(agda_syntax::concrete::name::QName::QName(x), w)
+                    if agda_syntax::concrete::name::IsNoName::is_no_name(x) =>
+                {
+                    cur = w;
+                }
+                WhyInScope::Opened(m, w) | WhyInScope::Applied(m, w) => {
+                    let what = if matches!(cur, WhyInScope::Opened(..)) {
+                        "- the opening of"
+                    } else {
+                        "- the application of"
+                    };
+                    let mr = agda_syntax::position::HasRange::range(m);
+                    lines.push(
+                        text(what)
+                            .beside_sp(text(m.to_string()))
+                            .beside_sp(text("at"))
+                            .beside_sp(range(&mr)?),
+                    );
+                    cur = w;
+                }
+            }
+        }
+        // `a $$ b $$ …`.
+        let mut it = lines.into_iter().rev();
+        let mut d = it.next().unwrap_or_else(agda_syntax::common::pretty::empty);
+        for l in it {
+            d = l.above(d);
+        }
+        Ok(d)
+    };
+    let p_name = |a: &AbstractName| -> Result<Doc, String> {
+        let head = sep([
+            text("* a").beside_sp(text(p_kind(a.kind))).beside_sp(text(a.name.to_string())),
+            nest(2, text("brought into scope by")),
+        ]);
+        Ok(head.above(nest(2, p_why(&a.name.name.binding_site, &a.lineage)?)))
+    };
+    let p_mod = |a: &AbstractModule| -> Result<Doc, String> {
+        let head = sep([
+            text("* a module").beside_sp(text(a.name.to_string())),
+            nest(2, text("brought into scope by")),
+        ]);
+        let r = agda_syntax::position::HasRange::range(&a.name);
+        Ok(head.above(nest(2, p_why(&r, &a.lineage)?)))
+    };
+    let names = |vs: &[AbstractName]| -> Result<Doc, String> {
+        Ok(vcat(vs.iter().map(p_name).collect::<Result<Vec<_>, _>>()?))
+    };
+    let variable = match v {
+        None => names(xs)?,
+        Some(x) => {
+            let as_var = text("* a variable bound at").beside_sp(range(&x.var.binding_site)?);
+            if xs.is_empty() {
+                as_var
+            } else {
+                let shadowing = if x.shadowed_by.is_empty() { "shadowing" } else { "in conflict with" };
+                vcat([sep([as_var, nest(2, text(shadowing))]), nest(2, names(xs)?)])
+            }
+        }
+    };
+    let modules = vcat(ms.iter().map(p_mod).collect::<Result<Vec<_>, _>>()?);
+    Ok(vcat([text(format!("{ys} is in scope as")), nest(2, vcat([variable, modules]))]))
 }
 
 /// The answer of `moduleContents`, or its `ShouldBeRecordType` error
@@ -131,7 +260,7 @@ fn module_contents_result(
                 .with_context(Some("when retrieving the contents of a module".to_owned()));
             let message = d.to_string();
             let jump_to = crate::interaction::jump_target(&message);
-            Err(CommandFailure::Error { message, jump_to })
+            Err(CommandFailure::Error { message, jump_to, highlighting: None })
         }
         Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => Err(refuse(why)),
         Err(e) => Err(refuse(format!(
@@ -143,6 +272,238 @@ fn module_contents_result(
 
 fn refuse(why: impl Into<String>) -> CommandFailure {
     CommandFailure::Unimplemented(why.into())
+}
+
+/// A command whose expression's scope check raised warnings: upstream prints
+/// each one's `highlightWarning` as it is raised and, for a give, lists it
+/// with the goals; neither is rendered here.
+fn warned_refusal(what: &str, ws: &[agda_syntax::scope::monad::ScopeWarning]) -> CommandFailure {
+    let mut names: Vec<&str> = ws.iter().map(|w| crate::warnings::named(w).name).collect();
+    names.dedup();
+    refuse(format!(
+        "{what} an expression whose scope check raised a warning ({}; its highlighting and listing are not rendered)",
+        names.join(", ")
+    ))
+}
+
+/// A range as the header of an error prints it: `FILE:RANGE`, or, for an
+/// expression parsed with no file (`parseExpr noRange`), the bare interval.
+fn error_location(r: &Range) -> Option<String> {
+    if let Some(sr) = crate::report::src_range(r) {
+        return Some(sr.to_string());
+    }
+    let ivs = r.intervals();
+    let (a, b) = (ivs.first()?, ivs.last()?);
+    let sr = crate::report::SrcRange {
+        file: String::new(),
+        start: crate::report::LineCol::new(a.start.line, a.start.col),
+        end: crate::report::LineCol::new(b.end.line, b.end.col),
+    };
+    Some(sr.to_string().trim_start_matches(':').to_owned())
+}
+
+/// The scope errors whose rendering here is upstream's, body and range:
+/// each checked against `agda` 2.9.0 on expressions typed into holes and at
+/// the top level.  `NotInScope` is handled on its own (its body is
+/// `prettyNotInScopeNames`, computed from the scope).
+fn expr_scope_error_rendered(e: &agda_syntax::scope::monad::ScopeError) -> bool {
+    use agda_syntax::concrete::operators::OperatorError as OE;
+    use agda_syntax::scope::monad::ScopeError as SE;
+    match e {
+        // The body is `render_no_parse_for_application`'s, when it has one.
+        SE::OperatorError(_, err, Some(_)) => matches!(**err, OE::NoParseForApplication(..)),
+        SE::InvalidDottedExpression(_) => true,
+        // `fwords err` (`Errors.hs:271`).
+        SE::DoNotationError(..) => true,
+        // `"Syntax error: " ++ s`.
+        SE::SyntaxError(..) => true,
+        _ => false,
+    }
+}
+
+/// `concreteToAbstract scope e` failed with `e`, inside an interaction
+/// command: the error as `handleErr` prints it, and its range, or why it
+/// is not rendered.
+///
+/// The trail is `when scope checking x` for the innermost `ScopeCheckExpr
+/// x` frame the error came up through (`toAbstract`'s `traceCall` at every
+/// expression node, `ConcreteToAbstract.hs:771/783/870`), which the scope
+/// checker recorded with [`ScopeM::record_expr_frames`]; an error whose
+/// innermost frame is not an expression's is not rendered.
+///
+/// [`ScopeM::record_expr_frames`]: agda_syntax::scope::monad::ScopeM::record_expr_frames
+fn expr_scope_error(
+    sm: &agda_syntax::scope::monad::ScopeM<'_>,
+    e: agda_syntax::scope::monad::ScopeError,
+    builtin_defs: &[agda_syntax::abstract_syntax::name::NameId],
+) -> Result<(String, Range), String> {
+    use agda_syntax::concrete::Expr as CE;
+    use agda_syntax::scope::monad::ScopeError as SE;
+    let name = crate::pipeline::scope_error_name(&e);
+    let Some((_, frame, frame_range)) = sm.expr_error_frame.as_ref().filter(|(e0, _, _)| *e0 == e) else {
+        return Err(format!("{name}, raised outside an expression's frame (its call trail is not known)"));
+    };
+    let call = agda_syntax::scope::monad::ScopeCall::Expr(frame.clone()).to_string();
+    let (range, body) = match &e {
+        // `NotInScope` is raised by `toAbstractIdent` under the identifier's
+        // own frame, at its range.
+        SE::NotInScope(q, _) => {
+            let is_frame = match &**frame {
+                CE::Ident(x) | CE::KnownIdent(_, x) => **x == *q,
+                _ => false,
+            };
+            if !is_frame {
+                return Err(format!("{name}, raised for a name that is not the expression being checked"));
+            }
+            // The body as rendered at the raise point, in the scope the
+            // error was thrown in (a lambda's variables included).
+            let body = match &e {
+                SE::NotInScope(_, Some(b)) => b.to_string(),
+                _ => agda_syntax::scope::monad::not_in_scope_message(sm, q),
+            };
+            (frame_range.clone(), body)
+        }
+        // `notAnExpression e` (`ConcreteToAbstract.hs:127`), raised by
+        // `toAbstract e` itself, under `e`'s own frame: `fsep $ pretty e :
+        // pwords "is not a valid expression."` (`Errors.hs:1037`).
+        SE::NotAnExpression(r) => {
+            if *r != agda_syntax::position::HasRange::range(&**frame) {
+                return Err(format!("{name}, raised for an expression that is not the one being checked"));
+            }
+            use agda_syntax::common::pretty::{fsep, pwords, render, Pretty};
+            let mut ds = vec![(**frame).pretty()];
+            ds.extend(pwords("is not a valid expression."));
+            (r.clone(), render(&fsep(ds)))
+        }
+        // `Errors.hs:943`:
+        //
+        // ```haskell
+        // AmbiguousName x reason -> vcat
+        //   [ fsep $ pwords "Ambiguous name" ++ [pretty x <> "."] ++
+        //            pwords "It could refer to any one of"
+        //   , nest 2 $ vcat $ fmap nameWithBinding $ ambiguousNamesInReason reason
+        //   , explainWhyInScope $ whyInScopeDataFromAmbiguousNameReason x reason
+        //   ]
+        // ```
+        //
+        // in the scope the error was thrown in; raised resolving the
+        // identifier, under its own frame.  Only two declared names
+        // (`AmbiguousDeclName`): a local variable's printed name is not
+        // rendered.
+        SE::AmbiguousName(x, reason) => {
+            use agda_syntax::common::pretty::{fsep, hang, nest, pwords, render, text, vcat};
+            use agda_syntax::scope::base::AmbiguousNameReason as R;
+            let is_frame = match &**frame {
+                CE::Ident(y) | CE::KnownIdent(_, y) => **y == *x,
+                _ => false,
+            };
+            if !is_frame {
+                return Err(format!("{name}, raised for a name that is not the expression being checked"));
+            }
+            let R::AmbiguousDeclName(ys) = &**reason else {
+                return Err(format!("{name} of a local variable (its printed name is not rendered)"));
+            };
+            let ys: Vec<agda_syntax::abstract_syntax::name::AbstractName> = ys.iter().cloned().collect();
+            // `nameWithBinding q = (prettyTCM q <+> "bound at") <?> prettyTCM
+            // (nameBindingSite q)`, `prettyTCM q` its concrete name in scope
+            // (`lookupQName AmbiguousConProjs`).
+            let mut cands = Vec::new();
+            for a in &ys {
+                let Some(c) = concrete_qname_in(&sm.scope, &a.name) else {
+                    return Err(format!("{name} of a name with no concrete name in scope"));
+                };
+                let Some(site) = crate::report::src_range(&a.name.name.binding_site) else {
+                    return Err(format!("{name} of a name whose binding site has no range"));
+                };
+                cands.push(hang(text(format!("{c} bound at")), 2, text(site.to_string())));
+            }
+            let mut head = pwords("Ambiguous name");
+            head.push(text(format!("{x}.")));
+            head.extend(pwords("It could refer to any one of"));
+            let why = why_in_scope_doc(&x.to_string(), None, &ys, &[], builtin_defs)
+                .map_err(|why| format!("{name} ({why})"))?;
+            (frame_range.clone(), render(&vcat([fsep(head), nest(2, vcat(cands)), why])))
+        }
+        // `fsep $ pwords "No module" ++ [pretty x] ++ pwords ("in scope" ++
+        // hint)` (`Errors.hs:918-941`), the hint empty unless `x` resolves
+        // to a data or record type (`tryResolveName`), which is not
+        // rendered: refused whenever such a type of that name is in scope.
+        SE::NoSuchModule(x) => {
+            use agda_syntax::abstract_syntax::name::{AbstractName, KindOfName};
+            let types = sm
+                .scope
+                .scope_lookup::<AbstractName>(x)
+                .into_iter()
+                .any(|a| matches!(a.kind, KindOfName::DataName | KindOfName::RecName));
+            if types {
+                return Err(format!("{name} of a data or record type's name (the hint is not rendered)"));
+            }
+            use agda_syntax::common::pretty::{fsep, pwords, render, text};
+            let mut ds = pwords("No module");
+            ds.push(text(x.to_string()));
+            ds.extend(pwords("in scope"));
+            (e.range(), render(&fsep(ds)))
+        }
+        e if expr_scope_error_rendered(e) => (e.range(), e.to_string()),
+        _ => return Err(format!("{name} (its message is not rendered)")),
+    };
+    if body.is_empty() {
+        return Err(format!("{name} (its message is not rendered)"));
+    }
+    let Some(loc) = error_location(&range) else {
+        return Err(format!("{name}, at no range"));
+    };
+    let d = crate::report::Diagnostic::new(crate::report::Location::File(loc), name, body).with_context(Some(call));
+    Ok((d.to_string(), range))
+}
+
+/// `lookupQName AmbiguousConProjs q` (`AbstractToConcrete.hs`) in `scope`:
+/// the first of `q`'s concrete names in scope that a local variable does not
+/// shadow, or `None` when it has none (upstream then prints the name as it
+/// stands, which is not rendered here).
+fn concrete_qname_in(
+    scope: &agda_syntax::scope::base::ScopeInfo,
+    q: &agda_syntax::abstract_syntax::name::QName,
+) -> Option<agda_syntax::concrete::name::QName> {
+    use agda_syntax::concrete::name::QName as CQ;
+    let ys = scope.inverse_scope_lookup_name_(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, q);
+    for qy in ys {
+        match &qy {
+            CQ::Qual(..) => return Some(qy),
+            CQ::QName(y) => {
+                if scope.locals.iter().any(|(c, lv)| c == y && lv.var.id != q.name.id) {
+                    continue;
+                }
+                return Some(qy);
+            }
+        }
+    }
+    None
+}
+
+/// `handleErr` of an error raised in `st` (a scope error [`expr_scope_error`]
+/// rendered, or an interaction error at a hole): the message,
+/// the jump to its range and `errorHighlighting e <> unsolved`, the unsolved
+/// metas and constraints of `st` with the meta `solved` no longer an
+/// interaction meta (`give_gen`'s `removeInteractionPoint`).
+fn scope_error_failure(
+    st: &agda_tc::monad::state::TCState,
+    message: String,
+    range: &Range,
+    solved: Option<agda_syntax::common::MetaId>,
+) -> CommandFailure {
+    let unsolved = match agda_tc::interaction::highlighting::compute_unsolved_info_solving(st, solved) {
+        Ok(u) => u,
+        Err(why) => return refuse(why),
+    };
+    let mut items = agda_tc::interaction::highlighting::error_highlighting(range, &message);
+    items.extend(unsolved);
+    let jump_to = crate::interaction::jump_target(&message);
+    CommandFailure::Error {
+        message,
+        jump_to,
+        highlighting: Some(items),
+    }
 }
 
 /// Keep the scope checker's interaction-point registry as long as the type
@@ -634,61 +995,29 @@ impl LoadedModule for Loaded {
                 resume,
                 (*s.top_scope).clone(),
             );
+            sm.record_expr_frames = true;
             let r = agda_syntax::translation::concrete_to_abstract::to_abstract_expr(&mut sm, ce);
             if !sm.warnings.is_empty() {
-                return Err(refuse("a top-level expression whose scope check warned (not rendered)"));
+                return Err(warned_refusal("a top-level command on", &sm.warnings));
             }
             if sm.interaction_points.len() != points_before {
                 return Err(refuse("a question mark in a top-level expression"));
             }
             match r {
                 Ok(ae) => ae,
-                // The scope error, as the batch path renders it; the
-                // expression was parsed with no file, so its range prints as
-                // a bare interval.
+                // `handleErr` of the scope error; the expression was parsed
+                // with no file, so its range prints as a bare interval.
                 Err(e) => {
-                    let rg = e.range();
-                    let ivs = rg.intervals();
-                    let location = match (ivs.first(), ivs.last()) {
-                        (Some(a), Some(b)) => {
-                            let sr = crate::report::SrcRange {
-                                file: String::new(),
-                                start: crate::report::LineCol::new(a.start.line, a.start.col),
-                                end: crate::report::LineCol::new(b.end.line, b.end.col),
-                            };
-                            let s = sr.to_string();
-                            crate::report::Location::File(s.trim_start_matches(':').to_owned())
-                        }
-                        _ => crate::report::Location::NoRange,
-                    };
-                    // `toAbstractIdent`'s `traceCall (ScopeCheckExpr e)`
-                    // (`ConcreteToAbstract.hs:771`): an unresolved identifier
-                    // reports `when scope checking x` for the identifier
-                    // itself, inside an application too (`s z`,
-                    // test/interaction/Issue8610).
-                    if let (agda_syntax::scope::monad::ScopeError::NotInScope(q, _), crate::report::Location::File(l)) =
-                        (&e, &location)
-                    {
-                        return Err(not_in_scope_error(&sm, q, l.clone()));
-                    }
-                    // `AmbiguousName`'s body (`Errors.hs`: the candidates
-                    // with their binding sites, then "x is in scope as …")
-                    // is not rendered: `ScopeError`'s `Display` prints only
-                    // its first sentence (test/interaction/Issue2371).
-                    if matches!(e, agda_syntax::scope::monad::ScopeError::AmbiguousName(..)) {
+                    if self.warned {
                         return Err(refuse(
-                            "a top-level expression with an ambiguous name (AmbiguousName's candidate list is not rendered)",
+                            "a top-level expression that does not scope-check in a module that warned (the warnings shown with the error are not rendered)",
                         ));
                     }
-                    let d = crate::report::Diagnostic::new(
-                        location,
-                        crate::pipeline::scope_error_name(&e),
-                        e.to_string(),
-                    )
-                    .with_context(sm.error_call.as_ref().map(ToString::to_string));
-                    return Err(CommandFailure::Error {
-                        message: d.to_string(),
-                        jump_to: None,
+                    return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
+                        Ok((message, range)) => scope_error_failure(&s.st, message, &range, None),
+                        Err(why) => refuse(format!(
+                            "a top-level expression that does not scope-check (the scope error, {why}, is not rendered)"
+                        )),
                     });
                 }
             }
@@ -992,12 +1321,14 @@ impl Loaded {
             }
         };
         let Some(head) = head else {
-            // `failure = interactionError ExpectedApplication`.
-            return self.interaction_error_at_hole(
+            // `failure = interactionError ExpectedApplication`, under
+            // `liftLocalState`: the loaded state.
+            return self.interaction_error_at_hole_(
                 ii,
                 mi,
                 "Interaction.ExpectedApplication",
                 &agda_syntax::common::pretty::fwords("Expected an argument of the form f e1 e2 .. en"),
+                Some(None),
             );
         };
         // `args <- mapM (fmap deepUnscope . concreteToAbstract_) cargs`.
@@ -1009,13 +1340,25 @@ impl Loaded {
         {
             let mut no_imports = agda_syntax::scope::monad::NoImports;
             let mut sm = agda_syntax::scope::monad::ScopeM::resume(&mut no_imports, resume, (*scope).clone());
+            sm.record_expr_frames = true;
             for a in args {
                 let e = match agda_syntax::translation::concrete_to_abstract::to_abstract_expr(&mut sm, a.thing.thing) {
                     Ok(e) => e,
-                    Err(_) => {
-                        return Err(refuse(
-                            "a helper function whose argument does not scope-check (the scope error is not rendered)",
-                        ))
+                    Err(e) => {
+                        // `handleErr`, after `liftLocalState`: the hole is
+                        // still open.  A warning raised before the error is
+                        // shown with it.
+                        if !sm.warnings.is_empty() || self.warned {
+                            return Err(refuse(
+                                "a helper function whose argument does not scope-check, with warnings (the warnings shown with the error are not rendered)",
+                            ));
+                        }
+                        return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
+                            Ok((message, range)) => scope_error_failure(st, message, &range, None),
+                            Err(why) => refuse(format!(
+                                "a helper function whose argument does not scope-check (the scope error, {why}, is not rendered)"
+                            )),
+                        });
                     }
                 };
                 aargs.push(agda_syntax::common::Arg::new(
@@ -1024,7 +1367,7 @@ impl Loaded {
                 ));
             }
             if !sm.warnings.is_empty() {
-                return Err(refuse("a helper function whose arguments' scope check warned (not rendered)"));
+                return Err(warned_refusal("a helper function for", &sm.warnings));
             }
             if sm.interaction_points.len() != points_before {
                 return Err(refuse("a helper function with a hole in an argument"));
@@ -1081,6 +1424,21 @@ impl Loaded {
         name: &str,
         msg: &agda_syntax::common::pretty::Doc,
     ) -> Result<T, CommandFailure> {
+        self.interaction_error_at_hole_(ii, mi, name, msg, None)
+    }
+
+    /// [`Loaded::interaction_error_at_hole`]; `hl`: `handleErr`'s
+    /// highlighting, `errorHighlighting e <> unsolved` in the loaded state,
+    /// with `Some(m)` the meta of a point `give_gen` already removed
+    /// (`None`: the response carries none, as before).
+    fn interaction_error_at_hole_<T>(
+        &mut self,
+        ii: InteractionId,
+        mi: agda_syntax::common::MetaId,
+        name: &str,
+        msg: &agda_syntax::common::pretty::Doc,
+        hl: Option<Option<agda_syntax::common::MetaId>>,
+    ) -> Result<T, CommandFailure> {
         use agda_syntax::common::pretty::{fsep, hsep, pwords, render, text, vcat};
         let s = &mut self.state;
         let Ok(tii) = u32::try_from(ii.0) else {
@@ -1131,8 +1489,11 @@ impl Loaded {
             fsep(call),
         ]);
         let message = render(&doc);
+        if let Some(solved) = hl {
+            return Err(scope_error_failure(&s.st, message, &r, solved));
+        }
         let jump_to = crate::interaction::jump_target(&message);
-        Err(CommandFailure::Error { message, jump_to })
+        Err(CommandFailure::Error { message, jump_to, highlighting: None })
     }
 
     /// `syncInteractionRange ii rng` after a command succeeded: a given
@@ -1179,6 +1540,7 @@ impl Loaded {
             return Err(CommandFailure::Error {
                 message: format!("error: [Interaction.NoActionForInteractionPoint]\n{}", render(&body)),
                 jump_to: None,
+                highlighting: None,
             });
         };
         Ok((tii, mi))
@@ -1243,9 +1605,8 @@ impl Loaded {
         scope: &agda_syntax::scope::base::ScopeInfo,
         y: agda_syntax::concrete::name::QName,
     ) -> Result<String, CommandFailure> {
-        use agda_syntax::abstract_syntax::name::{AbstractModule, AbstractName, KindOfName, WhyInScope};
-        use agda_syntax::common::pretty::{nest, render, sep, text, vcat, Doc};
-        let st = &mut self.state.st;
+        use agda_syntax::abstract_syntax::name::{AbstractModule, AbstractName};
+        use agda_syntax::common::pretty::render;
         let ys = y.to_string();
         // `lookup x $ map (first C.QName) $ scope ^. scopeLocals`.
         let v = match &y {
@@ -1259,129 +1620,8 @@ impl Loaded {
         if v.is_none() && xs.is_empty() && ms.is_empty() {
             return Ok(format!("{ys}\0{ys} is not in scope."));
         }
-        // Upstream's `BUILTIN` pragma `rebindName`s a defined name at the
-        // builtin's kind when that is `PrimName` or `AxiomName` (pr #4574,
-        // `ConcreteToAbstract.hs:3183`), which this port's scope checker
-        // does not, so a function a `BUILTIN` binds (`_+_`, NATPLUS) would
-        // be called a "defined name" where agda says "primitive function".
-        {
-            let mut bound: Vec<agda_syntax::abstract_syntax::name::NameId> = Vec::new();
-            let ts: Vec<agda_tc::syntax_internal::TermId> = st
-                .builtins()
-                .all_bindings()
-                .filter_map(|b| match b {
-                    agda_tc::monad::builtin::Builtin::Builtin(t) => Some(t.get()),
-                    _ => None,
-                })
-                .collect();
-            for t in ts {
-                if let agda_tc::syntax_internal::Term::Def(q, _) = st.terms.view(t) {
-                    bound.push(st.terms.qname(q).name.id);
-                }
-            }
-            if xs.iter().any(|a| {
-                matches!(a.kind, KindOfName::FunName | KindOfName::OtherDefName) && bound.contains(&a.name.name.id)
-            }) {
-                return Err(refuse(
-                    "Cmd_why_in_scope of a name a BUILTIN pragma binds (the scope checker's \
-                     rebindName at the builtin's kind is not ported)",
-                ));
-            }
-        }
-        // `prettyTCM r` of a range.
-        let range = |r: &agda_syntax::position::Range| -> Result<Doc, CommandFailure> {
-            crate::report::src_range(r)
-                .map(|sr| text(sr.to_string()))
-                .ok_or_else(|| refuse("Cmd_why_in_scope: a name whose binding site has no range"))
-        };
-        let p_kind = |k: KindOfName| match k {
-            KindOfName::ConName => "constructor",
-            KindOfName::CoConName => "coinductive constructor",
-            KindOfName::FldName => "record field",
-            KindOfName::PatternSynName => "pattern synonym",
-            KindOfName::GeneralizeName => "generalizable variable",
-            KindOfName::DisallowedGeneralizeName => "generalizable variable from let open",
-            KindOfName::MacroName => "macro name",
-            KindOfName::QuotableName => "quotable name",
-            KindOfName::DataName => "data type",
-            KindOfName::RecName => "record type",
-            KindOfName::AxiomName => "postulate",
-            KindOfName::PrimName => "primitive function",
-            KindOfName::FunName | KindOfName::OtherDefName => "defined name",
-        };
-        // `pWhy r w`, iteratively: each step is a line above the rest.
-        let p_why = |r: &agda_syntax::position::Range, w: &WhyInScope| -> Result<Doc, CommandFailure> {
-            let mut lines: Vec<Doc> = Vec::new();
-            let mut cur = w;
-            loop {
-                match cur {
-                    WhyInScope::Defined => {
-                        lines.push(text("- its definition at").beside_sp(range(r)?));
-                        break;
-                    }
-                    // `pWhy r (Opened (C.QName x) w) | isNoName x = pWhy r w`.
-                    WhyInScope::Opened(agda_syntax::concrete::name::QName::QName(x), w)
-                        if agda_syntax::concrete::name::IsNoName::is_no_name(x) =>
-                    {
-                        cur = w;
-                    }
-                    WhyInScope::Opened(m, w) | WhyInScope::Applied(m, w) => {
-                        let what = if matches!(cur, WhyInScope::Opened(..)) {
-                            "- the opening of"
-                        } else {
-                            "- the application of"
-                        };
-                        let mr = agda_syntax::position::HasRange::range(m);
-                        lines.push(
-                            text(what)
-                                .beside_sp(text(m.to_string()))
-                                .beside_sp(text("at"))
-                                .beside_sp(range(&mr)?),
-                        );
-                        cur = w;
-                    }
-                }
-            }
-            // `a $$ b $$ …`.
-            let mut it = lines.into_iter().rev();
-            let mut d = it.next().unwrap_or_else(agda_syntax::common::pretty::empty);
-            for l in it {
-                d = l.above(d);
-            }
-            Ok(d)
-        };
-        let p_name = |a: &AbstractName| -> Result<Doc, CommandFailure> {
-            let head = sep([
-                text("* a").beside_sp(text(p_kind(a.kind))).beside_sp(text(a.name.to_string())),
-                nest(2, text("brought into scope by")),
-            ]);
-            Ok(head.above(nest(2, p_why(&a.name.name.binding_site, &a.lineage)?)))
-        };
-        let p_mod = |a: &AbstractModule| -> Result<Doc, CommandFailure> {
-            let head = sep([
-                text("* a module").beside_sp(text(a.name.to_string())),
-                nest(2, text("brought into scope by")),
-            ]);
-            let r = agda_syntax::position::HasRange::range(&a.name);
-            Ok(head.above(nest(2, p_why(&r, &a.lineage)?)))
-        };
-        let names = |vs: &[AbstractName]| -> Result<Doc, CommandFailure> {
-            Ok(vcat(vs.iter().map(p_name).collect::<Result<Vec<_>, _>>()?))
-        };
-        let variable = match &v {
-            None => names(&xs)?,
-            Some(x) => {
-                let as_var = text("* a variable bound at").beside_sp(range(&x.var.binding_site)?);
-                if xs.is_empty() {
-                    as_var
-                } else {
-                    let shadowing = if x.shadowed_by.is_empty() { "shadowing" } else { "in conflict with" };
-                    vcat([sep([as_var, nest(2, text(shadowing))]), nest(2, names(&xs)?)])
-                }
-            }
-        };
-        let modules = vcat(ms.iter().map(p_mod).collect::<Result<Vec<_>, _>>()?);
-        let doc = vcat([text(format!("{ys} is in scope as")), nest(2, vcat([variable, modules]))]);
+        let doc = why_in_scope_doc(&ys, v.as_ref(), &xs, &ms, &self.builtin_defs)
+            .map_err(|why| refuse(format!("Cmd_why_in_scope: {why}")))?;
         Ok(format!("{ys}\0{}", render(&doc)))
     }
 
@@ -1514,13 +1754,10 @@ impl Loaded {
                         resume,
                         (*top_scope).clone(),
                     );
-                    let ident = match &ce {
-                        agda_syntax::concrete::Expr::Ident(x) => Some((**x).clone()),
-                        _ => None,
-                    };
+                    sm.record_expr_frames = true;
                     let r = agda_syntax::translation::concrete_to_abstract::to_abstract_expr(&mut sm, ce);
                     if !sm.warnings.is_empty() {
-                        return Err(refuse("a top-level expression whose scope check warned (not rendered)"));
+                        return Err(warned_refusal("a top-level command on", &sm.warnings));
                     }
                     if sm.interaction_points.len() != points_before {
                         return Err(refuse("a question mark in a top-level expression"));
@@ -1530,30 +1767,18 @@ impl Loaded {
                             ae = e;
                             Target::Record(&ae)
                         }
-                        Err(agda_syntax::scope::monad::ScopeError::NotInScope(q, _))
-                            if ident.as_ref().is_some_and(|x| x.to_string() == q.to_string()) =>
-                        {
-                            // Parsed with no file: the range prints as a bare
-                            // interval.
-                            let rg = agda_syntax::position::HasRange::range(&q);
-                            let ivs = rg.intervals();
-                            let location = match (ivs.first(), ivs.last()) {
-                                (Some(a), Some(b)) => crate::report::SrcRange {
-                                    file: String::new(),
-                                    start: crate::report::LineCol::new(a.start.line, a.start.col),
-                                    end: crate::report::LineCol::new(b.end.line, b.end.col),
-                                }
-                                .to_string()
-                                .trim_start_matches(':')
-                                .to_owned(),
-                                _ => return Err(refuse("a top-level scope error with no range")),
-                            };
-                            return Err(not_in_scope_error(&sm, &q, location));
-                        }
-                        Err(_) => {
-                            return Err(refuse(
-                                "a top-level expression that does not scope-check (the scope error is not rendered)",
-                            ))
+                        Err(e) => {
+                            if self.warned {
+                                return Err(refuse(
+                                    "a top-level expression that does not scope-check in a module that warned (the warnings shown with the error are not rendered)",
+                                ));
+                            }
+                            return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
+                                Ok((message, range)) => scope_error_failure(&st.st, message, &range, None),
+                                Err(why) => refuse(format!(
+                                    "a top-level expression that does not scope-check (the scope error, {why}, is not rendered)"
+                                )),
+                            });
                         }
                     }
                 }
@@ -1644,7 +1869,7 @@ impl Loaded {
             {
                 let message = e.to_string();
                 let jump_to = crate::interaction::jump_target(&message);
-                return Err(CommandFailure::Error { message, jump_to });
+                return Err(CommandFailure::Error { message, jump_to, highlighting: None });
             }
             Err(_) => {
                 return Err(refuse(format!(
@@ -1662,12 +1887,27 @@ impl Loaded {
         if !wh_null {
             // `Errors.hs`: `UnexpectedWhere -> fwords "`where' clauses are not
             // supported in holes"`, raised under `withInteractionId ii`.
-            return self.interaction_error_at_hole(
-                ii,
-                mi,
-                "Interaction.UnexpectedWhere",
-                &agda_syntax::common::pretty::fwords("`where' clauses are not supported in holes"),
-            );
+            let msg = agda_syntax::common::pretty::fwords("`where' clauses are not supported in holes");
+            match what {
+                // `give_gen`'s `parseExprIn` is not under `withInteractionId
+                // ii`: no range and no call, after `removeInteractionPoint
+                // ii` (`handleErr`'s highlighting is the unsolved metas, this
+                // hole's among them).
+                "giving" => {
+                    let message = format!(
+                        "error: [Interaction.UnexpectedWhere]\n{}",
+                        agda_syntax::common::pretty::render(&msg)
+                    );
+                    let unsolved = agda_tc::interaction::highlighting::compute_unsolved_info_solving(&self.state.st, Some(mi))
+                        .map_err(refuse)?;
+                    return Err(CommandFailure::Error { message, jump_to: None, highlighting: Some(unsolved) });
+                }
+                // Under `liftLocalState`: the loaded state.
+                "asking about" | "a helper function for" => {
+                    return self.interaction_error_at_hole_(ii, mi, "Interaction.UnexpectedWhere", &msg, Some(None));
+                }
+                _ => return self.interaction_error_at_hole(ii, mi, "Interaction.UnexpectedWhere", &msg),
+            }
         }
         Ok(ConcreteHole {
             tii,
@@ -1692,17 +1932,11 @@ impl Loaded {
     fn parse_hint_in_hole(&mut self, ii: InteractionId, rng: &Range, s: &str) -> Result<HoleExpr, CommandFailure> {
         let what = "a Mimer hint in";
         let h = self.parse_concrete_in_hole_(ii, rng, s, what, true)?;
-        self.scope_check_in_hole_(h, what, true)
+        self.scope_check_in_hole(h, what)
     }
 
     /// `concreteToAbstract_ e` in the hole's scope (`withInteractionId ii`).
     fn scope_check_in_hole(&self, h: ConcreteHole, what: &str) -> Result<HoleExpr, CommandFailure> {
-        self.scope_check_in_hole_(h, what, false)
-    }
-
-    /// [`Loaded::scope_check_in_hole`]; `render`: also report a whole
-    /// expression `.x` as upstream does.
-    fn scope_check_in_hole_(&self, h: ConcreteHole, what: &str, render: bool) -> Result<HoleExpr, CommandFailure> {
         let ConcreteHole {
             tii,
             mi,
@@ -1732,7 +1966,7 @@ impl Loaded {
         // (test/interaction/Issue488, `? , ?`).
         let masked: Vec<usize> = st
             .interaction_points()
-            .filter(|(i, ip)| ip.solved || (*i == tii && what == "giving"))
+            .filter(|(i, ip)| ip.solved || (*i == tii && what.starts_with("giving")))
             .map(|(i, _)| i.0 as usize)
             .filter(|&i| i < resume.interaction_points.len())
             .collect();
@@ -1747,23 +1981,10 @@ impl Loaded {
                 resume,
                 (*scope).clone(),
             );
-            let ident = match &ce {
-                agda_syntax::concrete::Expr::Ident(x) => Some((**x).clone()),
-                _ => None,
-            };
-            // A whole expression `.x` (Mimer's hint `.fst`), for
-            // `InvalidDottedExpression` below.
-            let dotted = match &ce {
-                agda_syntax::concrete::Expr::Dot(_, inner)
-                    if render && matches!(&**inner, agda_syntax::concrete::Expr::Ident(_)) =>
-                {
-                    Some(ce.clone())
-                }
-                _ => None,
-            };
+            sm.record_expr_frames = true;
             let r = agda_syntax::translation::concrete_to_abstract::to_abstract_expr(&mut sm, ce);
             if !sm.warnings.is_empty() {
-                return Err(refuse(format!("{what} an expression whose scope check warned (not rendered)")));
+                return Err(warned_refusal(what, &sm.warnings));
             }
             sm.save_into(&mut resume2);
             // The hidden points keep their ranges.
@@ -1776,50 +1997,29 @@ impl Loaded {
             }
             match r {
                 Ok(ae) => ae,
-                // The one scope error rendered here: the whole expression is
-                // an identifier that is not in scope.  Upstream's message is
-                // `prettyNotInScopeNames` (`Not in scope: x at r`), under the
-                // `ScopeCheckExpr x` frame `toAbstract` pushes at every
-                // expression node, so the trail is `when scope checking x`.
-                // The expression was parsed at the hole's range, so the range
-                // names the file.
-                Err(agda_syntax::scope::monad::ScopeError::NotInScope(q, _))
-                    if ident.as_ref().is_some_and(|x| x.to_string() == q.to_string()) =>
-                {
-                    let Some(sr) = crate::report::src_range(&agda_syntax::position::HasRange::range(&q)) else {
-                        return Err(refuse(format!(
-                            "{what} an expression whose scope error has no range (not rendered)"
-                        )));
+                Err(e) => {
+                    // `handleErr`: the error, in the state it was raised in —
+                    // for `give_gen`, after `removeInteractionPoint ii`.
+                    let solved = match what {
+                        "giving" => Some(mi),
+                        "asking about" | "a Mimer hint in" | "asking for the contents of" => None,
+                        _ => {
+                            return Err(refuse(format!(
+                                "{what} an expression that does not scope-check (the scope error is not rendered)"
+                            )))
+                        }
                     };
-                    return Err(not_in_scope_error(&sm, &q, sr.to_string()));
-                }
-                // `toAbstract (C.Dot _ _) = typeError InvalidDottedExpression`
-                // (`ConcreteToAbstract.hs`), at the expression, under the
-                // `ScopeCheckExpr e` frame `toAbstract` pushes there:
-                // `Invalid dotted expression` / `when scope checking .x`.
-                Err(agda_syntax::scope::monad::ScopeError::InvalidDottedExpression(r))
-                    if dotted.as_ref().is_some_and(|d| agda_syntax::position::HasRange::range(d) == r) =>
-                {
-                    let Some(sr) = crate::report::src_range(&r) else {
+                    if self.warned {
                         return Err(refuse(format!(
-                            "{what} an expression whose scope error has no range (not rendered)"
+                            "{what} an expression that does not scope-check in a module that warned (the warnings shown with the error are not rendered)"
                         )));
-                    };
-                    let call = agda_syntax::scope::monad::ScopeCall::Expr(Box::new(dotted.expect("matched")));
-                    let d = crate::report::Diagnostic::new(
-                        crate::report::Location::File(sr.to_string()),
-                        "InvalidDottedExpression",
-                        "Invalid dotted expression".to_owned(),
-                    )
-                    .with_context(Some(call.to_string()));
-                    let message = d.to_string();
-                    let jump_to = crate::interaction::jump_target(&message);
-                    return Err(CommandFailure::Error { message, jump_to });
-                }
-                Err(_) => {
-                    return Err(refuse(format!(
-                        "{what} an expression that does not scope-check (the scope error is not rendered)"
-                    )))
+                    }
+                    return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
+                        Ok((message, range)) => scope_error_failure(st, message, &range, solved),
+                        Err(why) => refuse(format!(
+                            "{what} an expression that does not scope-check (the scope error, {why}, is not rendered)"
+                        )),
+                    });
                 }
             }
         };
@@ -1858,7 +2058,12 @@ impl Loaded {
             scope,
             resume: mut resume2,
             points_before,
-        } = self.parse_in_hole(ii, rng, s, "giving")?;
+        } = self.parse_in_hole(
+            ii,
+            rng,
+            s,
+            if matches!(mode, GiveRefine::AutoGive) { "giving (Mimer's solution)" } else { "giving" },
+        )?;
         let st = &mut self.state.st;
         // The constraints the load left (`DisplaySites::deferred_constraints`)
         // stay live across a give, as upstream (`giveExpr` has no
@@ -2078,7 +2283,7 @@ impl Loaded {
                 } else {
                     "error: [Interaction.CannotRefine] Cannot refine"
                 };
-                return Err(CommandFailure::Error { message: message.to_owned(), jump_to: None });
+                return Err(CommandFailure::Error { message: message.to_owned(), jump_to: None, highlighting: None });
             }
             return Err(refuse(format!(
                 "a {} that fails ({last_failure}; \"Cannot refine\" is not rendered)",

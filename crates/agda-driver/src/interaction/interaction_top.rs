@@ -353,6 +353,10 @@ pub enum CommandFailure {
     Error {
         message: String,
         jump_to: Option<(String, u32)>,
+        /// `errorHighlighting e <> unsolved`, in the state the command
+        /// failed in, when the command computed it; `None`: the response
+        /// carries no highlighting.
+        highlighting: Option<Vec<(Range, agda_syntax::common::aspect::Aspects)>>,
     },
 }
 
@@ -1738,7 +1742,7 @@ impl Session {
                 requires: Requires::TypeChecker,
                 detail: Some(d),
             }),
-            Err(CommandFailure::Error { message, jump_to }) => Ok(self.handle_err(message, jump_to)),
+            Err(CommandFailure::Error { message, jump_to, highlighting }) => Ok(self.handle_cmd_err(message, jump_to, highlighting)),
         }
     }
 
@@ -1763,7 +1767,7 @@ impl Session {
                 requires: Requires::TypeChecker,
                 detail: Some(d),
             }),
-            Err(CommandFailure::Error { message, jump_to }) => Ok(self.handle_err(message, jump_to)),
+            Err(CommandFailure::Error { message, jump_to, highlighting }) => Ok(self.handle_cmd_err(message, jump_to, highlighting)),
         }
     }
 
@@ -1787,7 +1791,7 @@ impl Session {
                 requires: Requires::TypeChecker,
                 detail: Some(d),
             }),
-            Err(CommandFailure::Error { message, jump_to }) => Ok(self.handle_err(message, jump_to)),
+            Err(CommandFailure::Error { message, jump_to, highlighting }) => Ok(self.handle_cmd_err(message, jump_to, highlighting)),
         }
     }
 
@@ -1808,7 +1812,7 @@ impl Session {
                 requires: Requires::TypeChecker,
                 detail: Some(d),
             }),
-            Err(CommandFailure::Error { message, jump_to }) => Ok(self.handle_err(message, jump_to)),
+            Err(CommandFailure::Error { message, jump_to, highlighting }) => Ok(self.handle_cmd_err(message, jump_to, highlighting)),
         }
     }
 
@@ -1825,6 +1829,18 @@ impl Session {
         jump_to: Option<(String, u32)>,
     ) -> Vec<Response> {
         self.handle_err_with(message, Vec::new(), jump_to, HighlightingInfo::new(), None)
+    }
+
+    /// [`Session::handle_err`] for a failed command, with the highlighting
+    /// the command computed for `handleErr`, if any.
+    fn handle_cmd_err(
+        &self,
+        message: String,
+        jump_to: Option<(String, u32)>,
+        highlighting: Option<Vec<(Range, agda_syntax::common::aspect::Aspects)>>,
+    ) -> Vec<Response> {
+        let info = highlighting.map_or_else(HighlightingInfo::new, |items| Self::convert_builder(&items));
+        self.handle_err_with(message, Vec::new(), jump_to, info, None)
     }
 
     /// [`Session::handle_err`] for a load this port cannot decide: the
@@ -2224,8 +2240,8 @@ impl Session {
                         requires: Requires::TypeChecker,
                         detail: Some(d),
                     }),
-                    Err(CommandFailure::Error { message, jump_to }) => {
-                        Ok(self.handle_err(message, jump_to))
+                    Err(CommandFailure::Error { message, jump_to, highlighting }) => {
+                        Ok(self.handle_cmd_err(message, jump_to, highlighting))
                     }
                 }
             }
@@ -2344,8 +2360,8 @@ impl Session {
                         requires: Requires::TypeChecker,
                         detail: Some(d),
                     }),
-                    Err(CommandFailure::Error { message, jump_to }) => {
-                        Ok(self.handle_err(message, jump_to))
+                    Err(CommandFailure::Error { message, jump_to, highlighting }) => {
+                        Ok(self.handle_cmd_err(message, jump_to, highlighting))
                     }
                 }
             }
@@ -2377,8 +2393,8 @@ impl Session {
                         requires: Requires::TypeChecker,
                         detail: Some(d),
                     }),
-                    Err(CommandFailure::Error { message, jump_to }) => {
-                        Ok(self.handle_err(message, jump_to))
+                    Err(CommandFailure::Error { message, jump_to, highlighting }) => {
+                        Ok(self.handle_cmd_err(message, jump_to, highlighting))
                     }
                 }
             }
@@ -2404,8 +2420,8 @@ impl Session {
                         requires: Requires::TypeChecker,
                         detail: Some(d),
                     }),
-                    Err(CommandFailure::Error { message, jump_to }) => {
-                        Ok(self.handle_err(message, jump_to))
+                    Err(CommandFailure::Error { message, jump_to, highlighting }) => {
+                        Ok(self.handle_cmd_err(message, jump_to, highlighting))
                     }
                 }
             }
@@ -2498,7 +2514,7 @@ impl Session {
                         requires: Requires::Mimer,
                         detail: Some(d),
                     }),
-                    Err(CommandFailure::Error { message, jump_to }) => Ok(self.handle_err(message, jump_to)),
+                    Err(CommandFailure::Error { message, jump_to, highlighting }) => Ok(self.handle_cmd_err(message, jump_to, highlighting)),
                 }
             }
             // `interpret (Cmd_autoAll norm)` (`InteractionTop.hs:692`).
@@ -2526,7 +2542,7 @@ impl Session {
                         requires: Requires::Mimer,
                         detail: Some(d),
                     }),
-                    Err(CommandFailure::Error { message, jump_to }) => Ok(self.handle_err(message, jump_to)),
+                    Err(CommandFailure::Error { message, jump_to, highlighting }) => Ok(self.handle_cmd_err(message, jump_to, highlighting)),
                 }
             }
             Cmd_autoOne(..) | Cmd_autoAll(..) => unimplemented(Requires::Mimer),

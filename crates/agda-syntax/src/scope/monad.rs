@@ -1499,6 +1499,20 @@ pub struct ScopeM<'a> {
     /// `envRange` at the throw).  Written only on the error path, and read by
     /// `to_abstract_decl` only for the very error it was written for.
     pub expr_error_frame: Option<(ScopeError, Box<crate::concrete::Expr>, Range)>,
+    /// Record *every* `ScopeCheckExpr e` frame an error comes up through, not
+    /// only an identifier's: `to_abstract_expr` keeps a copy of each
+    /// expression it enters and, when the expression fails with an error no
+    /// inner frame has claimed, writes it to [`ScopeM::expr_error_frame`].
+    /// Quadratic in the expression's depth, so off for a load; an
+    /// interaction command checking one typed expression turns it on, to
+    /// print upstream's `when scope checking e` for the innermost `e`.
+    pub record_expr_frames: bool,
+    /// With [`ScopeM::record_expr_frames`]: an error that came up through a
+    /// bracket upstream pushes a frame of another kind for
+    /// (`ScopeCheckDeclaration`, `ScopeCheckLHS`) before reaching any
+    /// expression.  Its innermost frame is not an expression, so no
+    /// enclosing expression may claim it.
+    pub expr_frame_poison: Option<ScopeError>,
     /// `expectedMName` of `toAbstract (TopLevel src expectedMName ds)`, as
     /// the one thing the top-level check reads from it: its name parts, when
     /// the caller knows them.
@@ -1763,6 +1777,8 @@ impl<'a> ScopeM<'a> {
             unrecorded_frames: 0,
             range_set_at: 0,
             expr_error_frame: None,
+            record_expr_frames: false,
+            expr_frame_poison: None,
             expected_module_name: None,
             user_warnings: BTreeMap::new(),
             warning_on_import: None,
