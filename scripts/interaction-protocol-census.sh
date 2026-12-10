@@ -131,12 +131,13 @@ for f in $(cd "$IDIR" && ls *.agda *.lagda* 2>/dev/null); do
 
   # The first `X is not implemented in this port` in the transcript names the
   # first command that refused.  `Cmd_load`'s own refusal carries the
-  # checker's reason in parentheses at the end; a later command's does not.
+  # checker's reason ("<stage>: <why>") between the lead-in and "No result
+  # is reported"; a later command's does not.
   refusal=$(grep -m1 -oE '[A-Za-z_]+ is not implemented in this port of Agda:.*' "$T/raw")
   if [ -n "$refusal" ]; then
     cmd=${refusal%% *}
     if [ "$cmd" = Cmd_load ] || [ "$cmd" = Cmd_load_no_metas ]; then
-      why=$(printf '%s' "$refusal" | sed -E 's/.*\(([a-z-]+: .*)\)" nil\).*/\1/; s/.*\(([a-z-]+: .*)\).*/\1/')
+      why=$(printf '%s' "$refusal" | sed -E 's/.* of Agda: ([a-z-]+: .*)\. No result is reported rather than a possibly incorrect one\..*/\1/')
       [ "$why" = "$refusal" ] && why="no detail"
       printf 'LOAD\t%s\t%s\n' "$b" "$why" >> "$tsv"
     else

@@ -2214,10 +2214,12 @@ pub type ImporterOptions = ();
 /// The reason [`crate::imports`] recorded decides which of the two it is, and
 /// the distinction is the whole point:
 ///
-/// * **the program's fault** — the module is not on the include path
-///   (`FileNotFound`, `Agda.Interaction.FindFile`) or the imports form a cycle
-///   (`CyclicModuleDependency`).  Agda rejects these too, so we exit 42 with
-///   its `ErrorName`.
+/// * **the program's fault** — the imports form a cycle
+///   (`CyclicModuleDependency`) or a name check fails.  Agda rejects these
+///   too, so we exit 42 with its `ErrorName`.  A module that is not on the
+///   include path (`FileNotFound`) is reported where the chase stops at it
+///   (`crate::imports::FileImports::stop_at_file_not_found`); one that
+///   reaches this function did not stop it, so is refused.
 /// * **ours** — the module was found but we could not parse or scope-check it,
 ///   or the chain got too deep for the loader.  Saying `FileNotFound` there
 ///   would be a wrong answer dressed as a right one, so it is `Unsupported`.
@@ -2362,14 +2364,19 @@ fn unloadable_imports_(
             .join(", ")
     };
     match why.as_str() {
-        "no such file on the include path" => Some(Outcome::failed(Diagnostic::new(
-            at.clone(),
-            "FileNotFound",
+        // `FileNotFound` is reported where the chase stops at it
+        // (`crate::imports::FileImports::stop_at_file_not_found`).  One that
+        // did not stop it is not known to be the first error upstream
+        // raises (`-j`, an earlier module not certified, a front end that
+        // refused), or its location list is not known to be upstream's.
+        "no such file on the include path" => Some(Outcome::unsupported(
+            Stage::ScopeCheck,
             format!(
-                "Failed to find source of module {name} in any of the following \
-                 locations: (the include path)"
+                "the import of {name} finds no file, but this build cannot tell \
+                 that FileNotFound is the first error agda raises, or cannot \
+                 print agda's include directories (crate::imports)"
             ),
-        ))),
+        )),
         "cyclic import" => Some(Outcome::failed(Diagnostic::new(
             match recorded {
                 Some(l) => {
@@ -4151,6 +4158,22 @@ fn scope_check(
             writer,
         ));
     }
+    // An interaction load's cone, the same way, for the one case that needs
+    // it before the scope check is over: an import with no file, which is
+    // upstream's error only if every module loaded before it checks
+    // (`crate::imports::FileImports::stop_at_file_not_found`).
+    #[cfg(feature = "typecheck")]
+    if replay.is_none()
+        && inv.ragda.interaction_load
+        && !inv.agda.only_scope_checking
+        && inv.ragda.dump.is_none()
+        && gate(inv, Stage::TypeCheck).is_none()
+    {
+        let writer = may_write_imports.then(|| import_writer(inv.clone(), cmdline.agda.pragma_options.warning_words.clone()));
+        imports.defer_cone(Box::new(move || {
+            crate::typecheck::ConeCheck::new(crate::typecheck::AuditMode::Batch, writer)
+        }));
+    }
     let mut asking = Asking { inner: &mut imports, asked: Vec::new() };
     let mut replaying = Replaying { answers: replay.clone(), next: 0, diverged: false };
     let resolver: &mut dyn agda_syntax::scope::monad::ImportResolver =
@@ -4384,6 +4407,7 @@ fn scope_check(
     let failure_at = std::mem::take(&mut imports.failure_at);
     let failure_ranges = std::mem::take(&mut imports.failure_ranges);
     let import_scope_errors = std::mem::take(&mut imports.scope_errors);
+    let not_found = imports.not_found.take();
     let imported = imports.take_imported();
 
     // The one load the *scope checker* asks for rather than the program:
@@ -4405,8 +4429,24 @@ fn scope_check(
 
     let own_deps = imports.root_frame();
     // The scope check stops at its first error, so every import failure was
-    // recorded before it.
-    let import_error = if result.is_err() {
+    // recorded before it.  A `FileNotFound` the chase stopped at
+    // (`crate::imports::FileImports::stop_at_file_not_found`) is that error,
+    // raised in whichever module made the import.
+    // Under `-j` upstream's `chaseModule` resolves this file's imports before
+    // it scope-checks the file, so a missing one can be raised ahead of an
+    // error that comes before it in the text (measured: `z = w` above `open
+    // import Missing` is `FileNotFound` under `-j`, `NotInScope` without).
+    // Which of the two wins is not decided here, so such a run refuses.
+    let parallel_missing = match (&result, &inv.agda.parallel_checking) {
+        (Ok(_), _) | (Err(_), crate::options::Parallelism::Sequential) => None,
+        (Err(_), _) => crate::chase::import_stmts(&m.decls)
+            .into_iter()
+            .map(|(d, _)| d)
+            .find(|d| imports.locate_dotted(d).is_none()),
+    };
+    let import_error = if let (Err(_), Some(nf)) = (&result, not_found) {
+        Some(scope_diagnostic(&nf.error, None).with_context(nf.call))
+    } else if result.is_err() {
         first_import_error(
             inv,
             &failures,
@@ -4462,6 +4502,13 @@ fn scope_check(
             import_scope_errors,
             cone: imports.take_cone(),
         }),
+        Err(e) if parallel_missing.is_some() => Err(Scoped::Incomplete(format!(
+            "{}, but under -j agda resolves this file's imports before scope \
+             checking it, and {} finds no file: which error it raises first is \
+             not decided (crate::imports)",
+            e.summary(),
+            parallel_missing.unwrap_or_default()
+        ))),
         // An import that failed before this file's error was raised is where
         // upstream's chase stopped, when it is known to be an Agda error
         // (see [`first_import_error`]).
@@ -4483,9 +4530,13 @@ fn scope_check(
         // error is about could be looked up.  So that is the verdict, not
         // "the port is incomplete".  Restricted to those four reasons, which
         // are decided against exactly upstream's include directories
-        // (`crate::imports::check_module_name`); `FileNotFound` is left a
-        // refusal here because this build's include path can lack the
-        // primitive library upstream always has.
+        // (`crate::imports::check_module_name`).  `FileNotFound` is not
+        // among them: where it is upstream's first error the chase already
+        // stopped at it (`import_error` above, via
+        // `crate::imports::FileImports::stop_at_file_not_found`, which
+        // checks upstream's include directories, the primitive library
+        // included); anywhere else it is not known to be, and stays a
+        // refusal.
         Err(e) if blameable.first().is_some_and(|(_, why)| {
             [
                 crate::imports::AMBIGUOUS_MODULE,
@@ -4619,35 +4670,34 @@ fn main_module_name_check(
     };
     let (kind, msg) = match err {
         E::DoesntMatchFileName(dirs) => {
-            let files: Vec<String> = dirs
+            // `vcat [ fsep (…), prettyPossibleFilesForModule given dirs, hint ]`
+            // (`TypeChecking/Errors.hs:878`), over `getIncludeDirs`, whose
+            // entries are `mkAbsolute`-normalised and `nubOn id`.
+            use agda_syntax::common::pretty::{fsep, pwords, render, text, vcat};
+            let mut seen = std::collections::HashSet::new();
+            let dirs: Vec<std::path::PathBuf> = dirs
                 .iter()
-                .map(|d| {
-                    let mut p = d.clone();
-                    for n in &name {
-                        p.push(n);
-                    }
-                    format!("  {}.AGDA", p.display())
-                })
+                .map(|d| crate::imports::normalise_dir(d))
+                .filter(|d| seen.insert(d.clone()))
                 .collect();
-            (
-                "ModuleNameDoesntMatchFileName",
-                format!(
-                    "The {}name `{dotted}` of the top level module does not match \
-                     the file name. A such named module should be defined in one \
-                     of the following files:\n{}\nwhere .AGDA denotes a legal \
-                     extension for an Agda file\n(i.e., one of .agda .lagda \
-                     .lagda.rst .lagda.tex .lagda.md\n .lagda.org .lagda.tree \
-                     .lagda.typ){}",
-                    if inferred { "inferred " } else { "" },
-                    files.join("\n"),
-                    if inferred {
-                        "\n(Hint: no module header was found in this file; adding \
-                         one might fix this error.)"
-                    } else {
-                        ""
-                    }
-                ),
-            )
+            let mut head = pwords("The");
+            if inferred {
+                head.push(text("inferred"));
+            }
+            head.push(text("name"));
+            head.push(text(format!("`{dotted}`")));
+            head.extend(pwords("of the top level module"));
+            head.extend(pwords("does not match the file name."));
+            head.extend(pwords(
+                "A such named module should be defined in one of the following files:",
+            ));
+            let mut doc = vec![fsep(head), crate::imports::possible_files_for_module(&dotted, &dirs)];
+            if inferred {
+                doc.push(fsep(pwords(
+                    "(Hint: no module header was found in this file; adding one might fix this error.)",
+                )));
+            }
+            ("ModuleNameDoesntMatchFileName", render(&vcat(doc)))
         }
         E::Ambiguous(files) => (
             "AmbiguousTopLevelModuleName",
@@ -5650,27 +5700,32 @@ mod tests {
     }
 
     /// The other side of the same edge: a name that is missing only because an
-    /// `import` could not be resolved must *not* be reported as a diagnostic,
-    /// because Agda would have found it.  86, with the reason named.
+    /// `import` could not be resolved must *not* be reported as `NotInScope`.
+    /// Upstream's `findFile` raises `FileNotFound` at the import, before the
+    /// name is looked up, so that is the diagnostic, with the include
+    /// directories it searched.
     #[cfg(feature = "scope")]
     #[test]
-    fn a_name_lost_to_an_unresolvable_import_is_not_a_diagnostic() {
+    fn a_name_lost_to_an_unresolvable_import_is_reported_as_the_import() {
         // Not `Agda.Builtin.Nat`: the primitive library is always on the
         // include path now (`crate::imports::primitive_lib_dir`), as it is
         // for `agda`.
         match check("module M where\nopen import No.Such.Builtin.Nat\nx : Nat\nx = x\n") {
-            Err(Scoped::Incomplete(detail)) => {
-                assert!(detail.contains("No.Such.Builtin.Nat"), "{detail}");
-                // The marker is one line; see `unimplemented_line`.
-                assert_eq!(detail.lines().count(), 1, "{detail}");
+            Err(Scoped::Rendered(d)) => {
+                // The fixture's ranges carry no file, so the diagnostic is
+                // tag-only (`report::Diagnostic`); the body is pinned by
+                // `tests/exit_codes.rs`'s
+                // `a_missing_import_is_reported_before_the_names_it_would_bring`.
+                assert!(d.contains("error: [FileNotFound]"), "{d}");
+                assert!(!d.contains("NotInScope"), "{d}");
             }
             other => panic!(
-                "expected Incomplete, got {}",
+                "expected a diagnostic, got {}",
                 match other {
-                    Ok(_) => "a successful check",
-                    Err(Scoped::Rendered(_)) => "a diagnostic",
-                    Err(Scoped::Missing) => "Missing",
-                    Err(Scoped::Incomplete(_)) => unreachable!(),
+                    Ok(_) => "a successful check".to_owned(),
+                    Err(Scoped::Incomplete(d)) => format!("unimplemented: {d}"),
+                    Err(Scoped::Missing) => "Missing".to_owned(),
+                    Err(Scoped::Rendered(_)) => unreachable!(),
                 }
             ),
         }

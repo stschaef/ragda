@@ -325,6 +325,13 @@ pub enum ScopeError {
     /// `NoBindingForBuiltin`: a negative literal with `BUILTIN FROMNEG`
     /// unbound (`ConcreteToAbstract.hs:882`, `primFromNeg`).
     NoBindingForBuiltin(Range, BuiltinId),
+
+    /// `FileNotFound m dirs` (`FindFile.hs:124`), raised by `findFile` from
+    /// inside `scopeCheckImport`, with its body (`Errors.hs:755`) rendered
+    /// by the import resolver, which is what knows upstream's include
+    /// directories.  Only a resolver that can vouch for both the verdict and
+    /// the directory list raises it; see `agda-cli`'s `crate::imports`.
+    FileNotFound(Range, Box<str>),
 }
 
 /// `fsep` of a non-empty list: the items separated by single spaces.
@@ -671,6 +678,7 @@ impl ScopeError {
             | ScopeError::IdiomBracketError(r, _)
             | ScopeError::CannotQuote(r, _)
             | ScopeError::NoBindingForBuiltin(r, _)
+            | ScopeError::FileNotFound(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
             ScopeError::RepeatedVariablesInPattern(r, _)
             | ScopeError::DuplicateConstructors(r, _)
@@ -767,6 +775,7 @@ impl ScopeError {
             ScopeError::IdiomBracketError(..) => "IdiomBracketError",
             ScopeError::CannotQuote(_, w) => w.error_name(),
             ScopeError::NoBindingForBuiltin(..) => "NoBindingForBuiltin",
+            ScopeError::FileNotFound(..) => "FileNotFound",
             ScopeError::Unsupported(..) => "Unsupported",
         }
     }
@@ -970,6 +979,7 @@ impl std::fmt::Display for ScopeError {
             ),
             ScopeError::DoNotationError(_, msg) => f.write_str(msg),
             ScopeError::IdiomBracketError(_, msg) => f.write_str(msg),
+            ScopeError::FileNotFound(_, msg) => f.write_str(msg),
             ScopeError::CannotQuote(_, w) => {
                 use crate::abstract_syntax::CannotQuote as Q;
                 match w {

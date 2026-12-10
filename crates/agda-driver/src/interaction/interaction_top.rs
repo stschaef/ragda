@@ -763,20 +763,27 @@ impl Unimplemented {
 
     /// The user-visible message.  Phrased so that it cannot be mistaken for
     /// an answer, or for an Agda error about the user's code.
+    ///
+    /// It always begins `<command> is not implemented in this port of
+    /// Agda: ` and ends `No result is reported rather than a possibly
+    /// incorrect one.`; tooling (`scripts/interaction-*`) keys on both.  A
+    /// `detail` says where exactly the attempt stopped, so it is the whole
+    /// reason; without one the subsystem is named.  Neither claims that the
+    /// subsystem is unported: most of it is ported, just not for every
+    /// command or every input.
     pub fn message(&self) -> String {
-        let mut m = format!(
-            "{} is not implemented in this port of Agda: it requires {}, \
-             which has not been ported yet. No result is reported rather \
-             than a possibly incorrect one.",
-            self.command,
-            self.requires.as_str()
-        );
-        if let Some(d) = &self.detail {
-            m.push_str(" (");
-            m.push_str(d);
-            m.push(')');
-        }
-        m
+        let reason = match &self.detail {
+            Some(d) => d.trim_end_matches('.').to_owned(),
+            None => format!(
+                "it needs {}, which this port does not yet run for this command",
+                self.requires.as_str()
+            ),
+        };
+        format!(
+            "{} is not implemented in this port of Agda: {}. No result is \
+             reported rather than a possibly incorrect one.",
+            self.command, reason
+        )
     }
 
     /// The responses an editor should be sent instead of an answer.

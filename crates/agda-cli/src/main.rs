@@ -877,6 +877,9 @@ Main modes of operation:
 Project configuration:
 
   -i DIR  --include-path=DIR      look for imports in DIR
+  -l LIB  --library=LIB           use library LIB
+          --library-file=FILE     use FILE instead of the standard libraries
+                                  file
           --no-libraries          don't use any library files
           --no-default-libraries  don't use default libraries
 
@@ -907,9 +910,8 @@ Diagnostics and output:
 Not supported (exit 86):
 
   -I/--interactive, --emacs-mode, --setup, --print-agda-dir,
-  --print-agda-app-dir, -l/--library, --library-file,
-  --only-scope-checking, --vim, the compiler and documentation backends
-  (--compile, --js, --html, --latex, --dependency-graph and their options),
+  --print-agda-app-dir, --only-scope-checking, --vim, the compiler and
+  documentation backends (--compile, --js, --html, --latex, --dependency-graph and their options),
   and some language options, among them --cumulativity, --erasure,
   --cohesion, --flat-split, --polarity and --experimental-irrelevance.
 

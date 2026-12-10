@@ -479,6 +479,56 @@ pub struct ImportScopeError {
     pub imports_all_loaded: bool,
 }
 
+/// `findFile` raising `FileNotFound` at an import (`FindFile.hs:136`), which
+/// ends upstream's run there: what [`FileImports::stop_at_file_not_found`]
+/// stopped the chase with.
+#[derive(Clone, Debug)]
+pub struct NotFoundStop {
+    /// [`ScopeError::FileNotFound`], at `scopeCheckImport`'s range.
+    pub error: ScopeError,
+    /// The importing module's `when scope checking the declaration …`.
+    pub call: Option<String>,
+}
+
+/// `mkAbsolute`'s `normalise` plus `dropTrailingPathSeparator`
+/// (`Utils/FileName.hs`), for a path that is already absolute: repeated
+/// separators and `.` components go, `..` stays.  `agda -i ./imp/` prints
+/// `…/imp/Does/Not/Exist.AGDA`.
+pub fn normalise_dir(p: &Path) -> PathBuf {
+    p.components()
+        .filter(|c| !matches!(c, std::path::Component::CurDir))
+        .collect()
+}
+
+/// `prettyTCM (FileNotFound m dirs)` (`TypeChecking/Errors.hs:755`), with
+/// `prettyPossibleFilesForModule` (`:1803`).
+pub fn file_not_found_body(module: &str, dirs: &[PathBuf]) -> String {
+    use agda_syntax::common::pretty::{fsep, pwords, render, text, vcat};
+    let head = fsep(
+        pwords("Failed to find source of module")
+            .into_iter()
+            .chain([text(module)])
+            .chain(pwords("in any of the following locations:")),
+    );
+    render(&vcat([head, possible_files_for_module(module, dirs)]))
+}
+
+/// `prettyPossibleFilesForModule m dirs` (`TypeChecking/Errors.hs:1803`).
+pub fn possible_files_for_module(module: &str, dirs: &[PathBuf]) -> agda_syntax::common::pretty::Doc {
+    use agda_syntax::common::pretty::{fsep, nest, parens, pwords, text, vcat};
+    // `moduleNameToFileName m ".AGDA"`.
+    let file = format!("{}.AGDA", module.split('.').collect::<Vec<_>>().join("/"));
+    vcat([
+        nest(2, vcat(dirs.iter().map(|d| text(d.join(&file).display().to_string())))),
+        text("where .AGDA denotes a legal extension for an Agda file"),
+        parens(fsep(pwords("i.e., one of").into_iter().chain(
+            [".agda", ".lagda", ".lagda.rst", ".lagda.tex", ".lagda.md", ".lagda.org", ".lagda.tree", ".lagda.typ"]
+                .into_iter()
+                .map(text),
+        ))),
+    ])
+}
+
 /// A resolver that looks modules up on a fixed list of directories.
 pub struct FileImports {
     /// Where to look, in `getIncludeDirs` order.  Absolute.
@@ -515,6 +565,13 @@ pub struct FileImports {
     /// The failures of [`Self::failures`] that are a module's own Agda scope
     /// error, by module name; see [`ImportScopeError`].
     pub scope_errors: HashMap<String, ImportScopeError>,
+    /// The `FileNotFound` the chase stopped at, with the `when scope
+    /// checking …` trail of the import that raised it; see
+    /// [`FileImports::stop_at_file_not_found`].
+    pub not_found: Option<NotFoundStop>,
+    /// The file on the command line, absolute: `projectRoot`'s argument for
+    /// an editor load's include directories.
+    input: PathBuf,
     /// The error the chase stopped at ([`Self::chase_stops`]): from then on
     /// every import is answered with it, so that the scope checks in
     /// progress unwind as upstream's `getInterface` raising does, and
@@ -599,6 +656,10 @@ pub struct FileImports {
     /// Set by [`FileImports::chase_library`]: see there.
     #[cfg(feature = "typecheck")]
     library_chase: Option<CheckedHook>,
+    /// An editor load's cone check, not started (see
+    /// [`FileImports::defer_cone`]).
+    #[cfg(feature = "typecheck")]
+    deferred_cone: Option<Box<dyn FnOnce() -> crate::typecheck::ConeCheck>>,
 }
 
 /// What [`FileImports::chase_library`] calls as the cone check finishes each
@@ -752,6 +813,8 @@ impl FileImports {
             failure_at: Vec::new(),
             failure_ranges: Vec::new(),
             scope_errors: HashMap::new(),
+            not_found: None,
+            input: absolutise(input),
             chase_stopped: None,
             imported: Vec::new(),
             certify: None,
@@ -771,6 +834,8 @@ impl FileImports {
             cone: Default::default(),
             #[cfg(feature = "typecheck")]
             library_chase: None,
+            #[cfg(feature = "typecheck")]
+            deferred_cone: None,
         }
     }
 
@@ -941,6 +1006,16 @@ impl FileImports {
     pub fn start_cone(&mut self, cc: crate::typecheck::ConeCheck) {
         self.cone = Some(cc);
         self.advance_cone();
+    }
+
+    /// The cone check an editor load would run, for when it has to be run
+    /// before the scope check is done: an editor load checks its cone after
+    /// the scope check (`crate::pipeline::scope_check`), but a `FileNotFound`
+    /// is upstream's answer only if everything loaded before it checks
+    /// ([`Self::stop_at_file_not_found`]).
+    #[cfg(feature = "typecheck")]
+    pub fn defer_cone(&mut self, f: Box<dyn FnOnce() -> crate::typecheck::ConeCheck>) {
+        self.deferred_cone = Some(f);
     }
 
     /// The cone check [`Self::start_cone`] began, for
@@ -2558,7 +2633,10 @@ impl FileImports {
         let found = match candidates.len() {
             0 => {
                 self.fail(key.clone(), "no such file on the include path".to_owned());
-                self.cache.insert(key, None);
+                self.cache.insert(key.clone(), None);
+                if let Some(e) = self.stop_at_file_not_found(&key, &parts, &range, call) {
+                    return Err(e);
+                }
                 return Ok(None);
             }
             1 => candidates[0].clone(),
@@ -2649,6 +2727,143 @@ impl FileImports {
     #[cfg(not(feature = "typecheck"))]
     fn chase_stops(&mut self, _key: &str) -> Option<ScopeError> {
         None
+    }
+
+    /// Whether the import of `key` that no root holds is where upstream's
+    /// chase stops, with `FileNotFound`: `findFile` raises it from inside
+    /// the importer's `scopeCheckImport`, so nothing after the import (a name
+    /// it would have brought into scope, a later import) is reached.  When
+    /// it is, the chase is stopped with [`ScopeError::FileNotFound`] and the
+    /// error recorded in [`Self::not_found`].
+    ///
+    /// Only when upstream is known to raise exactly that, first:
+    ///
+    /// * it is the first failure of the run, every module loaded before it
+    ///   checked and certified ([`crate::typecheck::ConePrefix::Clean`]), and
+    ///   no front end on the chase refused (upstream may have stopped at a
+    ///   module's own pragma first);
+    /// * the chase is sequential: under `-j` `chaseModule` resolves a
+    ///   module's imports before it scope-checks the module, so the error it
+    ///   raises first is not decided by statement order (measured: a
+    ///   `NotInScope` above a missing import is reported as `FileNotFound`
+    ///   under `-j`, and as `NotInScope` without);
+    /// * upstream's include directories ([`Self::upstream_include_dirs`])
+    ///   hold no file for it either, and can be printed.
+    ///
+    /// Not for `--build-library`, a probe, the implicit primitive imports,
+    /// or `Agda.Primitive`, whose absence the scope checker compensates.
+    #[cfg(feature = "typecheck")]
+    fn stop_at_file_not_found(
+        &mut self,
+        key: &str,
+        parts: &[String],
+        range: &agda_syntax::position::Range,
+        call: Option<String>,
+    ) -> Option<ScopeError> {
+        if self.chase_stopped.is_some()
+            || self.library_root
+            || self.probe_only
+            || self.implicit_primitive_importing
+            || self.failures.len() != 1
+            || self.failures[0].0 != key
+            || key == "Agda.Primitive"
+            || self.frames.iter().any(|f| f.refused)
+            || matches!(range, agda_syntax::position::Range::None)
+        {
+            return None;
+        }
+        let inv = &self.certify.as_deref()?.inv;
+        if !matches!(inv.agda.parallel_checking, crate::options::Parallelism::Sequential) {
+            return None;
+        }
+        let dirs = self.upstream_include_dirs(inv)?;
+        if !find_file_all(&dirs, parts).is_empty() {
+            return None;
+        }
+        // An editor load checks its cone only after the scope check (see
+        // `crate::pipeline::scope_check`), so nothing loaded so far has been
+        // checked.  Upstream's chase checked each in full before it reached
+        // this import: check them now, as a batch run would have.
+        //
+        // Only a clean prefix is used from such a check.  It ran over scopes
+        // the editor load computed for its own later check, not over the
+        // ones a batch chase answers from each import's image as it goes, so
+        // an error it meets is not trusted to be upstream's: the check is
+        // dropped and the load refuses as it did before.  (Measured: a cold
+        // load of `~/gsa-ccl/test/Test/AxiomSets.agda` gets an unclean
+        // prefix here, where the batch run and a warm editor load both find
+        // it clean and report the `FileNotFound`.)
+        let mut deferred = false;
+        if self.cone.is_none() {
+            if let Some(f) = self.deferred_cone.take() {
+                self.cone = Some(f());
+                self.advance_cone();
+                deferred = true;
+            }
+        }
+        let k = *self.failure_at.first()?;
+        if !matches!(self.cone.as_ref()?.prefix(k), crate::typecheck::ConePrefix::Clean) {
+            if deferred {
+                self.cone = None;
+            }
+            return None;
+        }
+        let e = ScopeError::FileNotFound(range.clone(), file_not_found_body(key, &dirs).into());
+        self.not_found = Some(NotFoundStop { error: e.clone(), call });
+        self.chase_stopped = Some(e.clone());
+        Some(e)
+    }
+
+    /// Without the type checker nothing is checked in full, so no failure
+    /// is known to be the first error upstream meets.
+    #[cfg(not(feature = "typecheck"))]
+    fn stop_at_file_not_found(
+        &mut self,
+        _key: &str,
+        _parts: &[String],
+        _range: &agda_syntax::position::Range,
+        _call: Option<String>,
+    ) -> Option<ScopeError> {
+        None
+    }
+
+    /// `getIncludeDirs` as upstream sets it (`setIncludeDirs incs root`,
+    /// `TypeChecking/Monad/Options.hs:289`): the include paths, or `.`,
+    /// each `mkAbsolute (root </> inc)`, then the primitive library, with
+    /// exact duplicates removed (`nubOn id`).  `root` is the working
+    /// directory for a batch run and `projectRoot file m` for an editor load
+    /// (`cmd_load'`).
+    ///
+    /// `None` when the list this build would print is not upstream's: an
+    /// include directory that is itself a primitive library, which upstream
+    /// pairs with its own and then finds every `Agda.*` module twice, where
+    /// this build takes it in place of the shipped one
+    /// ([`default_primitive_lib_dir`]).
+    #[cfg(feature = "typecheck")]
+    fn upstream_include_dirs(&self, inv: &crate::options::Invocation) -> Option<Vec<PathBuf>> {
+        let cwd = std::env::current_dir().ok()?;
+        let root = if inv.ragda.interaction_load {
+            let mut r = self.input.clone();
+            for _ in 0..self.root_module.split('.').count() {
+                if !r.pop() {
+                    return None;
+                }
+            }
+            r
+        } else {
+            cwd.clone()
+        };
+        let incs: Vec<PathBuf> = if inv.agda.include_paths.is_empty() {
+            vec![PathBuf::from(".")]
+        } else {
+            inv.agda.include_paths.clone()
+        };
+        let mut dirs: Vec<PathBuf> = incs.iter().map(|p| normalise_dir(&root.join(p))).collect();
+        let prim = default_primitive_lib_dir(&dirs)?;
+        dirs.push(normalise_dir(&cwd.join(prim)));
+        let mut seen = std::collections::HashSet::new();
+        dirs.retain(|d| seen.insert(d.clone()));
+        Some(dirs)
     }
 }
 
@@ -3361,6 +3576,32 @@ fn module_root(input: &Path, name: &CQName) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use agda_syntax::concrete::name::simple_name;
+
+    /// `mkAbsolute (root </> inc)`: measured, `agda -i ./imp/` and
+    /// `-i $PWD//imp/./` print `…/imp`, and `-i imp/../imp` keeps the `..`.
+    #[test]
+    fn include_directories_are_normalised_as_upstream_prints_them() {
+        assert_eq!(normalise_dir(Path::new("/w/./imp/")), PathBuf::from("/w/imp"));
+        assert_eq!(normalise_dir(Path::new("/w//imp/.")), PathBuf::from("/w/imp"));
+        assert_eq!(normalise_dir(Path::new("/w/imp/../imp")), PathBuf::from("/w/imp/../imp"));
+        assert_eq!(normalise_dir(Path::new("/w/.")), PathBuf::from("/w"));
+    }
+
+    /// `FileNotFound`'s body, laid out as agda 2.9.0 lays it out (`fsep`
+    /// wraps the first sentence at the ribbon).
+    #[test]
+    fn file_not_found_body_is_agdas() {
+        let dirs = [PathBuf::from("/w/imp"), PathBuf::from("/p/lib/prim")];
+        assert_eq!(
+            file_not_found_body("Does.Not.Exist", &dirs),
+            "Failed to find source of module Does.Not.Exist in any of the\n\
+             following locations:\n  /w/imp/Does/Not/Exist.AGDA\n  \
+             /p/lib/prim/Does/Not/Exist.AGDA\n\
+             where .AGDA denotes a legal extension for an Agda file\n\
+             (i.e., one of .agda .lagda .lagda.rst .lagda.tex .lagda.md\n \
+             .lagda.org .lagda.tree .lagda.typ)"
+        );
+    }
 
     fn qname(parts: &[&str]) -> CQName {
         let mut it = parts.iter().rev();

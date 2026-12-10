@@ -187,10 +187,13 @@ for my $c (@cases) {
       my ($ri) = grep { $ol->[$_] =~ /is not implemented in this port/ } block($oc, $k);
       my $r = $ol->[$ri];
       $div = 'REFUSED'; $ok = kind($r);
-      # "<Cmd> is not implemented ... one. (<stage>: <why>)" -- the key is the
-      # refusing command plus the reason in the trailing parenthesis.
+      # "<Cmd> is not implemented in this port of Agda: <stage>: <why>. No
+      # result is reported rather than a possibly incorrect one." -- the key
+      # is the refusing command plus the reason between the two.  A refusal
+      # without a detail says "it needs <subsystem>, ...".
       my ($rc_cmd) = $r =~ /(\S+) is not implemented in this port/;
-      my ($why) = $r =~ /rather than a possibly incorrect one\. \((.*)\)" nil\)+$/;
+      my ($why) = $r =~ /is not implemented in this port of Agda: (.*?)\. No result is reported rather than a possibly incorrect one\./;
+      $why = undef if defined $why && $why =~ /^it needs /;
       $why //= 'no detail';
       $why =~ s/\(in an OPTIONS pragma at [^)]*\)/(in an OPTIONS pragma)/g;
       $why =~ s{/\S+/}{}g;

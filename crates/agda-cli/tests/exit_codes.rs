@@ -989,6 +989,50 @@ fn an_unloadable_import_is_not_an_empty_module() {
     assert!(stdout.contains("error: [FileNotFound]"), "{stdout:?}");
 }
 
+/// `findFile` raises `FileNotFound` at the import, so the name the import
+/// would have brought into scope is never looked up: agda 2.9.0 reports the
+/// import, with its include directories, and not `NotInScope y`.
+#[test]
+fn a_missing_import_is_reported_before_the_names_it_would_bring() {
+    let f = scratch_file(
+        "MissingThenUse.agda",
+        "module MissingThenUse where\nopen import Does.Not.Exist using (x)\ny = x\n",
+    );
+    let dir = f.parent().unwrap().display().to_string();
+    let (code, stdout, stderr) = run(&["--no-libraries", f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    let expected = format!(
+        "MissingThenUse.agda:2.1-37: error: [FileNotFound]\n\
+         Failed to find source of module Does.Not.Exist in any of the\n\
+         following locations:\n  {dir}/Does/Not/Exist.AGDA\n"
+    );
+    assert!(stdout.contains(&expected), "{stdout:?}");
+    assert!(
+        stdout.contains(
+            "/lib/prim/Does/Not/Exist.AGDA\nwhere .AGDA denotes a legal extension for an Agda file\n\
+             (i.e., one of .agda .lagda .lagda.rst .lagda.tex .lagda.md\n \
+             .lagda.org .lagda.tree .lagda.typ)\nwhen scope checking the declaration\n  \
+             open import Does.Not.Exist using (x)"
+        ),
+        "{stdout:?}"
+    );
+    assert!(!stdout.contains("NotInScope"), "{stdout:?}");
+}
+
+/// The other way round: a scope error *before* the missing import is what
+/// agda reports, since its scope check never reaches the import.
+#[test]
+fn a_scope_error_before_a_missing_import_is_reported_first() {
+    let f = scratch_file(
+        "UseThenMissing.agda",
+        "module UseThenMissing where\nz = w\nopen import Does.Not.Exist\n",
+    );
+    let (code, stdout, stderr) = run(&["--no-libraries", f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("UseThenMissing.agda:2.5-6: error: [NotInScope]"), "{stdout:?}");
+    assert!(!stdout.contains("FileNotFound"), "{stdout:?}");
+}
+
 /// A directory of modules for the import-chase tests below: each
 /// `(name, text)` is written as `name.agda`, and the directory is returned.
 fn scratch_modules(files: &[(&str, &str)]) -> PathBuf {

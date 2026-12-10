@@ -849,8 +849,11 @@ pub const SPECS: &[Spec] = &[
     },
     /* --- Project configuration ------------------------------------------- */
     Spec { short: Some('i'), long: &["include-path"], arg: Arg::Req("DIR"), effect: Effect::Honoured },
-    Spec { short: Some('l'), long: &["library"], arg: Arg::Req("LIB"), effect: SC },
-    Spec { short: None, long: &["library-file"], arg: Arg::Req("FILE"), effect: SC },
+    // Both are read by `setLibraryPaths` (`crate::libraries`): `-l` is
+    // `optLibraries`, `--library-file` `optOverrideLibrariesFile` (whose
+    // absence is `LibrariesFileNotFound`, as upstream).
+    Spec { short: Some('l'), long: &["library"], arg: Arg::Req("LIB"), effect: Effect::Honoured },
+    Spec { short: None, long: &["library-file"], arg: Arg::Req("FILE"), effect: Effect::Honoured },
     Spec {
         short: None,
         long: &["no-libraries"],
@@ -2909,10 +2912,13 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
         "dependency-graph" => inv.backends.dot = true,
         "html" => inv.backends.html = true,
         "latex" => inv.backends.latex = true,
+        // `includeFlag d o = o { optIncludePaths = d : optIncludePaths o }`:
+        // each `-i` goes in *front*, so `-i a -i b` searches (and lists, in
+        // `FileNotFound`) `b` before `a`.
         "include-path" => inv
             .agda
             .include_paths
-            .push(PathBuf::from(v.unwrap_or(""))),
+            .insert(0, PathBuf::from(v.unwrap_or(""))),
         "library" => inv.agda.libraries.push(v.unwrap_or("").to_owned()),
         "library-file" => {
             inv.agda.override_libraries_file = Some(PathBuf::from(v.unwrap_or("")));
@@ -3170,19 +3176,21 @@ mod tests {
             vec!["--include-path", "/a", "--include-path=/b"],
         ] {
             let inv = ok(&args);
+            // `includeFlag` conses: the last one given comes first.
             assert_eq!(
                 inv.agda.include_paths,
-                vec![PathBuf::from("/a"), PathBuf::from("/b")]
+                vec![PathBuf::from("/b"), PathBuf::from("/a")]
             );
         }
     }
 
     #[test]
     fn short_argument_attached_or_separate() {
+        // `includeFlag` conses: the last `-i` comes first.
         let inv = ok(&["-i/a", "-i", "/b"]);
         assert_eq!(
             inv.agda.include_paths,
-            vec![PathBuf::from("/a"), PathBuf::from("/b")]
+            vec![PathBuf::from("/b"), PathBuf::from("/a")]
         );
     }
 

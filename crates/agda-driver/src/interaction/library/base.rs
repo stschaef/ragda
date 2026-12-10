@@ -525,17 +525,34 @@ fn format_lib_position_info(p: &LibPositionInfo, err: &LibParseError) -> String 
     }
 }
 
-/// `prettyInstalledLibraries`.
+/// `prettyInstalledLibraries`:
+///
+/// ```haskell
+/// vcat $ ("Installed libraries:" :) $ map (nest 2) $
+///   if null installed then ["(none)"]
+///   else [ sep [ pretty $ _libName l, nest 2 $ parens $ text $ _libFile l ] | l <- installed ]
+/// ```
+///
+/// `sep`, so a long path goes on a line of its own.
 fn pretty_installed_libraries(installed: &[AgdaLibFile]) -> String {
-    let mut lines = vec!["Installed libraries:".to_string()];
-    if installed.is_empty() {
-        lines.push("  (none)".to_string());
+    use agda_syntax::common::pretty::{nest, parens, render, sep, text, vcat};
+    let rows: Vec<_> = if installed.is_empty() {
+        vec![nest(2, text("(none)"))]
     } else {
-        for l in installed {
-            lines.push(format!("  {} ({})", l.name, l.file.display()));
-        }
-    }
-    lines.join("\n")
+        installed
+            .iter()
+            .map(|l| {
+                nest(
+                    2,
+                    sep([
+                        text(l.name.to_string()),
+                        nest(2, parens(text(l.file.display().to_string()))),
+                    ]),
+                )
+            })
+            .collect()
+    };
+    render(&vcat(std::iter::once(text("Installed libraries:")).chain(rows)))
 }
 
 /// `Pretty LibError'`.
@@ -548,11 +565,19 @@ impl std::fmt::Display for LibErrorKind {
             LibErrorKind::LibrariesFileNotFound(path) => {
                 write!(f, "Libraries file not found: {}", path.display())
             }
-            LibErrorKind::LibNotFound(file, lib) => write!(
-                f,
-                "Library '{lib}' not found.\nAdd the path to its .agda-lib file to\n  '{}'\nto install.",
-                file.path.display()
-            ),
+            // `vcat [ hcat [..], sep [ "Add the path to its .agda-lib file
+            // to", nest 2 $ text $ "'" ++ lfPath file ++ "'", "to install." ] ]`:
+            // one line when it fits.
+            LibErrorKind::LibNotFound(file, lib) => {
+                use agda_syntax::common::pretty::{nest, render, sep, text, Doc};
+                writeln!(f, "Library '{lib}' not found.")?;
+                let d: Doc = sep([
+                    text("Add the path to its .agda-lib file to"),
+                    nest(2, text(format!("'{}'", file.path.display()))),
+                    text("to install."),
+                ]);
+                f.write_str(&render(&d))
+            }
             LibErrorKind::AmbiguousLib(lib, tgts) => {
                 writeln!(f, "Ambiguous library '{lib}'. Could refer to any one of")?;
                 let items: Vec<String> =
