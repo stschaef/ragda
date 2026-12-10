@@ -433,6 +433,11 @@ pub struct RagdaOptions {
     /// answered from the interface needs is the check's.  Not a
     /// command-line flag.
     pub interaction_no_replay: bool,
+    /// Set by the interaction loader: the process command line's
+    /// `optParallelChecking`, which fixed the number of capabilities at
+    /// startup (`setNumCapabilities`, `Main.hs:329`), whatever `-j` a load's
+    /// own options give.  Read by `crate::chase`.  Not a command-line flag.
+    pub process_parallelism: Option<Parallelism>,
     /// `optVerbose` after the main file's own pragmas (`setPragmaOptions`),
     /// when it has any: the verbosity the module's own `alwaysReportSDoc`s
     /// run under, such as its warning report.  `pragma_options.verbose`

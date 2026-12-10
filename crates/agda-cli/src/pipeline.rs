@@ -806,6 +806,18 @@ pub fn run(inv: &Invocation) -> Outcome {
         }));
         ws
     };
+    // A load that stops on a scope error prints the highlighting of these
+    // ahead of all its running info (`Session::cmd_load`), so none of that
+    // can go out before the load's answer.
+    #[cfg(feature = "scope")]
+    if inv.ragda.interaction_load && inv.ragda.interaction_highlighting && !parse_warnings.is_empty() {
+        crate::stream_hold_all();
+    }
+    // What an import's report is rendered under, for telling early that it
+    // is empty ([`crate::typecheck`]'s cone check).
+    if inv.ragda.interaction_load {
+        crate::set_stream_report_words(cmdline.agda.pragma_options.warning_words.clone());
+    }
 
     // ---- the module name against the file's place on the include path ----
     //
@@ -891,8 +903,17 @@ pub fn run(inv: &Invocation) -> Outcome {
             // every import is checked by a worker before this module is.
             // After the answer file, not before: a run whose answer is
             // current checks no import at `-j1` either.
+            // An interaction load's include directories are its project
+            // root's (`cmd_load'`'s `setCommandLineOptions' root`), for the
+            // workers as for this run.
             #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings", feature = "pragma-options"))]
-            crate::chase::chase_main(cmdline, abs.as_path(), &module);
+            if cmdline.ragda.interaction_load {
+                let mut c = cmdline.clone();
+                c.agda.include_paths = inv.agda.include_paths.clone();
+                crate::chase::chase_main(&c, abs.as_path(), &module);
+            } else {
+                crate::chase::chase_main(cmdline, abs.as_path(), &module);
+            }
         }
         // `createInterface`'s `chaseMsg "Checking" mname (Just fp)`
         // (Interaction/Imports.hs:1371): the module is checked, not loaded.
@@ -3115,6 +3136,10 @@ fn typecheck(
             .zip(by_index.iter())
             .map(|(i, b)| match i.from_image {
                 Some(id) if reported_by(id).is_some() => Vec::new(),
+                // A worker of an interaction load: nor one the session holds
+                // decoded (`loadDecodedModule`).
+                #[cfg(all(feature = "warnings", feature = "typecheck", feature = "pragma-options"))]
+                Some(_) if crate::chase::is_worker() && crate::chase::session_decoded(i) => Vec::new(),
                 _ => b.clone(),
             })
             .collect();

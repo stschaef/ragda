@@ -269,9 +269,10 @@ pub trait FileLoader {
     /// The `Resp_RunningInfo debugLevel message`s the last
     /// [`FileLoader::load`] reported (`displayDebugMessage`,
     /// TypeChecking/Monad/Debug.hs:174), in order: `chaseMsg`'s
-    /// `Checking M (f).` above all.  Upstream sends each as it happens; a
-    /// load here answers once, so they are handed over with the answer and
-    /// sent ahead of everything else the load prints.
+    /// `Checking M (f).` above all.  Upstream sends each as it happens; here
+    /// they are handed over with the answer and sent ahead of everything
+    /// else the load prints, and those a loader streamed
+    /// ([`FileLoader::set_running_info_sink`]) went out ahead of it already.
     fn take_running_info(&mut self) -> Vec<(i32, String)> {
         Vec::new()
     }
@@ -291,6 +292,13 @@ pub trait FileLoader {
     fn take_module_report(&mut self) -> Option<ModuleReport> {
         None
     }
+
+    /// Where the next [`FileLoader::load`] sends each of its running-info
+    /// messages (as [`FileLoader::take_running_info_reports`] has them) as
+    /// soon as its place among them is final, ahead of the answer; `None`
+    /// for none.  [`FileLoader::take_running_info_reports`] still hands
+    /// over every message.  A loader that cannot stream ignores this.
+    fn set_running_info_sink(&mut self, _sink: Option<RunningInfoSink>) {}
 
     /// `Cmd_load_highlighting_info`'s lookup for `file`, a file that exists:
     /// `getVisitedModule` of the module the file holds, then the
@@ -905,6 +913,36 @@ pub struct Session {
     /// [`AllGoalsWarnings::json`], and interaction points are encoded with
     /// their ranges ([`Session::interaction_range`]).
     pub json: bool,
+    /// Where a load's responses go as they happen ([`Session::set_stream`]).
+    stream: Option<std::rc::Rc<std::cell::RefCell<ResponseStream>>>,
+    /// How many of the current command's responses, from the first, went
+    /// out through [`Session::stream`] already.
+    streamed: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+/// [`FileLoader::set_running_info_sink`]'s sink: `(level, message, report)`.
+pub type RunningInfoSink = Box<dyn FnMut(i32, &str, bool)>;
+
+/// Writes one response to the editor at once, rendered as the frontend
+/// renders it, given `wantBufferHighlighting`'s map.
+pub struct ResponseStream(pub Box<dyn FnMut(&Response, Option<&ModuleToSource>)>);
+
+impl std::fmt::Debug for ResponseStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ResponseStream")
+    }
+}
+
+/// `Resp_RunningInfo level msg`; a module's warning report with its warning
+/// headers annotated.
+fn running_info_response(level: i32, msg: String, report: bool) -> Response {
+    if report {
+        let ann = super::emacs_top::annotate_diagnostic_headers(&msg)
+            .unwrap_or_else(|| agda_syntax::common::pretty::AnnText::plain(msg));
+        Response::Resp_RunningInfo(level, ann)
+    } else {
+        Response::Resp_RunningInfo(level, msg.into())
+    }
 }
 
 impl Session {
@@ -922,6 +960,32 @@ impl Session {
             command_failed: std::cell::Cell::new(false),
             raised: std::cell::Cell::new(None),
             json: false,
+            stream: None,
+            streamed: std::rc::Rc::new(std::cell::Cell::new(0)),
+        }
+    }
+
+    /// Send a load's responses to the editor as they happen, through
+    /// `stream`: upstream's interaction output callback writes each
+    /// `Resp_RunningInfo` the moment it is reported (`displayDebugMessage`),
+    /// so the editor shows which module is being checked.  What went out
+    /// this way is the start of the command's answer
+    /// ([`Session::take_streamed`]), so the transcript is the same.
+    pub fn set_stream(&mut self, stream: Box<dyn FnMut(&Response, Option<&ModuleToSource>)>) {
+        self.stream = Some(std::rc::Rc::new(std::cell::RefCell::new(ResponseStream(stream))));
+    }
+
+    /// How many of the last command's responses, from the first, went out
+    /// already ([`Session::set_stream`]); the count starts again at zero.
+    pub fn take_streamed(&self) -> usize {
+        self.streamed.replace(0)
+    }
+
+    /// Send `r` now ([`Session::set_stream`]).
+    fn stream_now(&self, r: &Response) {
+        if let Some(s) = &self.stream {
+            (s.borrow_mut().0)(r, self.buffer_highlighting_map().as_ref());
+            self.streamed.set(self.streamed.get() + 1);
         }
     }
 
@@ -935,6 +999,8 @@ impl Session {
         self.md_only_agda_blocks = old.md_only_agda_blocks;
         self.buffer_highlighting = old.buffer_highlighting;
         self.json = old.json;
+        self.stream = old.stream;
+        self.streamed = old.streamed;
         self.raised.set(Some(Raised::Unimplemented));
     }
 
@@ -1334,6 +1400,7 @@ impl Session {
         argv: &[String],
         after: AfterLoad,
         loader: &mut dyn FileLoader,
+        stream: bool,
     ) -> Vec<Response> {
         self.state.interaction_points.clear();
         self.state.interaction_points_are_complete = false;
@@ -1359,26 +1426,48 @@ impl Session {
         // chunks, which are not logged, and is refused before this.
         let highlighting_on = self.highlighting_level != HighlightingLevel::None;
         loader.set_highlighting(highlighting_on);
+        // `stream`: the prologue, and then each running-info message as the
+        // loader finds its place final, go out now ([`Session::set_stream`]);
+        // all of them stay in `out`, in the same places.
+        let streaming = stream && self.stream.is_some();
+        if streaming {
+            for r in &out {
+                self.stream_now(r);
+            }
+            if let Some(s) = self.stream.clone() {
+                let streamed = self.streamed.clone();
+                let hl = self.buffer_highlighting_map();
+                loader.set_running_info_sink(Some(Box::new(move |level, msg: &str, report| {
+                    (s.borrow_mut().0)(&running_info_response(level, msg.to_owned(), report), hl.as_ref());
+                    streamed.set(streamed.get() + 1);
+                })));
+            }
+        }
         let mut result = loader.load(file, argv);
+        if streaming {
+            loader.set_running_info_sink(None);
+        }
         // A load that stopped on a parse or scope error: `highlightWarning`
         // printed the parser's warnings as `parseSource` raised them, before
         // anything of the module was checked (its running info included).
         if let LoadResult::Rejected { highlighting: Some(log), .. } = &mut result {
             if highlighting_on && log.scope_stage && log.refused.is_none() {
                 for w in std::mem::take(&mut log.parse_warnings) {
-                    out.extend(self.unsolved_highlighting(&w));
+                    let chunk = self.unsolved_highlighting(&w);
+                    // The loader held back all of the running info of a
+                    // load with parser warnings, which these go before:
+                    // only the prologue went out.
+                    debug_assert!(chunk.is_empty() || self.streamed.get() <= 3);
+                    out.extend(chunk);
                 }
             }
         }
-        out.extend(loader.take_running_info_reports().into_iter().map(|(level, msg, report)| {
-            if report {
-                let ann = super::emacs_top::annotate_diagnostic_headers(&msg)
-                    .unwrap_or_else(|| agda_syntax::common::pretty::AnnText::plain(msg));
-                Response::Resp_RunningInfo(level, ann)
-            } else {
-                Response::Resp_RunningInfo(level, msg.into())
-            }
-        }));
+        out.extend(
+            loader
+                .take_running_info_reports()
+                .into_iter()
+                .map(|(level, msg, report)| running_info_response(level, msg, report)),
+        );
         // The main module's own report ([`ModuleReport`]): one read from its
         // interface reports before its highlighting, as one whose load prints
         // no highlighting does; one checked, after the highlighting the
@@ -2151,7 +2240,7 @@ impl Session {
                     ),
                 })
             }
-            Cmd_load(m, argv) => Ok(self.cmd_load(m, argv, AfterLoad::ShowGoals, loader)),
+            Cmd_load(m, argv) => Ok(self.cmd_load(m, argv, AfterLoad::ShowGoals, loader, true)),
             // `cmd_load' m [] allowMetas TypeCheck $ \ result ->
             //    Imp.raiseNonFatalErrors result
             //    unlessM (null <$> getOpenMetas) __IMPOSSIBLE__`
@@ -2168,7 +2257,7 @@ impl Session {
             //   either way, which is at least as strict as the flag makes
             //   `agda`, so the stricter setting needs nothing here.  It would
             //   need something the day `--allow-unsolved-metas` is honoured.
-            Cmd_load_no_metas(m) => Ok(self.cmd_load(m, &[], AfterLoad::Nothing, loader)),
+            Cmd_load_no_metas(m) => Ok(self.cmd_load(m, &[], AfterLoad::Nothing, loader, true)),
 
             // `interpret (Cmd_give force ii rng s) = do rng <-
             // syncInteractionRange ii rng; give_gen force ii rng s Give`.
@@ -2620,7 +2709,7 @@ impl Session {
             // The continuation is `return ()`, not `Cmd_metas`: an implicit
             // load is the *prologue* to some other command, and upstream does
             // not interleave a goal list into that command's transcript.
-            out = self.cmd_load(&iotcm.current_file, &[], AfterLoad::Nothing, loader);
+            out = self.cmd_load(&iotcm.current_file, &[], AfterLoad::Nothing, loader, false);
             // `cf <- fromMaybe __IMPOSSIBLE__ <$> gets theCurrentFile`: the
             // load either set the current file or threw, and a throw means
             // `handleCommand` never reaches `interpret cmd`.  So a load that
@@ -3093,6 +3182,63 @@ mod tests {
         let status = rs.iter().position(|r| matches!(r, Response::Resp_Status(_))).unwrap_or(usize::MAX);
         let last_status = rs.iter().rposition(|r| matches!(r, Response::Resp_Status(_))).unwrap();
         assert!(status < running[1].0 && running[1].0 < last_status, "{rs:?}");
+    }
+
+    /// A loader that streams its first running-info message from inside
+    /// the load, and hands both over afterwards.
+    struct Streaming(Option<RunningInfoSink>);
+    impl FileLoader for Streaming {
+        fn load(&mut self, file: &str, argv: &[String]) -> LoadResult {
+            if let Some(sink) = self.0.as_mut() {
+                sink(1, "Checking F (F.agda).", false);
+            }
+            AcceptAll.load(file, argv)
+        }
+        fn set_running_info_sink(&mut self, sink: Option<RunningInfoSink>) {
+            self.0 = sink;
+        }
+        fn take_running_info(&mut self) -> Vec<(i32, String)> {
+            vec![(1, "Checking F (F.agda).".to_owned()), (1, " Checking G (G.agda).".to_owned())]
+        }
+    }
+
+    /// What a load streams is the start of its answer, in the answer's
+    /// order: the prologue, then the running info as the loader gives it.
+    /// Nothing streams without a stream, or for an implicit load.
+    #[test]
+    fn a_loads_streamed_responses_are_the_start_of_its_answer() {
+        let seen: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let mut s = session();
+        let log = seen.clone();
+        s.set_stream(Box::new(move |r, _| log.borrow_mut().push(format!("{r:?}"))));
+        let rs = s
+            .run_interaction(&iotcm(r#"IOTCM "F.agda" None Direct (Cmd_load "F.agda" [])"#), &mut Streaming(None))
+            .unwrap();
+        let streamed = s.take_streamed();
+        assert_eq!(streamed, 4, "{:?}", seen.borrow());
+        let answer: Vec<String> = rs.iter().map(|r| format!("{r:?}")).collect();
+        assert_eq!(&answer[..streamed], &seen.borrow()[..]);
+        assert!(matches!(&rs[3], Response::Resp_RunningInfo(1, m) if m.text == "Checking F (F.agda)."));
+        assert!(matches!(&rs[4], Response::Resp_RunningInfo(1, m) if m.text == " Checking G (G.agda)."));
+        assert_eq!(s.take_streamed(), 0);
+
+        // An implicit load (a non-independent command in an unloaded file)
+        // answers whole: the command after it may replace the answer.
+        seen.borrow_mut().clear();
+        let mut s2 = session();
+        let log = seen.clone();
+        s2.set_stream(Box::new(move |r, _| log.borrow_mut().push(format!("{r:?}"))));
+        let _ = s2.run_interaction(
+            &iotcm(r#"IOTCM "F.agda" None Direct (Cmd_compute_toplevel DefaultCompute "x")"#),
+            &mut Streaming(None),
+        );
+        assert_eq!(s2.take_streamed(), 0);
+        assert!(seen.borrow().is_empty());
+
+        let mut s3 = session();
+        s3.run_interaction(&iotcm(r#"IOTCM "F.agda" None Direct (Cmd_load "F.agda" [])"#), &mut Streaming(None))
+            .unwrap();
+        assert_eq!(s3.take_streamed(), 0);
     }
 
     /// The `DisplayInfo`s of a transcript, in order.

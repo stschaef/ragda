@@ -119,6 +119,9 @@ pub struct PipelineLoader {
     /// library files, and raises them, again for every load.
     #[cfg(feature = "libraries")]
     base_lib_warnings: Vec<crate::libraries::LibWarned>,
+    /// Where the next load streams its running info
+    /// ([`FileLoader::set_running_info_sink`]).
+    sink: Option<agda_driver::interaction::interaction_top::RunningInfoSink>,
 }
 
 /// The modules the last load visited, as far as this loader knows them.
@@ -222,6 +225,7 @@ impl PipelineLoader {
             decoded: std::collections::BTreeSet::new(),
             #[cfg(feature = "libraries")]
             base_lib_warnings: crate::libraries::take_library_warnings(),
+            sink: None,
         }
     }
 
@@ -297,6 +301,8 @@ impl PipelineLoader {
         inv.agda.input_file = Some(std::path::PathBuf::from(file));
         inv.ragda.interaction_load = true;
         inv.ragda.interaction_highlighting = true;
+        // Not a load of the session's: no `-j` workers.
+        inv.agda.parallel_checking = crate::options::Parallelism::Sequential;
         let drain = || {
             let _ = crate::take_running_info();
             let _ = crate::typecheck::take_highlighting();
@@ -381,6 +387,10 @@ impl FileLoader for PipelineLoader {
         self.module_report.take()
     }
 
+    fn set_running_info_sink(&mut self, sink: Option<agda_driver::interaction::interaction_top::RunningInfoSink>) {
+        self.sink = sink;
+    }
+
     fn stored_highlighting(&mut self, file: &str) -> StoredHighlighting {
         let key = same_file_key(std::path::Path::new(file));
         let import_hash = match &self.visited {
@@ -432,6 +442,12 @@ impl FileLoader for PipelineLoader {
         inv.agda.input_file = Some(std::path::PathBuf::from(file));
         inv.ragda.interaction_load = true;
         inv.ragda.interaction_highlighting = self.highlighting;
+        // `-j`: the load's options say whether (`wantsParallelChecking`),
+        // the process's how many at once.
+        inv.ragda.process_parallelism = Some(self.base.agda.parallel_checking);
+        // Nothing of an earlier load's `-j` workers.
+        #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings", feature = "pragma-options"))]
+        crate::chase::reset_for_load();
         // `resetState` starts the load with an empty `stLibCache`, so the
         // main file's `parseSource` reads its project's library file, and
         // raises its warnings, first; `setCommandLineOptions'` reads the
@@ -463,7 +479,14 @@ impl FileLoader for PipelineLoader {
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_load_pragma_status();
 
-        let outcome = crate::pipeline::run(&inv);
+        // Its running info goes to the editor as it becomes final.
+        let outcome = match self.sink.take() {
+            Some(mut sink) => crate::with_running_info_sink(
+                Box::new(move |level, msg, kind| sink(level as i32, msg, kind == crate::InfoKind::Report)),
+                || crate::pipeline::run(&inv),
+            ),
+            None => crate::pipeline::run(&inv),
+        };
         // A library file the load read raised a warning (`libToTCM`) that the
         // load did not raise as one (it stopped before its type checking
         // took them up), which the load's report and buffers list.
@@ -626,6 +649,8 @@ impl FileLoader for PipelineLoader {
                     };
                     let mut again = inv.clone();
                     again.ragda.interaction_no_replay = true;
+                    // The cone's images are current: no `-j` workers.
+                    again.agda.parallel_checking = crate::options::Parallelism::Sequential;
                     again.ragda.interaction_highlighting = false;
                     // Nothing on disk changes: the interfaces this answer
                     // was read from stay as they are.

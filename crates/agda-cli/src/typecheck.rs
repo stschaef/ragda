@@ -1747,6 +1747,7 @@ impl ConeCheck {
                 metas: metas_before..st.meta_count(),
                 warnings: warnings_before_module..st.warnings().len(),
             });
+            settle_report_event(m, st, warnings_before_module);
             if std::env::var_os("RAGDA_STATE_DIGEST").is_some() {
                 eprintln!("[digest] {} {}", m.name, st.module_digest());
             }
@@ -1967,6 +1968,7 @@ impl ConeCheck {
             metas: metas_before..st.meta_count(),
             warnings: warnings_before_module..st.warnings().len(),
         });
+        settle_report_event(m, st, warnings_before_module);
         if std::env::var_os("RAGDA_STATE_DIGEST").is_some() {
             eprintln!("[digest] {} {}", m.name, st.module_digest());
         }
@@ -1982,6 +1984,38 @@ impl ConeCheck {
         // module's own declarations, never an import's), and
         // `&mut` here is what proves no borrow of them outlives this line.
         m.decls = Vec::new();
+    }
+}
+
+/// An interaction load's cone module `m`, just checked (or installed), whose
+/// warnings are `st`'s from `from` on: when the report the load will put
+/// among its running info for it (`crate::pipeline`'s `CONE_REPORTS`, from
+/// this same slice) is empty, its report event inserts nothing, and the
+/// running info it held back may go out (`crate::InfoStream`).
+///
+/// The report is rendered as `crate::chase::import_report` renders it, with
+/// only `m`'s own file known: a warning in another file then has no key,
+/// which counts as a report, so this never settles one the load prints.
+fn settle_report_event(m: &crate::imports::Imported, st: &TCState, from: usize) {
+    let Some(words) = crate::stream_report_words(&m.name) else { return };
+    let slice = &st.warnings()[from.min(st.warnings().len())..];
+    let empty = if slice.is_empty() && m.scope_warnings.is_empty() {
+        true
+    } else {
+        #[cfg(all(feature = "scope", feature = "warnings", feature = "pragma-options"))]
+        {
+            let entries = crate::chase::import_report(&words, m, slice, st, None);
+            let key = agda_syntax::top_level_module_name::hash_dotted_module_name(&m.name).0;
+            matches!(crate::warnings::report_message(&entries, key), Ok(None))
+        }
+        #[cfg(not(all(feature = "scope", feature = "warnings", feature = "pragma-options")))]
+        {
+            let _ = words;
+            false
+        }
+    };
+    if empty {
+        crate::stream_unblock(&m.name);
     }
 }
 
