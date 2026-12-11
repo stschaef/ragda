@@ -431,9 +431,11 @@ fn check_fun_def_go(
         // the unifier says so ([`crate::rules::lhs::unify::AMBIENT_PARAMETER_STUCK`]) and the
         // whole definition is checked again, flattened, from a clean state.
         let mark = tc.st.undo_mark();
+        let hl_mark = crate::interaction::highlighting::interactive_mark(tc);
         match check_fun_def_s(tc, i, name, qid, &cxt, ty, &modality, None, cs) {
             Err(TCErr::NotImplemented(why)) if why == crate::rules::lhs::unify::AMBIENT_PARAMETER_STUCK => {
                 tc.st.rollback(mark);
+                crate::interaction::highlighting::interactive_rollback(tc, hl_mark);
                 check_fun_def_flattened(tc, i, name, qid, &cxt, ty, &modality, cs)?;
             }
             r => {
@@ -982,6 +984,7 @@ fn check_extended_lambda_body(
         // (`rules::lhs`), which must be `qname Γ` for a later clause's type
         // to reduce through an earlier one.
         let mark = tc.st.undo_mark();
+        let hl_mark = crate::interaction::highlighting::interactive_mark(tc);
         tc.st.ext_lam_free_vars.insert(qid, cxt.len() as u32);
         let r = check_fun_def_s(
             tc,
@@ -1003,6 +1006,7 @@ fn check_extended_lambda_body(
                 if !cxt.is_empty() && why == crate::rules::lhs::unify::AMBIENT_PARAMETER_STUCK =>
             {
                 tc.st.rollback(mark);
+                crate::interaction::highlighting::interactive_rollback(tc, hl_mark);
                 tc.st.ext_lam_free_vars.remove(&qid);
                 check_fun_def_flattened(tc, &l.def_info, &l.name, qid, &cxt, t, &modality, &cs)?;
                 // `funExtLam`, as below.  The flattened clauses are
@@ -1503,10 +1507,12 @@ pub(crate) fn check_fun_def_s(
     let ir = crate::monad::base::CallRange::of(r.clone());
     // The same call, for the warnings raised under it
     // (`TCState::fun_def_call`).
-    let rid = tc.st.side.intern_range(r);
+    let rid = tc.st.side.intern_range(r.clone());
     let saved = tc.st.fun_def_call.replace((qid, rid));
-    let res = crate::error_pretty::opaque_call_ranged(tc, "CheckFunDefCall", ir, |tc| {
-        check_fun_def_s_(tc, i, name, qid, cxt, t, modality, with_sub, cs)
+    let res = crate::rules::term::hl_call_at(tc, || r.clone(), |tc| {
+        crate::error_pretty::opaque_call_ranged(tc, "CheckFunDefCall", ir, |tc| {
+            check_fun_def_s_(tc, i, name, qid, cxt, t, modality, with_sub, cs)
+        })
     });
     tc.st.fun_def_call = saved;
     res
@@ -1646,6 +1652,15 @@ fn check_fun_def_s_(
     // `(cs, CPC isOneIxs) <- return $! (second mconcat . unzip) cs`.
     let mut is_one_ixs: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     let mut copattern_so_far = false;
+    // `cs <- traceCall NoHighlighting $ do -- To avoid flicker.` around the
+    // clauses (`Rules/Def.hs:279`).
+    //
+    // `checkAlias` checks the body alone, with no clause, left-hand side or
+    // `NoHighlighting` call around it (`Rules/Def.hs:163-183`); this port
+    // checks an alias as a clause, so at the `Interactive` level only its
+    // body's call is highlighted ([`check_rhs`]).
+    crate::interaction::highlighting::with_interactive_suppressed(tc, alias, |tc| {
+    crate::interaction::highlighting::highlight_as_type_checked(tc, || agda_syntax::position::Range::None, true, |tc| {
     for (clause_no, c) in spine.iter().enumerate() {
         if c.lhs.def_name != *name {
             // `checkClause` upstream trusts the scope checker here.
@@ -1683,10 +1698,10 @@ fn check_fun_def_s_(
             });
             tc.scoped(
                 |e| std::rc::Rc::make_mut(&mut e.cold).clause_of = Some(ipc),
-                |tc| clause_started(tc, qid, clause_no, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckClause", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(c)), |tc| check_clause_fun_body(tc, &cc, t, c, alias, modality))),
+                |tc| clause_started(tc, qid, clause_no, |tc| check_clause_call(tc, c, |tc| check_clause_fun_body(tc, &cc, t, c, alias, modality))),
             )?
         } else {
-            clause_started(tc, qid, clause_no, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckClause", crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(c)), |tc| check_clause_fun_body(tc, &cc, t, c, alias, modality)))?
+            clause_started(tc, qid, clause_no, |tc| check_clause_call(tc, c, |tc| check_clause_fun_body(tc, &cc, t, c, alias, modality)))?
         };
         // "Andreas, 2013-11-23 do not solve size constraints here yet in case
         // we are checking the body of an extended lambda. 2014-04-24: The
@@ -1716,6 +1731,9 @@ fn check_fun_def_s_(
                 .any(|p| matches!(&p.thing.thing, Pattern::ProjP(..)));
         publish_clauses_so_far(tc, qid, &clauses, copattern_so_far)?;
     }
+    Ok(())
+    })
+    })?;
     // `-- After checking, remove the clauses again.`
     // `-- (Otherwise, @checkInjectivity@ loops for issue 801).`
     // `modifyFunClauses name (const [])`
@@ -2265,6 +2283,20 @@ fn retract_published_clauses(tc: &mut Tc<'_>, qid: QNameId) {
 /// `applyModalityToContextFunBody ai` (`:179`), since the alias path here is
 /// the ordinary clause path with a flag.  See
 /// [`crate::rules::modality::apply_modality_to_context_fun_body`].
+/// `traceCall (CheckClause t c)` (`Rules/Def.hs:700`), around the whole
+/// clause: an opaque frame for error rendering, `highlightAsTypeChecked` at
+/// `getRange c` at the `Interactive` level.
+fn check_clause_call<R>(
+    tc: &mut Tc<'_>,
+    c: &a::SpineClause,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    let r = agda_syntax::position::HasRange::range(c);
+    crate::rules::term::hl_call_at(tc, || r.clone(), |tc| {
+        crate::error_pretty::opaque_call_ranged(tc, "CheckClause", crate::monad::base::CallRange::of(r.clone()), k)
+    })
+}
+
 fn check_clause_fun_body(
     tc: &mut Tc<'_>,
     cc: &ClauseCtx<'_>,
@@ -2776,12 +2808,9 @@ fn check_rhs(
                 //  checkDontExpandLast CmpLeq e t` (`Rules/Def.hs:179`); see
                 //  [`term::check_dont_expand_last`].
                 let e = e.clone();
-                Ok(Some(term::check_dont_expand_last(
-                    tc,
-                    crate::monad::base::Comparison::CmpLeq,
-                    &e.expr,
-                    r.target,
-                )?))
+                Ok(Some(crate::interaction::highlighting::with_interactive_suppressed(tc, false, |tc| {
+                    term::check_dont_expand_last(tc, crate::monad::base::Comparison::CmpLeq, &e.expr, r.target)
+                })?))
             } else {
                 Ok(Some(term::check_expr(tc, &e.expr, r.target)?))
             }
@@ -3657,8 +3686,17 @@ fn with_expr_head_is_data_or_record(tc: &mut Tc<'_>, t: Type) -> TCM<bool> {
     }
 }
 
-/// `inferExprForWith` (`Rules/Term.hs:1941`).
+/// `inferExprForWith` (`Rules/Term.hs:1941`): all under `traceCall
+/// (InferExpr e)`, highlighted at the `Interactive` level.
 fn infer_expr_for_with(
+    tc: &mut Tc<'_>,
+    n_local: usize,
+    e: &a::Expr,
+) -> TCM<(TermId, Type)> {
+    term::hl_call(tc, e, |tc| infer_expr_for_with_(tc, n_local, e))
+}
+
+fn infer_expr_for_with_(
     tc: &mut Tc<'_>,
     n_local: usize,
     e: &a::Expr,
@@ -4236,8 +4274,12 @@ fn check_with_function(
     let cs_range = agda_syntax::position::fuse_ranges(
         p.clauses.iter().map(agda_syntax::position::HasRange::range),
     );
-    crate::error_pretty::with_function_type_call(tc, with_fun_type.term, crate::monad::base::CallRange::of(cs_range), |tc| {
-        crate::constraints::no_constraints(tc, |tc| crate::check_internal::check_type(tc, with_fun_type))
+    // `traceCall NoHighlighting` at the `Interactive` level; the inner
+    // `CheckWithFunctionType` has no range and so prints nothing.
+    crate::interaction::highlighting::highlight_as_type_checked(tc, || agda_syntax::position::Range::None, true, |tc| {
+        crate::error_pretty::with_function_type_call(tc, with_fun_type.term, crate::monad::base::CallRange::of(cs_range), |tc| {
+            crate::constraints::no_constraints(tc, |tc| crate::check_internal::check_type(tc, with_fun_type))
+        })
     })?;
 
     // `df <- inTopContext $ makeOpen =<< withDisplayForm f aux delta1 delta2
@@ -4302,7 +4344,9 @@ fn check_with_function(
             crate::monad::state::IsAbstract::AbstractDef => common::IsAbstract::AbstractDef,
             crate::monad::state::IsAbstract::ConcreteDef => common::IsAbstract::ConcreteDef,
         },
-        Range::None,
+        // `Info.mkDefInfo … (getRange cs)` (`Rules/Def.hs:1266`): the
+        // with-clauses' range.
+        agda_syntax::position::fuse_ranges(p.clauses.iter().map(agda_syntax::position::HasRange::range)),
     );
     let empty = crate::syntax_internal::Tele::empty();
     // `ai <- defArgInfo <$> getConstInfo f` (`Rules/Def.hs:1267`): the

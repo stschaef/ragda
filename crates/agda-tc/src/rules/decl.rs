@@ -3450,16 +3450,17 @@ fn check_axiom_(
         crate::instance_arguments::add_typed_instance(tc, qid, d, ty, access, range)?;
     }
     // "Andreas, 2016-06-21, issue #2054: Do not default size metas to ∞ in
-    // local type signatures" (`Rules/Decl.hs:738-742`).
-    {
+    // local type signatures" (`Rules/Decl.hs:738-742`), under `traceCall
+    // (IsType_ e)` ("need Range for error message").
+    term::hl_call(tc, e, |tc| {
         use crate::sized_types::solve::{solve_size_constraints, DefaultToInfty};
         let flag = if tc.env.flags.checking_where() {
             DefaultToInfty::DontDefaultToInfty
         } else {
             DefaultToInfty::DefaultToInfty
         };
-        solve_size_constraints(tc, flag)?;
-    }
+        solve_size_constraints(tc, flag)
+    })?;
     Ok(())
 }
 
@@ -5276,7 +5277,20 @@ fn check_telescope_<R>(
                 Some(r) => Some(crate::rules::term::check_tactic_attribute(tc, &r.thing)?),
             };
             let names: Vec<common::NamedArg<a::Binder>> = tb.names.clone().into_vec();
-            check_telescope_binders(tc, &names, &names, &tb.ty, tac, rest, let_apply_ok, k)
+            // `(rew, t) <- checkDomain lamOrPi (Just x) xps e`: the domain is
+            // checked once for the whole binding, and every name gets that
+            // one type (as [`crate::rules::term`]'s `check_pi_binders`).
+            // Checking it per name gave `(X Y : _)` two type metas, and showed
+            // as a second `IsType_` call at the `Interactive` highlighting
+            // level (`test/interaction/Issue734a`).
+            let Some(x) = names.first() else {
+                return check_telescope_binders(tc, &names, &names, None, tac, rest, let_apply_ok, k);
+            };
+            for y in &names[1..] {
+                crate::rules::modality::check_arg_irrelevance_allowed(tc, &y.info)?;
+            }
+            let a = crate::rules::term::check_domain_lam(tc, &x.info, &tb.ty)?;
+            check_telescope_binders(tc, &names, &names, Some(a), tac, rest, let_apply_ok, k)
         }
     }
 }
@@ -5301,21 +5315,20 @@ fn check_telescope_binders<R>(
     tc: &mut Tc<'_>,
     group: &[common::NamedArg<a::Binder>],
     names: &[common::NamedArg<a::Binder>],
-    ty: &a::Expr,
+    a: Option<Type>,
     tac: Option<crate::syntax_internal::TermId>,
     rest: &[a::TypedBinding],
     let_apply_ok: bool,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
 ) -> TCM<R> {
-    let Some((x, more)) = names.split_first() else {
+    let (Some((x, more)), Some(a)) = (names.split_first(), a) else {
         let xps: Vec<&common::NamedArg<a::Binder>> = group.iter().collect();
         return crate::rules::term::add_typed_patterns(tc, &xps, |tc| {
             check_telescope_(tc, rest, let_apply_ok, k)
         });
     };
-    // The domain is re-checked in the current context for every name, exactly
-    // as `check_pi_telescope` does: that is the raising `namedBindsToTel1`
-    // performs.
+    // `a` is the group's one domain, checked by the caller and raised past
+    // the names already bound (the raising `namedBindsToTel1` performs).
     // `checkTelescope o = checkTelescope' (LamNotPi o)` (`Rules/Term.hs:282`),
     // and `checkDomain`'s `modEnv (LamNotPi _) = workOnTypes` (`:375`): the
     // binder types of a module, data or record telescope are checked as
@@ -5327,7 +5340,6 @@ fn check_telescope_binders<R>(
     // (`(Def f es, Def f' es') | f == f'`) then no longer saw one head, and
     // `ty ?X = ty A` was solved by reduction, leaving the second component
     // of `?X` open (grammars `Theory.Instances.Monoid.Combinator.Core`).
-    let a = crate::rules::term::check_domain_lam(tc, &x.info, ty)?;
     // `namedBindsToTel1` builds each entry with `domFromNamedArgName`, so a
     // label written in a module header, `module M {B = X : Set}`, reaches the
     // `Dom` and a named argument `M.f {B = …}` finds it (Succeed/Issue952),
@@ -5360,7 +5372,18 @@ fn check_telescope_binders<R>(
         tc,
         Some(n.id),
         crate::monad::context::CxEntry { name: s, dom: d },
-        |tc| check_telescope_binders(tc, group, more, ty, tac, rest, let_apply_ok, k),
+        |tc| {
+            // The domain is raised past the name just bound; the tactic is not
+            // (see above).
+            let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+            let a1 = crate::substitute::apply_subst_type(
+                &mut tc.st.terms,
+                crate::syntax_internal::Tier::Scratch,
+                rho,
+                a,
+            );
+            check_telescope_binders(tc, group, more, Some(a1), tac, rest, let_apply_ok, k)
+        },
     )
 }
 

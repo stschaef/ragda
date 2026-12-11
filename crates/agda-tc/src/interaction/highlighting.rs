@@ -88,6 +88,22 @@ pub struct HlEvent {
     /// ([`log_warning`]): printed as it stands, no tokens consumed, and
     /// only if the warning is enabled (or an exact-split one).
     pub warning: Option<&'static str>,
+    /// A `highlightAsTypeChecked` print ([`highlight_as_type_checked`]):
+    /// no builder, no range, no tokens consumed.
+    pub typechecks: Option<Box<TypeChecks>>,
+}
+
+/// One of the two prints of `highlightAsTypeChecked rPre r m`
+/// (`TypeChecking/Monad/Trace.hs:255-285`), as logged: `rPre` (the
+/// `envHighlightingRange` outside the call), `r` (the call's range), and
+/// whether it is the print before `m` runs or the one after it succeeded.
+/// Which of the two ranges and aspects are printed is the driver's
+/// computation (`rToR`, `continuousPerLine` and `minus` are the printer's).
+#[derive(Clone, Debug)]
+pub struct TypeChecks {
+    pub pre: Range,
+    pub r: Range,
+    pub after: bool,
 }
 
 /// The interaction-only highlighting event log.  See the module docs.
@@ -108,6 +124,22 @@ pub struct HighlightLog {
     pub events: Vec<HlEvent>,
     /// [`interactive_trivial`] of the loaded module's declarations.
     pub interactive_trivial: bool,
+    /// The highlighting level is `Interactive`: `traceCall`'s
+    /// `highlightAsTypeChecked` prints are logged too
+    /// ([`highlight_as_type_checked`]).
+    pub interactive: bool,
+    /// `envHighlightingRange` of each postponed type-checking problem's
+    /// closure, by problem: `enterClosure` restores it when the problem is
+    /// checked again ([`problem_highlighting_range`]).
+    pub problem_ranges: Vec<(u32, Range)>,
+    /// The postponed type-checking problems not yet checked again.  One
+    /// still open when the load ends refuses the `Interactive` level: when
+    /// upstream tries such a problem again relative to its declaration
+    /// highlighting (`test/interaction/Issue2078`) is not matched here.
+    pub pending_problems: Vec<u32>,
+    /// Checking that this port does through calls upstream does not make
+    /// ([`with_interactive_suppressed`]): no `highlightAsTypeChecked` there.
+    pub suppressed: bool,
     /// Why this load's highlighting cannot be produced faithfully, if it
     /// cannot.  The first reason wins.
     pub refused: Option<String>,
@@ -207,6 +239,201 @@ pub fn highlight_before_final_checks(
 }
 
 /// Is highlighting being logged?
+/// Is this an `Interactive` load whose own declarations are being checked:
+/// does `traceCall` wrap a highlighted call in `highlightAsTypeChecked`?
+#[inline]
+pub fn interactive(tc: &Tc<'_>) -> bool {
+    tc.st
+        .display
+        .as_deref()
+        .and_then(|d| d.highlight.as_deref())
+        .is_some_and(|h| h.active && h.interactive && !h.suppressed)
+}
+
+/// Run `k` with the `Interactive` level's `highlightAsTypeChecked` off
+/// (`on == false`) or back on: for checking this port routes through calls
+/// upstream does not make there (an alias is checked as a clause here,
+/// with only its body under a call upstream).
+pub fn with_interactive_suppressed<R>(tc: &mut Tc<'_>, suppressed: bool, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
+    let saved = match log_mut(tc) {
+        Some(l) if l.interactive => Some(std::mem::replace(&mut l.suppressed, suppressed)),
+        _ => None,
+    };
+    let r = k(tc);
+    if let (Some(s), Some(l)) = (saved, log_mut(tc)) {
+        l.suppressed = s;
+    }
+    r
+}
+
+/// `traceClosureCall`'s interactive highlighting (`Monad/Trace.hs:175-181`)
+/// for a call whose `highlightCall` holds and whose `getRange` is `r`:
+///
+/// ```haskell
+/// ifNotM (pure highlightCall `and2M` (Interactive ==) <$> viewTC eHighlightingLevel)
+///   (withCall m) $ do
+///     oldRange <- viewTC eHighlightingRange
+///     highlightAsTypeChecked oldRange callRange $ withCall m
+/// ```
+///
+/// with `withCall`'s `set eHighlightingRange callRange | callHasRange &&
+/// highlightCall || isNoHighlighting` (`no_highlighting` is `traceCall
+/// NoHighlighting`, whose range is `noRange`).  `highlightAsTypeChecked`
+/// prints before `m` and, only if `m` succeeds, after it; what it prints is
+/// computed from the two ranges by the driver ([`TypeChecks`]).
+///
+/// The call's other effects (`envCall`, `envRange`) are the caller's.  A
+/// no-op unless [`interactive`].
+#[inline]
+pub fn highlight_as_type_checked<R>(
+    tc: &mut Tc<'_>,
+    r: impl FnOnce() -> Range,
+    no_highlighting: bool,
+    k: impl FnOnce(&mut Tc<'_>) -> crate::monad::base::TCM<R>,
+) -> crate::monad::base::TCM<R> {
+    if !interactive(tc) {
+        return k(tc);
+    }
+    highlight_as_type_checked_(tc, r(), no_highlighting, k)
+}
+
+fn highlight_as_type_checked_<R>(
+    tc: &mut Tc<'_>,
+    r: Range,
+    no_highlighting: bool,
+    k: impl FnOnce(&mut Tc<'_>) -> crate::monad::base::TCM<R>,
+) -> crate::monad::base::TCM<R> {
+    let pre = tc.env.cold.highlighting_range.clone();
+    let push = |tc: &mut Tc<'_>, after: bool, pre: &Range, r: &Range| {
+        if let Some(l) = log_mut(tc).filter(|l| l.interactive && !l.suppressed) {
+            l.events.push(HlEvent {
+                level: HlLevel::Full,
+                range: Range::None,
+                builder: Vec::new(),
+                warning: None,
+                typechecks: Some(Box::new(TypeChecks { pre: pre.clone(), r: r.clone(), after })),
+            });
+        }
+    };
+    push(tc, false, &pre, &r);
+    let set = no_highlighting || !matches!(r, Range::None);
+    let res = if set {
+        let r2 = r.clone();
+        tc.scoped(|e| std::rc::Rc::make_mut(&mut e.cold).highlighting_range = r2, k)
+    } else {
+        k(tc)
+    };
+    if res.is_ok() {
+        push(tc, true, &pre, &r);
+    }
+    res
+}
+
+/// A [`highlight_as_type_checked`] taken apart, for a call whose `m` this
+/// port runs in pieces: [`hl_pre`] prints before, [`hl_with_range`] runs a
+/// piece under the call's `envHighlightingRange`, [`hl_post`] prints after.
+#[derive(Clone, Debug)]
+pub struct HlFrame {
+    pre: Range,
+    r: Range,
+}
+
+/// Where the `Interactive`-level prints stand, for [`interactive_rollback`].
+pub fn interactive_mark(tc: &mut Tc<'_>) -> usize {
+    log_mut(tc).map_or(0, |l| l.events.len())
+}
+
+/// Drop the `Interactive`-level prints made since `mark`: a check this port
+/// rolls back and redoes another way is one check upstream, and printed
+/// once.
+pub fn interactive_rollback(tc: &mut Tc<'_>, mark: usize) {
+    if let Some(l) = log_mut(tc) {
+        if mark <= l.events.len() {
+            let tail: Vec<HlEvent> = l.events.drain(mark..).filter(|e| e.typechecks.is_none()).collect();
+            l.events.extend(tail);
+        }
+    }
+}
+
+/// [`HlFrame`]'s first print; `None` unless [`interactive`].
+pub fn hl_pre(tc: &mut Tc<'_>, r: impl FnOnce() -> Range) -> Option<HlFrame> {
+    if !interactive(tc) {
+        return None;
+    }
+    let f = HlFrame { pre: tc.env.cold.highlighting_range.clone(), r: r() };
+    push_type_checks(tc, &f, false);
+    Some(f)
+}
+
+/// [`HlFrame`]'s second print, once the call's `m` has succeeded.
+pub fn hl_post(tc: &mut Tc<'_>, f: &Option<HlFrame>) {
+    if let Some(f) = f {
+        push_type_checks(tc, f, true);
+    }
+}
+
+/// Run a piece of the call's `m` with its `envHighlightingRange`.
+pub fn hl_with_range<R>(tc: &mut Tc<'_>, f: &Option<HlFrame>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
+    match f {
+        Some(f) if !matches!(f.r, Range::None) => {
+            let r = f.r.clone();
+            tc.scoped(|e| std::rc::Rc::make_mut(&mut e.cold).highlighting_range = r, k)
+        }
+        _ => k(tc),
+    }
+}
+
+/// `envHighlightingRange` outside the call: `traceCallCPS` runs its
+/// continuation with it restored.
+pub fn hl_outer_range(f: &Option<HlFrame>) -> Option<Range> {
+    f.as_ref().map(|f| f.pre.clone())
+}
+
+fn push_type_checks(tc: &mut Tc<'_>, f: &HlFrame, after: bool) {
+    if let Some(l) = log_mut(tc).filter(|l| l.interactive && !l.suppressed) {
+        l.events.push(HlEvent {
+            level: HlLevel::Full,
+            range: Range::None,
+            builder: Vec::new(),
+            warning: None,
+            typechecks: Some(Box::new(TypeChecks { pre: f.pre.clone(), r: f.r.clone(), after })),
+        });
+    }
+}
+
+/// `envHighlightingRange` now, for a type-checking problem postponed here:
+/// its closure keeps it ([`HighlightLog::problem_ranges`]).
+pub fn remember_problem_range(tc: &mut Tc<'_>, problem: u32) {
+    let r = tc.env.cold.highlighting_range.clone();
+    if let Some(l) = log_mut(tc).filter(|l| l.interactive) {
+        l.problem_ranges.push((problem, r));
+        l.pending_problems.push(problem);
+    }
+}
+
+/// `enterClosure`'s `envHighlightingRange` for checking the postponed
+/// problem `problem` again: the one it was postponed under.  `Err` when this
+/// load did not see it postponed (then the prints under it cannot be placed).
+pub fn problem_highlighting_range(tc: &mut Tc<'_>, problem: u32) -> Result<Option<Range>, ()> {
+    let Some(l) = log_mut(tc).filter(|l| l.interactive) else { return Ok(None) };
+    l.pending_problems.retain(|p| *p != problem);
+    match l.problem_ranges.iter().rev().find(|(p, _)| *p == problem) {
+        Some((_, r)) => Ok(Some(r.clone())),
+        None => {
+            l.refuse("a type-checking problem postponed before this load was checked again");
+            Err(())
+        }
+    }
+}
+
+/// Refuse this load's `Interactive` highlighting: `why` it cannot be
+/// produced faithfully.
+pub fn refuse_interactive(tc: &mut Tc<'_>, why: &str) {
+    if let Some(l) = log_mut(tc).filter(|l| l.interactive) {
+        l.refuse(why);
+    }
+}
+
 pub fn logging(tc: &Tc<'_>) -> bool {
     tc.st
         .display
@@ -531,6 +758,7 @@ pub fn generate_syntax_info(tc: &mut Tc<'_>, d: &Declaration, level: HlLevel) {
         range,
         builder: out,
         warning: None,
+        typechecks: None,
     });
 }
 
@@ -548,6 +776,7 @@ pub fn log_warning(tc: &mut Tc<'_>, name: &'static str, builder: Vec<(Range, Asp
         range: Range::None,
         builder,
         warning: Some(name),
+        typechecks: None,
     });
 }
 

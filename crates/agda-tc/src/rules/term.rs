@@ -560,18 +560,43 @@ pub fn is_type_cmp(
 ) -> TCM<Type> {
     // `traceCall (IsTypeCall c e s)` (`Rules/Term.hs:108`); its `getRange` is
     // `getRange e` (`Monad/Base.hs:4107`), which a meta made inside reads.
-    with_expr_display_range(tc, e, |tc, cr| tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| {
+    hl_call(tc, e, |tc| with_expr_display_range(tc, e, |tc, cr| tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| {
         let ty = sort_as_type(tc, s)?;
         let v = check_expr_cmp(tc, cmp, e, ty)?;
         Ok(Type { sort: s, term: v })
-    }))
+    })))
 }
 
 /// `isType_`: check that `e` is a type and infer its minimal sort.
 pub fn is_type_(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<Type> {
     // `traceCall (IsType_ e)` (`Rules/Term.hs:114`), range `getRange e`
     // (`Monad/Base.hs:4108`): `isType_`'s fallback sort meta is made here.
-    with_expr_display_range(tc, e, |tc, cr| tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| is_type_go(tc, e)))
+    hl_call(tc, e, |tc| {
+        with_expr_display_range(tc, e, |tc, cr| tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| is_type_go(tc, e)))
+    })
+}
+
+/// [`hl_call`] for a call whose `getRange` is `r`.
+#[inline]
+pub(crate) fn hl_call_at<R>(
+    tc: &mut Tc<'_>,
+    r: impl FnOnce() -> agda_syntax::position::Range,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    crate::interaction::highlighting::highlight_as_type_checked(tc, r, false, k)
+}
+
+/// `traceCall c` for a highlighted call `c` whose `getRange` is `getRange e`:
+/// its `highlightAsTypeChecked` at the `Interactive` level
+/// ([`crate::interaction::highlighting::highlight_as_type_checked`]).
+#[inline]
+pub(crate) fn hl_call<R>(tc: &mut Tc<'_>, e: &a::Expr, k: impl FnOnce(&mut Tc<'_>) -> TCM<R>) -> TCM<R> {
+    crate::interaction::highlighting::highlight_as_type_checked(
+        tc,
+        || agda_syntax::position::HasRange::range(e),
+        false,
+        k,
+    )
 }
 
 /// [`Tc::with_display_range_only`] at `getRange e`, handing `k` the range for
@@ -1154,11 +1179,29 @@ fn check_let_binding<R>(
     // `traceCallCPS'` restores it.
     let outer = tc.closure_range();
     let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(b));
-    crate::error_pretty::opaque_call_ranged(tc, "CheckLetBinding", r, |tc| {
-        check_let_binding_(tc, b, move |tc| {
-            tc.trace_range(crate::monad::base::CallRange::Base(outer), k)
+    // Highlighted at the `Interactive` level: printed before the binding and
+    // after the continuation, which runs under the `envHighlightingRange`
+    // from before the call.
+    let hl = crate::interaction::highlighting::hl_pre(tc, || agda_syntax::position::HasRange::range(b));
+    let hl_outer = crate::interaction::highlighting::hl_outer_range(&hl);
+    let res = crate::interaction::highlighting::hl_with_range(tc, &hl, |tc| {
+        crate::error_pretty::opaque_call_ranged(tc, "CheckLetBinding", r, |tc| {
+            check_let_binding_(tc, b, move |tc| {
+                tc.scoped(
+                    |e| {
+                        if let Some(o) = hl_outer {
+                            std::rc::Rc::make_mut(&mut e.cold).highlighting_range = o;
+                        }
+                    },
+                    |tc| tc.trace_range(crate::monad::base::CallRange::Base(outer), k),
+                )
+            })
         })
-    })
+    });
+    if res.is_ok() {
+        crate::interaction::highlighting::hl_post(tc, &hl);
+    }
+    res
 }
 
 fn check_let_binding_<R>(
@@ -1360,7 +1403,7 @@ fn check_let_pat_bind<R>(
     // deviation note).
     // `CheckPattern p EmptyTel t`: the expanded pattern's range.
     let call_range = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&p0[0].thing.thing));
-    let (tel, pat, names, asb) = crate::rules::lhs::check_left_hand_side_mf(
+    let ((tel, pat, names, asb), hl) = crate::rules::lhs::check_left_hand_side_mf_deferred(
         tc,
         call_range,
         crate::rules::lhs::LetOrClause::LetLHS,
@@ -1551,7 +1594,11 @@ fn check_let_pat_bind<R>(
             },
         ));
     }
-    tc.scoped(|e| e.vars = vs, k)
+    // `traceCallCPS (CheckPattern p …)`'s closing `Interactive` print comes
+    // after the continuation.
+    let res = tc.scoped(|e| e.vars = vs, k)?;
+    crate::interaction::highlighting::hl_post(tc, &hl);
+    Ok(res)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1970,6 +2017,37 @@ fn record_where_bindings<'e>(
 /* Lambdas                                                                    */
 /* -------------------------------------------------------------------------- */
 
+/// The `_` of `makeDomainFull (C.DomainFree x) = C.TBind r (singleton x)
+/// (C.Underscore r Nothing) where r = getRange x` (`Syntax/Concrete.hs`),
+/// which `toAbstractLam` applies to every binder: at the binder's range.
+fn domain_free_underscore(x: &NamedArg<a::Binder>) -> a::Expr {
+    let mut mi = agda_syntax::info::MetaInfo::empty();
+    mi.range = agda_syntax::position::HasRange::range(x);
+    a::Expr::Underscore(Box::new(mi))
+}
+
+/// `checkExpr' cmp (A.Lam i (domainFree …) e0) t` for an `A.DomainFree`
+/// lambda: `checkExpr'` is `traceCall (CheckExprCall cmp e t)`, so upstream
+/// makes a second call at the lambda's range, which the `Interactive`
+/// highlighting level prints when that range is empty (`exprNoRange`).
+/// Upstream's scope checker makes every binder `DomainFull`
+/// (`toAbstractLam`'s `makeDomainFull`), so only a reflected lambda
+/// (`ReflectedToAbstract`, origin `Reflected`) is domain-free there; this
+/// port's scope checker leaves untyped binders domain-free, and those take
+/// no second call.
+fn domain_free_call<R>(
+    tc: &mut Tc<'_>,
+    b: &a::binding::DomainFree,
+    e: &a::Expr,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if b.binder.info.origin == common::Origin::Reflected {
+        hl_call(tc, e, k)
+    } else {
+        k(tc)
+    }
+}
+
 /// `checkLambda`.
 pub fn check_lambda(
     tc: &mut Tc<'_>,
@@ -2367,7 +2445,22 @@ pub(crate) fn add_typed_patterns<R>(
     if lbs.is_empty() {
         return k(tc);
     }
-    check_let_bindings(tc, &lbs, k)
+    // `checkLetBindings'`, not `checkLetBindings`: no `CheckLetBinding` call
+    // (so nothing printed at the `Interactive` highlighting level).
+    check_let_bindings_untraced(tc, &lbs, k)
+}
+
+/// `checkLetBindings' = foldr ((.) . checkLetBinding') id`
+/// (`Rules/Term.hs:1984`).
+fn check_let_bindings_untraced<R>(
+    tc: &mut Tc<'_>,
+    bs: &[a::LetBinding],
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    match bs.split_first() {
+        None => k(tc),
+        Some((b, rest)) => check_let_binding_(tc, b, move |tc| check_let_bindings_untraced(tc, rest, k)),
+    }
 }
 
 /// The worker: check `λ xs : typ → body` against `target`, one name at a time.
@@ -3335,7 +3428,7 @@ pub fn check_named_arg_labelled(
 ) -> TCM<TermId> {
     // `traceCall (CheckExprCall CmpLeq e t0)`: the argument's range.
     let r = agda_syntax::position::HasRange::range(&arg.thing.thing);
-    tc.with_display_range(&r, |tc| check_named_arg_(tc, arg, t, dname))
+    hl_call(tc, &arg.thing.thing, |tc| tc.with_display_range(&r, |tc| check_named_arg_(tc, arg, t, dname)))
 }
 
 fn check_named_arg_(
@@ -4153,9 +4246,11 @@ fn check_expr_body(
                     let tb = a::mk_t_bind(
                         agda_syntax::position::HasRange::range(&b.binder),
                         agda_utils::List1::singleton(b.binder.clone()),
-                        a::Expr::underscore(),
+                        domain_free_underscore(&b.binder),
                     );
-                    check_lambda(tc, cmp, &tb, &l.body, t, e)
+                    // The `checkExpr'` the binder is made `DomainFull` for
+                    // is another `CheckExprCall` of the lambda (see below).
+                    domain_free_call(tc, b, e, |tc| check_lambda(tc, cmp, &tb, &l.body, t, e))
                 }
             })
         }
@@ -4166,9 +4261,9 @@ fn check_expr_body(
                 let tb = a::mk_t_bind(
                     agda_syntax::position::HasRange::range(&b.binder),
                     agda_utils::List1::singleton(b.binder.clone()),
-                    a::Expr::underscore(),
+                    domain_free_underscore(&b.binder),
                 );
-                check_lambda(tc, cmp, &tb, &l.body, t, e)
+                domain_free_call(tc, b, e, |tc| check_lambda(tc, cmp, &tb, &l.body, t, e))
             }
         },
 
@@ -4357,8 +4452,10 @@ pub fn infer_expr_exh(
 ) -> TCM<(TermId, Type)> {
     // `traceCall (InferExpr e)`: the expression's range.
     let r = agda_syntax::position::HasRange::range(e0);
-    tc.with_display_range(&r, |tc| {
-        crate::error_pretty::trace_infer_expr(tc, e0, |tc| infer_expr_exh_(tc, exh, e0))
+    hl_call(tc, e0, |tc| {
+        tc.with_display_range(&r, |tc| {
+            crate::error_pretty::trace_infer_expr(tc, e0, |tc| infer_expr_exh_(tc, exh, e0))
+        })
     })
 }
 
