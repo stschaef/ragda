@@ -504,6 +504,35 @@ pub struct Invocation {
     pub ragda: RagdaOptions,
     /// Which of `builtinBackends` the command line switched on.
     pub backends: EnabledBackends,
+    /// The HTML backend's own flags record.
+    pub html: HtmlFlags,
+}
+
+/// `HtmlFlags` (`HTML/Backend.hs`), less `htmlFlagEnabled`, which is
+/// [`EnabledBackends::html`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HtmlFlags {
+    /// `htmlFlagDir` — `--html-dir`.
+    pub dir: String,
+    /// `htmlFlagHighlight` — `--html-highlight`, one of `code`, `all`,
+    /// `auto` (`parseHtmlHighlightFlag` has checked it).
+    pub highlight: String,
+    /// `htmlFlagHighlightOccurrences` — `--highlight-occurrences`.
+    pub highlight_occurrences: bool,
+    /// `htmlFlagCssFile` — `--css`.
+    pub css_file: Option<String>,
+}
+
+impl Default for HtmlFlags {
+    /// `initialHtmlFlags`.
+    fn default() -> Self {
+        HtmlFlags {
+            dir: "html".to_owned(),
+            highlight: "all".to_owned(),
+            highlight_occurrences: false,
+            css_file: None,
+        }
+    }
 }
 
 /// `filter isBackendEnabled builtinBackends`, as a record.
@@ -514,11 +543,11 @@ pub struct Invocation {
 /// and a `Backend'` whose `isEnabled` field projects one field out of it;
 /// `Agda.Main.getInteractor` then filters `builtinBackends`, which is
 /// `[ghcBackend, jsBackend, dotBackend, htmlBackend, latexBackend]` in that
-/// order.  This port has no backend modules at all, so there is no flags
-/// record to project from — but the *names* still have to be reported, in
-/// that order, by `Cannot mix --interaction with backends (...)`.  One
-/// boolean per backend is the whole of `isEnabled` for a port that will never
-/// run one.
+/// order.  This port runs one backend, HTML (`crate::html`, whose flags are
+/// [`HtmlFlags`]); the others' flags are unhonoured — but all the *names*
+/// still have to be reported, in that order, by `Cannot mix --interaction
+/// with backends (...)`.  One boolean per backend is the whole of
+/// `isEnabled`.
 ///
 /// `GHCNoMain` and `QuickLaTeX` are deliberately absent: upstream's
 /// `otherBackends` says they are "not included in the state", so they are
@@ -1276,11 +1305,13 @@ pub const SPECS: &[Spec] = &[
     Spec { short: None, long: &["js-amd"], arg: Arg::No, effect: TC },
     Spec { short: None, long: &["dependency-graph"], arg: Arg::Req("FILE"), effect: TC },
     Spec { short: None, long: &["dependency-graph-include"], arg: Arg::Req("LIBRARY"), effect: TC },
-    Spec { short: None, long: &["html"], arg: Arg::No, effect: TC },
-    Spec { short: None, long: &["html-dir"], arg: Arg::Req("DIR"), effect: TC },
-    Spec { short: None, long: &["highlight-occurrences"], arg: Arg::No, effect: TC },
-    Spec { short: None, long: &["css"], arg: Arg::Req("URL"), effect: TC },
-    Spec { short: None, long: &["html-highlight"], arg: Arg::Req("[code,all,auto]"), effect: TC },
+    // `htmlFlags` (`HTML/Backend.hs`): the HTML backend runs after a batch
+    // check (`crate::html`), so these are obeyed.
+    Spec { short: None, long: &["html"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["html-dir"], arg: Arg::Req("DIR"), effect: Effect::Honoured },
+    Spec { short: None, long: &["highlight-occurrences"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["css"], arg: Arg::Req("URL"), effect: Effect::Honoured },
+    Spec { short: None, long: &["html-highlight"], arg: Arg::Req("[code,all,auto]"), effect: Effect::Honoured },
     Spec { short: None, long: &["latex"], arg: Arg::No, effect: TC },
     Spec { short: None, long: &["latex-dir"], arg: Arg::Req("DIR"), effect: TC },
     /* --- ragda-only, below ----------------------------------------------- */
@@ -2729,6 +2760,7 @@ pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionEr
         },
         ragda: RagdaOptions::default(),
         backends: EnabledBackends::default(),
+        html: HtmlFlags::default(),
     };
     for f in &files {
         set_input_file(&mut inv, f)?;
@@ -2920,6 +2952,19 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
         "js" => inv.backends.js = true,
         "dependency-graph" => inv.backends.dot = true,
         "html" => inv.backends.html = true,
+        // `htmlDirFlag`, `cssFlag`, `highlightOccurrencesFlag`,
+        // `htmlHighlightFlag`.
+        "html-dir" => inv.html.dir = v.unwrap_or("").to_owned(),
+        "css" => inv.html.css_file = Some(v.unwrap_or("").to_owned()),
+        "highlight-occurrences" => inv.html.highlight_occurrences = true,
+        "html-highlight" => match v.unwrap_or("") {
+            o @ ("code" | "all" | "auto") => inv.html.highlight = o.to_owned(),
+            o => {
+                return Err(OptionError::message(format!(
+                    "Invalid option <{o}>, expected <all>, <auto> or <code>"
+                )))
+            }
+        },
         "latex" => inv.backends.latex = true,
         // `includeFlag d o = o { optIncludePaths = d : optIncludePaths o }`:
         // each `-i` goes in *front*, so `-i a -i b` searches (and lists, in

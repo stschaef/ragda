@@ -376,6 +376,28 @@ impl FileLoader for PipelineLoader {
         self.interactive = on;
     }
 
+    /// `callBackend "HTML"` (`crate::html::compile`) after the load of
+    /// `file`, under the load's options.  The backend's own flags are the
+    /// session's: `cmd_load'` parses `argv` with `parseBackendOptions` but
+    /// keeps only the `CommandLineOptions` half (`(_, opts)`), so an
+    /// `--html-dir` in `argv` changes nothing.
+    #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+    fn compile(
+        &mut self,
+        backend: agda_driver::interaction::base::CompilerBackend,
+        file: &str,
+        argv: &[String],
+    ) -> Result<Vec<(i32, String)>, String> {
+        if backend.backend_name().as_str() != "HTML" {
+            return Err(format!("the {backend} backend is not ported"));
+        }
+        let mut inv = self.invocation(argv)?;
+        inv.html = self.base.html.clone();
+        let logs = crate::html::compile(&inv, std::path::Path::new(file))?;
+        // `reportS "html" 1`: `displayDebugMessage`'s `Resp_RunningInfo 1`.
+        Ok(logs.into_iter().map(|l| (1, l)).collect())
+    }
+
     fn take_running_info(&mut self) -> Vec<(i32, String)> {
         crate::take_running_info()
             .into_iter()

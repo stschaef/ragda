@@ -1574,6 +1574,12 @@ fn check_fun_def_s_(
     // not exist here) and the `MissingTypeSignatureForOpaque` warning on the
     // non-alias branch (a warning, which this port does not emit).
     let alias = is_alias(tc, i, &spine, t)?;
+    // `checkAlias` re-adds the definition with `set funMacro_ (Info.defMacro
+    // i == MacroDef)` (`Rules/Def.hs:196`): the `FunDef`'s own `DefInfo`,
+    // which `ConcreteToAbstract` always makes `NotMacroDef`, and not the
+    // signature's flag.  So `macro f = g`, with or without `f : _`, ends up
+    // not a macro, as `agda` has it.
+    let ismacro = if alias { i.is_macro == IsMacro::MacroDef } else { ismacro };
     // `checkAlias` sets `funCompiled = Done [] v` directly, so an alias's
     // record-expression body is never turned into copatterns: tell the
     // display guard (`DisplaySites::copattern_watch`).

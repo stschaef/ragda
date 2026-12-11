@@ -64,6 +64,8 @@ mod chase;
 mod conformance;
 mod dump;
 mod exit_code;
+#[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+mod html;
 #[cfg(all(feature = "typecheck", feature = "warnings"))]
 mod iface;
 #[cfg(feature = "scope")]
@@ -334,8 +336,52 @@ fn run() -> i32 {
         return AgdaError::OptionError.to_int();
     }
 
+    // `backendInteraction`'s `sequence_ [ compilerMain backend ... ]`: the
+    // HTML backend is the one this build runs (`crate::html`).  Any other
+    // enabled backend is still an unhonoured flag, which `pipeline::run`
+    // refuses before this.
+    if inv.backends.html && inv.ragda.dump.is_some() {
+        return report_unsupported(Stage::TypeCheck, "--html with a --dump-* option");
+    }
+    #[cfg(not(all(feature = "scope", feature = "typecheck", feature = "warnings")))]
+    if inv.backends.html {
+        return report_unsupported(Stage::TypeCheck, "--html: this build has no HTML backend");
+    }
+
     trace(&inv, "running the front end");
-    finish(pipeline::run(&inv), errors)
+    let out = pipeline::run(&inv);
+    #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+    if inv.backends.html {
+        if let Outcome::Ok { stdout } = out {
+            use std::io::Write as _;
+            print!("{stdout}");
+            let _ = std::io::stdout().flush();
+            return run_html(&inv);
+        }
+    }
+    finish(out, errors)
+}
+
+/// `compilerMain htmlBackend'` after a successful batch check, and the
+/// `reportS "html" 1` lines it logs (`displayDebugMessage`'s `putStrLn`).
+#[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+fn run_html(inv: &Invocation) -> i32 {
+    let Some(main) = inv.agda.input_file.as_deref() else {
+        return report_unsupported(Stage::TypeCheck, "--html with no input file");
+    };
+    let mut anchored = inv.clone();
+    html::anchor_batch_include_paths(&mut anchored);
+    match html::compile(&anchored, main) {
+        Ok(logs) => {
+            use std::io::Write as _;
+            for l in logs {
+                println!("{l}");
+            }
+            let _ = std::io::stdout().flush();
+            exit_code::SUCCESS
+        }
+        Err(why) => report_unsupported(Stage::TypeCheck, &format!("the HTML backend: {why}")),
+    }
 }
 
 /// `Agda.Interaction.BuildLibrary.buildLibrary` (`BuildLibrary.hs:42`): find
@@ -427,9 +473,9 @@ fn finish(out: Outcome, errors: Stream) -> i32 {
 /// does not serve at all (`-I`, `--build-library`, the backends), so there is
 /// nothing to return: `Ok(())` means "no combination was refused, carry on
 /// with `run`'s own dispatch".  One consequence is that the `[]` arm's
-/// *success* rows are not here either — `--html File.agda` still type checks
-/// the file rather than running the HTML backend, exactly as before — while
-/// its one failing row, `(Nothing, _:_)`, is.
+/// *success* rows are not here either — `--html File.agda` type checks the
+/// file and then runs the HTML backend, which `run` does after the check —
+/// while its one failing row, `(Nothing, _:_)`, is.
 ///
 /// The `--only-scope-checking`/`--vim` pair is *not* here: upstream puts that
 /// one in `Options.Base.checkOpts`, which runs inside the option parser, and
