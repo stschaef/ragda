@@ -617,10 +617,11 @@ pub enum TypeError {
     /// `UnequalTerms`, i.e. `ConversionError_` with `convErrTys =
     /// FailAsTermsOf{}` (`Errors/Names.hs:41`).
     ///
-    /// `ty` is `None` for `CompareAs::AsSizes`, which upstream fills in with
-    /// `sizeType`; `Monad/SizedTypes.hs` is not ported, so the type is simply
-    /// absent.  It is **not** the type-comparison case — see
-    /// [`TypeError::UnequalTypes`].
+    /// `ty` is `lhs_t` of `FailAsTermsOf lhs_t rhs_t`: for
+    /// `CompareAs::AsSizes`, `sizeType`, as `failConversion` fills it in.  It
+    /// is `None` only for a type comparison flattened into terms (whose types
+    /// are not tracked), or `AsSizes` with no `SIZE` builtin.  It is **not**
+    /// the type-comparison case — see [`TypeError::UnequalTypes`].
     UnequalTerms {
         cmp: Comparison,
         lhs: Persistent<TermId>,

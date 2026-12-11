@@ -1192,7 +1192,7 @@ fn render_with(
     printing_as_checked(st, opts)?;
     let body = match &d.kind {
         TypeError::UnequalTerms { cmp, lhs, rhs, ty, zip } => {
-            let ty = ty.ok_or("UnequalTerms without a type (AsSizes)")?;
+            let ty = ty.ok_or("UnequalTerms without a type (a type comparison flattened into terms)")?;
             conversion_error(st, recs, d, opts, &mut ps, *cmp, lhs.get(), rhs.get(), Some(ty.get()), zip)?
         }
         TypeError::UnequalTypes { cmp, lhs, rhs, zip } => {
@@ -1718,9 +1718,44 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
             Ok(())
         };
         match t.term(u) {
-            Term::Var(..) | Term::MetaV(..) | Term::Dummy(..) => elims(t.spine(u), &mut work)?,
+            // A generalised variable, `Var n (Proj _ p : es)` with `p` a
+            // `.generalizedField-`, prints as the variable's own name
+            // (`reifyTerm`'s hack, `InternalToAbstract.hs:512`).
+            Term::Var(..) => {
+                let es = t.spine(u);
+                match es.first() {
+                    Some(&crate::syntax_internal::Elim::Proj(_, p))
+                        if crate::generalize::get_generalized_field_name(&t.qname(p).name.concrete.to_string())
+                            .is_some() =>
+                    {
+                        elims(&es[1..], &mut work)?
+                    }
+                    _ => elims(es, &mut work)?,
+                }
+            }
+            Term::MetaV(..) | Term::Dummy(..) => elims(t.spine(u), &mut work)?,
             Term::Def(q, _) => {
-                name_ok(q)?;
+                match ext_lam_clauses(st, q) {
+                    // An extended lambda prints as its clauses (`reifyExtLam`,
+                    // `InternalToAbstract.hs:957`), not as its generated
+                    // name: what they mention is what is printed.
+                    Some(cls) => {
+                        names.borrow_mut().push(q);
+                        for cl in cls {
+                            if crate::iapply_confluence::has_def_p(&cl.named_pats) {
+                                continue;
+                            }
+                            pattern_names(t, &cl.named_pats, true, &name_ok)?;
+                            work.extend(cl.body);
+                        }
+                    }
+                    // An absurd lambda prints as `λ ()` (`reifyDef`'s
+                    // `isAbsurdLambdaName x`, `InternalToAbstract.hs:786`).
+                    None if t.qname(q).name.concrete.to_string().starts_with(".absurdlambda") => {
+                        names.borrow_mut().push(q)
+                    }
+                    None => name_ok(q)?,
+                }
                 elims(t.spine(u), &mut work)?;
             }
             Term::Con(c, ci, _) => {
@@ -1738,6 +1773,59 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
             }
             Term::DontCare(x) => work.push(x),
             Term::Lit(_) | Term::Level(_) | Term::Sort(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// The clauses of `q` if it is an extended lambda that `reifyDef` prints
+/// as one (`funExtLam = Just _`, no system, no display form).
+fn ext_lam_clauses(st: &TCState, q: crate::syntax_internal::QNameId) -> Option<&[crate::syntax_internal::Clause]> {
+    let d = st.def_id(q).and_then(|d| st.definition(d))?;
+    if !d.display.is_empty() {
+        return None;
+    }
+    match &d.the_def {
+        crate::monad::state::Defn::Function(f) => match f.ext_lam {
+            Some((_, kind)) if kind != crate::monad::state::EXT_LAM_SYSTEM && f.with.is_none() => {
+                Some(&f.clauses)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The constructor and projection names in a clause's patterns, for
+/// [`printable_`].
+fn pattern_names(
+    t: &crate::syntax_internal::Terms,
+    ps: &[agda_syntax::common::NamedArg<crate::syntax_internal::DeBruijnPattern>],
+    visible: bool,
+    name_ok: &dyn Fn(crate::syntax_internal::QNameId) -> R<()>,
+) -> R<()> {
+    use crate::syntax_internal::Pattern;
+    for p in ps {
+        let shown = visible && p.info.hiding == Hiding::NotHidden;
+        match &p.thing.thing {
+            Pattern::ConP(c, _, qs) => {
+                name_ok(t.con_head(c.clone()).name)?;
+                pattern_names(t, qs, shown, name_ok)?;
+            }
+            Pattern::ProjP(_, q) => name_ok(q.clone())?,
+            Pattern::DefP(_, q, qs) => {
+                name_ok(q.clone())?;
+                pattern_names(t, qs, shown, name_ok)?;
+            }
+            // A dot pattern prints by its origin (`reifyPatterns`,
+            // `InternalToAbstract.hs:1354`), which this port's elaborator
+            // does not always give as upstream's does: `test/Fail/Issue2047`'s
+            // `λ { (valSuc _) → … }` came out `(valSuc .(suc-0 _))`.  One
+            // under a hidden argument is stripped (`stripImps`), and is not
+            // looked at.
+            Pattern::DotP(..) if shown => return Err("a dot pattern in an extended lambda"),
+            Pattern::DotP(..) => {}
+            Pattern::VarP(..) | Pattern::LitP(..) | Pattern::IApplyP(..) => {}
         }
     }
     Ok(())
@@ -1765,7 +1853,14 @@ fn unnamed_var(st: &TCState, env: &SiteEnv, v: TermId) -> R<()> {
         };
         match t.term(u) {
             Term::Var(n, _) => {
-                if n >= k {
+                // A generalised variable prints as its field's name, not the
+                // context variable's (see [`printable_`]).
+                let gen_field = matches!(
+                    t.spine(u).first(),
+                    Some(&crate::syntax_internal::Elim::Proj(_, p))
+                        if crate::generalize::get_generalized_field_name(&t.qname(p).name.concrete.to_string()).is_some()
+                );
+                if n >= k && !gen_field {
                     let i = (n - k) as usize;
                     let x = env.ctx.len().checked_sub(1 + i).and_then(|j| env.ctx.get(j));
                     match x {

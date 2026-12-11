@@ -425,19 +425,25 @@ pub fn fail_conversion(
             agda_syntax::common::pretty::render(&crate::pretty::raw_term(&tc.st.terms, n))
         );
     }
+    // `AsSizes -> do t <- sizeType; pure $ FailAsTermsOf t t`
+    // (`Conversion/Errors.hs:263`).
+    let fail_ty = match a.kind() {
+        crate::monad::state::CompareAsKind::Sizes => crate::sized_types::size_type(tc).ok(),
+        _ => a.ty(),
+    };
     let kind = match a.kind() {
         crate::monad::state::CompareAsKind::Types => {
             TypeError::UnequalTypes { cmp, lhs, rhs, zip: crate::monad::base::ConvZip::stop() }
         }
         crate::monad::state::CompareAsKind::TermsOf
         | crate::monad::state::CompareAsKind::Sizes => {
-            let ty = a.ty().map(|t| tc.st.terms.promote_ty(t));
+            let ty = fail_ty.map(|t| tc.st.terms.promote_ty(t));
             TypeError::UnequalTerms { cmp, lhs, rhs, ty, zip: crate::monad::base::ConvZip::stop() }
         }
     };
     // The printing site, recorded only by a run that renders error bodies.
     let site = if crate::error_pretty::recording(tc) {
-        match a.ty() {
+        match fail_ty {
             Some(t) => crate::error_pretty::record_error_site(tc, &[m, n, t.term]),
             None => crate::error_pretty::record_error_site(tc, &[m, n]),
         }

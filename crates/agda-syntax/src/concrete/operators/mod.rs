@@ -284,10 +284,182 @@ pub fn render_no_parse_for_application(
         return None;
     };
     let raw = Expr::RawApp(crate::position::Range::None, Box::new(es.clone()));
-    let mut out = format!(
-        "Could not parse the application {}\nOperators used in the grammar:",
-        crate::common::pretty::pretty_show(&raw)
-    );
+    let head = format!("Could not parse the application {}", crate::common::pretty::pretty_show(&raw));
+    render_operator_information(info, head, simple_names)
+}
+
+/// `prettyTCM (OperatorInformation sects (OpScope _ globals locals) err)`
+/// (`TypeChecking/Errors.hs:1171`) for every operator error: `prettyTCM err`
+/// (`Errors.hs:1048-1160`) and the grammar's table under it.
+///
+/// `NoParseForApplication`'s own line is kept as [`render_no_parse_for_application`]
+/// has always printed it.
+pub fn render_operator_error(info: &OperatorInformation) -> Option<String> {
+    use crate::common::pretty::{fsep, nest, pwords, render, text, vcat, Doc, Pretty};
+    let raw_app = |es: &List2<Expr>| Expr::RawApp(crate::position::Range::None, Box::new(es.clone()));
+    let lhs_or_pat_syn = |l: &LHSOrPatSyn| {
+        pwords(match l {
+            LHSOrPatSyn::IsLHS => "left-hand side",
+            LHSOrPatSyn::IsPatSyn => "pattern synonym right-hand side",
+        })
+    };
+    let head: Doc = match &info.error {
+        OperatorError::NoParseForApplication(_) => {
+            return render_no_parse_for_application(info, &info.simple_names);
+        }
+        // ```haskell
+        // AmbiguousParseForApplication es es' -> fsep (
+        //   pwords "Don't know how to parse" ++ [pretty_es <> "."] ++
+        //   pwords "Could mean any one of:"
+        //   ) $$ nest 2 (vcat $ fmap pretty' es')
+        // ```
+        OperatorError::AmbiguousParseForApplication(es, alts) => {
+            let d = raw_app(es).pretty();
+            let r1 = render(&d);
+            let mut ws = pwords("Don't know how to parse");
+            ws.push(d.beside(text(".")));
+            ws.extend(pwords("Could mean any one of:"));
+            let alts: Vec<Doc> = alts
+                .iter()
+                .map(|e| {
+                    let d2 = e.pretty();
+                    if render(&d2) == r1 {
+                        unambiguous(e)
+                    } else {
+                        d2
+                    }
+                })
+                .collect();
+            fsep(ws).above(nest(2, vcat(alts)))
+        }
+        // ```haskell
+        // NoParseForLHS lhsOrPatSyn errs p -> vcat
+        //   [ fsep $ pwords "Could not parse the" ++ prettyLhsOrPatSyn ++ [pretty p]
+        //   , prettyErrs ]
+        // prettyErrs = case errs of
+        //   []     -> empty
+        //   p0 : _ -> fsep $ pwords "Problematic expression:" ++ [pretty p0]
+        // ```
+        OperatorError::NoParseForLHS(l, errs, p) => {
+            let mut ws = pwords("Could not parse the");
+            ws.extend(lhs_or_pat_syn(l));
+            ws.push(p.pretty());
+            let mut lines = vec![fsep(ws)];
+            if let Some(p0) = errs.first() {
+                let mut ws = pwords("Problematic expression:");
+                ws.push(p0.pretty());
+                lines.push(fsep(ws));
+            }
+            vcat(lines)
+        }
+        // ```haskell
+        // AmbiguousParseForLHS lhsOrPatSyn p ps -> do
+        //   d <- pretty p
+        //   vcat $
+        //     [ fsep $ pwords "Don't know how to parse" ++ [pure d <> "."] ++
+        //              pwords "Could mean any one of:" ]
+        //     ++ map (nest 2 . pretty' d) (List2.toList ps)
+        // ```
+        OperatorError::AmbiguousParseForLHS(_, p, ps) => {
+            let d = p.pretty();
+            let r1 = render(&d);
+            let mut ws = pwords("Don't know how to parse");
+            ws.push(d.beside(text(".")));
+            ws.extend(pwords("Could mean any one of:"));
+            let mut lines = vec![fsep(ws)];
+            for q in ps.iter() {
+                let d2 = q.pretty();
+                let d2 = if render(&d2) == r1 { unambiguous_p(q.clone()).pretty() } else { d2 };
+                lines.push(nest(2, d2));
+            }
+            vcat(lines)
+        }
+    };
+    render_operator_information(info, render(&head), &info.simple_names)
+}
+
+/// `unambiguous` of `AmbiguousParseForApplication` (`Errors.hs:1066`):
+///
+/// ```haskell
+/// unambiguous e@(C.OpApp r op _ xs)
+///   | all (isOrdinary . namedArg) xs =
+///     pretty $ foldl (C.App r) (C.Ident op) $ (fmap . fmap . fmap) fromOrdinary xs
+///   | any (isPlaceholder . namedArg) xs = pretty e <+> "(section)"
+/// unambiguous e = pretty e
+/// ```
+fn unambiguous(e: &Expr) -> crate::common::pretty::Doc {
+    use crate::common::MaybePlaceholder as MP;
+    use crate::common::pretty::{text, Pretty};
+    use crate::concrete::OpApp;
+    if let Expr::OpApp(r, d) = e {
+        let ordinary = |a: &crate::common::NamedArg<MP<OpApp<Expr>>>| {
+            matches!(&a.thing.thing, MP::NoPlaceholder(_, OpApp::Ordinary(_)))
+        };
+        if d.args.iter().all(ordinary) {
+            let mut acc = Expr::Ident(Box::new(d.name.clone()));
+            for a in d.args.iter() {
+                let a = a.clone().map(|n| {
+                    n.map(|m| match m {
+                        MP::NoPlaceholder(_, OpApp::Ordinary(x)) => x,
+                        _ => unreachable!("checked: every argument is ordinary"),
+                    })
+                });
+                acc = Expr::App(r.clone(), Box::new(crate::concrete::App { fun: acc, arg: a }));
+            }
+            return acc.pretty();
+        }
+        if d.args.iter().any(|a| matches!(&a.thing.thing, MP::Placeholder(_))) {
+            return e.pretty().beside_sp(text("(section)"));
+        }
+    }
+    e.pretty()
+}
+
+/// `unambiguousP` of `AmbiguousParseForLHS` (`Errors.hs:1160`): "the entire
+/// pattern is shown, not just the ambiguous part, so we need to dig in order
+/// to find the OpAppP's."
+///
+/// ```haskell
+/// unambiguousP (C.AppP x y)         = C.AppP (unambiguousP x) $ (fmap.fmap) unambiguousP y
+/// unambiguousP (C.HiddenP r x)      = C.HiddenP r $ fmap unambiguousP x
+/// unambiguousP (C.InstanceP r x)    = C.InstanceP r $ fmap unambiguousP x
+/// unambiguousP (C.ParenP r x)       = C.ParenP r $ unambiguousP x
+/// unambiguousP (C.AsP r n x)        = C.AsP r n $ unambiguousP x
+/// unambiguousP (C.OpAppP r op _ xs) = foldl C.AppP (C.IdentP True op) xs
+/// unambiguousP e                    = e
+/// ```
+fn unambiguous_p(p: Pattern) -> Pattern {
+    use crate::concrete::{AppP, AsP};
+    match p {
+        Pattern::AppP(a) => {
+            let AppP { fun, arg } = *a;
+            Pattern::AppP(Box::new(AppP { fun: unambiguous_p(fun), arg: arg.map(|n| n.map(unambiguous_p)) }))
+        }
+        Pattern::HiddenP(r, x) => Pattern::HiddenP(r, Box::new(x.map(unambiguous_p))),
+        Pattern::InstanceP(r, x) => Pattern::InstanceP(r, Box::new(x.map(unambiguous_p))),
+        Pattern::ParenP(r, x) => Pattern::ParenP(r, Box::new(unambiguous_p(*x))),
+        Pattern::AsP(r, a) => {
+            let AsP { name, pattern } = *a;
+            Pattern::AsP(r, Box::new(AsP { name, pattern: unambiguous_p(pattern) }))
+        }
+        Pattern::OpAppP(_, o) => {
+            let mut acc = Pattern::IdentP(true, Box::new(o.name.clone()));
+            for x in o.args.iter() {
+                acc = Pattern::AppP(Box::new(AppP { fun: acc, arg: x.clone() }));
+            }
+            acc
+        }
+        p => p,
+    }
+}
+
+/// The part of `OperatorInformation`'s printer under the error proper:
+///
+/// ```haskell
+/// prettyTCM err $+$ fsep (pwords "Operators used in the grammar:") $$ nest 2 …
+/// ```
+fn render_operator_information(info: &OperatorInformation, head: String, simple_names: &[String]) -> Option<String> {
+    let mut out = format!("{head}\nOperators used in the grammar:");
     // `properSects = filter (not . closedWithoutHoles) sects`.
     // `trimLeft = dropWhile isAHole`, `trimRight = dropWhileEnd isAHole`.
     fn trim(ps: &[NotationPart], left: bool, right: bool) -> &[NotationPart] {
@@ -2055,7 +2227,7 @@ pub fn parse_application(scope: &dyn NotationsInScope, es: List2<Expr>) -> Res<E
             .expect("at least two parses");
             let es = List2::from_vec(unshare(es0)).expect("List2 has at least two elements");
             Err(Box::new(OperatorInformation {
-                simple_names: Vec::new(),
+                simple_names: scope.simple_names_for_operators(&names),
                 sections: p.operators,
                 error: OperatorError::AmbiguousParseForApplication(es, alts),
             }))
@@ -2099,7 +2271,7 @@ pub fn parse_arguments(
         0 => {
             let es2 = raw_app(es0, hd);
             Err(Box::new(OperatorInformation {
-                simple_names: Vec::new(),
+                simple_names: scope.simple_names_for_operators(&names),
                 sections: p.operators,
                 error: OperatorError::NoParseForApplication(es2),
             }))
@@ -2119,7 +2291,7 @@ pub fn parse_arguments(
             .expect("at least two parses");
             let es2 = raw_app(es0, hd);
             Err(Box::new(OperatorInformation {
-                simple_names: Vec::new(),
+                simple_names: scope.simple_names_for_operators(&names),
                 sections: p.operators,
                 error: OperatorError::AmbiguousParseForApplication(es2, alts),
             }))
@@ -2447,6 +2619,16 @@ fn app_view(p: Pattern) -> List1<Pattern> {
     }
 }
 
+/// The names `parseLHS'` builds its parser from: `patternQNames p`, and the
+/// defined name.
+fn lhs_names(top: Option<&QName>, p: &Pattern) -> BTreeSet<QName> {
+    let mut names: BTreeSet<QName> = pattern_qnames(p).into_iter().collect();
+    if let Some(t) = top {
+        names.insert(t.clone());
+    }
+    names
+}
+
 /// Parses a left-hand side, workhorse for [`parse_lhs`].
 ///
 /// `parseLHS'`.  Returns the classified parse and the operators used, which the
@@ -2474,10 +2656,7 @@ pub fn parse_lhs_(
     }
 
     // Build the parser.
-    let mut names: BTreeSet<QName> = pattern_qnames(&p).into_iter().collect();
-    if let Some(t) = top {
-        names.insert(t.clone());
-    }
+    let names = lhs_names(top, &p);
     let pat_p = always_build_parsers::<Pattern>(
         scope,
         ExprKind::IsPattern(display_lhs),
@@ -2522,7 +2701,7 @@ pub fn parse_lhs_(
             pat_p.operators,
         )),
         0 => Err(Box::new(OperatorInformation {
-            simple_names: Vec::new(),
+            simple_names: scope.simple_names_for_operators(&names),
             sections: pat_p.operators,
             error: OperatorError::NoParseForLHS(lhs_or_pat_syn, errs, p),
         })),
@@ -2532,7 +2711,7 @@ pub fn parse_lhs_(
             let r1 = it.next().expect("at least two");
             let rest: Vec<Pattern> = it.collect();
             Err(Box::new(OperatorInformation {
-                simple_names: Vec::new(),
+                simple_names: scope.simple_names_for_operators(&names),
                 sections: pat_p.operators,
                 error: OperatorError::AmbiguousParseForLHS(
                     lhs_or_pat_syn,
@@ -2575,7 +2754,7 @@ pub fn parse_lhs(
     match res {
         ParseLHS::ParseLHS(_, lhs) => Ok(lhs),
         ParseLHS::ParsePattern(_) => Err(Box::new(OperatorInformation {
-            simple_names: Vec::new(),
+            simple_names: scope.simple_names_for_operators(&lhs_names(Some(top), &p)),
             sections: ops,
             error: OperatorError::NoParseForLHS(LHSOrPatSyn::IsLHS, Vec::new(), p),
         })),
@@ -2608,7 +2787,7 @@ fn parse_pattern_or_syn(
     match res {
         ParseLHS::ParsePattern(q) => Ok(q),
         ParseLHS::ParseLHS(_, _) => Err(Box::new(OperatorInformation {
-            simple_names: Vec::new(),
+            simple_names: scope.simple_names_for_operators(&lhs_names(None, &p)),
             sections: ops,
             error: OperatorError::NoParseForLHS(lhs_or_pat_syn, Vec::new(), p),
         })),
