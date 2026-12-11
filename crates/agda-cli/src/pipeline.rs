@@ -2893,15 +2893,29 @@ pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "M
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 fn error_body(
     c: &Checked,
-    st: &agda_tc::monad::state::TCState,
+    st: &mut agda_tc::monad::state::TCState,
     verdict: crate::typecheck::Verdict,
     rendered: Option<(String, Option<agda_syntax::position::Range>)>,
 ) -> crate::typecheck::Verdict {
     use crate::typecheck::Verdict;
+    let unsolved = crate::typecheck::take_unsolved_at_end();
     let Verdict::Error { name, message, range } = verdict else {
         return verdict;
     };
     let unchanged = |message| Verdict::Error { name, message, range: range.clone() };
+    // A batch run rejected for its unsolved warnings alone: the
+    // `NonFatalErrors` body, from the state the tag was named in.
+    if let Some(u) = unsolved.filter(|u| message.is_empty() && u.name == name && u.range == range) {
+        return match non_fatal_unsolved_body(c, st, &u) {
+            Ok(body) => unchanged(body),
+            Err(why) => {
+                if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                    eprintln!("[error-debug] {name}: the unsolved warnings are not rendered: {why}");
+                }
+                unchanged(message)
+            }
+        };
+    }
     if !message.is_empty() || !RENDERED_ERRORS.contains(&name) {
         return unchanged(message);
     }
@@ -2923,6 +2937,119 @@ fn error_body(
         Some((body, _)) => unchanged(body),
         None => unchanged(message),
     }
+}
+
+/// The body of a batch run's `NonFatalErrors` rejection when the error
+/// warnings are the unsolved ones only: `prettyError`'s `vsep $ fmap
+/// prettyTCM $ Set1.toAscList ws` (`Errors.hs:1472`) over
+/// `getAllUnsolvedWarnings` (`Pretty/Warning.hs:983`), each warning
+/// `prettyWarning`ed (`Pretty/Warning.hs:96-116`) under its header:
+///
+/// ```haskell
+/// UnsolvedMetaVariables ms  ->
+///   fsep ( pwords "Unsolved metas at the following locations:" )
+///   $$ nest 2 (vcat $ fmap prettyTCM $ Set1.toAscList ms)
+/// UnsolvedInteractionMetas is ->
+///   fsep ( pwords "Unsolved interaction metas at the following locations:" )
+///   $$ nest 2 (vcat $ fmap prettyTCM $ Set1.toAscList is)
+/// ```
+///
+/// and `UnsolvedConstraints` as the goal buffer prints it
+/// ([`agda_tc::interaction::goals::render_unsolved_constraints`]).  The
+/// warnings are in `Ord TCWarning` order (range, then text), as
+/// [`crate::typecheck`]'s `unsolved_tag` orders them; the first is the
+/// verdict's header, so its body is what this returns, the others follow
+/// whole after a blank line.  `Err`: a piece this port cannot print as
+/// `agda` does, or an order that does not name the verdict's tag.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn non_fatal_unsolved_body(
+    c: &Checked,
+    st: &mut agda_tc::monad::state::TCState,
+    u: &crate::typecheck::UnsolvedAtEnd,
+) -> Result<String, String> {
+    use agda_syntax::position::Range;
+    let opts = print_options_of(c, st).map_err(str::to_owned)?;
+    // `InteractionMetaBoundaries`, the fourth of `getAllUnsolvedWarnings`,
+    // is not ported.
+    let live: Vec<_> = st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
+    for k in live {
+        let mut tc = agda_tc::monad::base::Tc::new(st);
+        match agda_tc::meta_vars::boundary::is_boundary_constraint(&mut tc, k) {
+            Ok(Ok(None)) => {}
+            _ => return Err("an unsolved constraint may be an interaction point's boundary".to_owned()),
+        }
+    }
+    let header = |r: &Range, name: &str| match r {
+        Range::None => format!("error: [{name}]"),
+        r => format!("{r}: error: [{name}]"),
+    };
+    // (range, `Ord TCWarning`'s tie-break, name, text)
+    let mut ws: Vec<(Range, u8, &'static str, String)> = Vec::new();
+    // A batch run's `setScope` annotations are slim; the constraints' sites
+    // name them, and print in the whole scopes an interaction load records
+    // (`TCState::whole_scope_of`, which a slim one it cannot answer for
+    // keeps: printing in it refuses or panics, below).
+    let whole: Vec<std::rc::Rc<agda_syntax::scope::base::ScopeInfo>> = match st.display.as_deref() {
+        Some(d) => d
+            .scopes
+            .iter()
+            .map(|s| st.whole_scope_of(s.serial, &s.in_scope).unwrap_or_else(|| s.clone()))
+            .collect(),
+        None => return Err("the batch run kept no display table".to_owned()),
+    };
+    if let Some(d) = st.display.as_deref_mut() {
+        d.scopes = whole;
+    }
+    let mut ps = agda_tc::interaction::goals::PrintState::default();
+    // The printers are extra work on a verdict that is already final: a
+    // panic in them leaves the tag-only form.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        agda_tc::interaction::goals::render_unsolved_constraints(st, opts, &mut ps)
+    }));
+    std::panic::set_hook(hook);
+    match rendered {
+        Ok(Ok(Some((r, text)))) => ws.push((r, 0, "UnsolvedConstraints", text)),
+        Ok(Ok(None)) => {}
+        Ok(Err(agda_tc::monad::base::TCErr::NotImplemented(why))) => return Err(why.to_string()),
+        Ok(Err(e)) => return Err(format!("{e:?}")),
+        Err(_) => return Err("printing the unsolved constraints panicked".to_owned()),
+    }
+    let ranges = |rs: &Option<Vec<Range>>, what: &str| -> Result<Vec<Range>, String> {
+        let mut rs = rs.clone().ok_or_else(|| format!("an unsolved {what} has no position"))?;
+        // `Set1.fromList`: ascending, one each.
+        rs.sort();
+        rs.dedup();
+        Ok(rs)
+    };
+    for (rs, o, name, words) in [
+        (ranges(&u.holes, "interaction point")?, 1u8, "UnsolvedInteractionMetas", "Unsolved interaction metas at the following locations:"),
+        (ranges(&u.metas, "metavariable")?, 2, "UnsolvedMetaVariables", "Unsolved metas at the following locations:"),
+    ] {
+        if rs.is_empty() {
+            continue;
+        }
+        let r = rs.iter().fold(Range::None, |acc, r| acc.fuse(r));
+        let mut text = format!("{}\n{words}", header(&r, name));
+        for x in &rs {
+            text.push_str(&format!("\n  {x}"));
+        }
+        ws.push((r, o, name, text));
+    }
+    ws.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let Some((r, _, name, first)) = ws.first() else {
+        return Err("no unsolved warning is left to print".to_owned());
+    };
+    if *name != u.name || *r != u.range {
+        return Err(format!("the first unsolved warning is [{name}] at {r:?}, not the verdict's"));
+    }
+    let mut out = first.split_once('\n').map_or(String::new(), |(_, b)| b.to_owned());
+    for (_, _, _, text) in &ws[1..] {
+        out.push_str("\n\n");
+        out.push_str(text);
+    }
+    Ok(out)
 }
 
 /// The typecheck stage: [`crate::typecheck`] over the abstract declarations.
@@ -3209,7 +3336,7 @@ fn typecheck(
     // A refusal met after carrying on is the module's verdict: there is no
     // second run stopping at the first declaration with leftovers.
     let rendered = cone_state.error_body.take();
-    let verdict = error_body(c, &cone_state.state, verdict, rendered);
+    let verdict = error_body(c, &mut cone_state.state, verdict, rendered);
     // `reportWarningsForModule`'s input: the warnings *this* module raised,
     // never the cone's.  Taken here, before `verdict` is consumed, because
     // this is the one scope that holds the `TCState` that recorded them.

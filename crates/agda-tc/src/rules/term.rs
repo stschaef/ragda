@@ -71,7 +71,7 @@ pub fn set_scope(tc: &mut Tc<'_>, s: &agda_syntax::scope::base::ScopeInfo) {
     // The rest of the scope, for an interaction load only: see
     // `crate::monad::state::DisplaySites`.
     if let Some(d) = tc.st.display.as_deref_mut() {
-        if d.record_sites {
+        if d.print_sites {
             d.scopes.push(std::rc::Rc::new(s.clone()));
             d.current = crate::monad::base::ScopeId(d.scopes.len() as u32);
         }
@@ -1050,7 +1050,7 @@ fn check_pi_binders(
             _ => None,
         };
         if let Some(visible_pi) = visible_pi {
-            if tc.st.display.is_some() {
+            if tc.st.display.as_deref().is_some_and(|d| !d.batch) {
                 return Err(TCErr::NotImplemented(
                     "the warning on an instance argument with no output type name \
                      (InstanceNoOutputTypeName / InstanceArgWithExplicitArg) in an interaction load",

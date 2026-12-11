@@ -6710,7 +6710,9 @@ pub fn check_solved(
             || (!tc.st.pragma_options().allow_unsolved
                 && tc.st.display.as_deref().is_some_and(|d| d.defer_unsolved_constraints)))
     {
-        if let Some(d) = tc.st.display.as_deref_mut() {
+        // An interaction load's mark; a batch run's table
+        // (`DisplaySites::batch`) has its own, below.
+        if let Some(d) = tc.st.display.as_deref_mut().filter(|d| !d.batch) {
             d.deferred_constraints = true;
         }
         if tc.st.defer_unsolved_batch {

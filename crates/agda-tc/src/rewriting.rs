@@ -374,7 +374,7 @@ pub(crate) fn in_scope_name(tc: &Tc<'_>, warning: &'static str, q: QNameId) -> O
     });
     // A batch run spells a name of the current module without asking for
     // the scope, which it may have to fetch (`TCState::whole_scope`).
-    if here.is_some() && tc.st.display.is_none() {
+    if here.is_some() && tc.st.display.as_deref().is_none_or(|d| d.batch) {
         return here;
     }
     let scope = crate::warning_pretty::printing_scope(tc, warning);

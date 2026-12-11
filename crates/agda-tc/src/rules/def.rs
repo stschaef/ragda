@@ -3975,7 +3975,7 @@ fn check_with_rhs_(
     // `qs <- transferOrigins (cps ++ ps) qs0`, for the with display form
     // only (printing): never fails the check.
     let display_pats = match aps {
-        Some(aps) if tc.st.display.is_some() => {
+        Some(aps) if tc.st.display.as_deref().is_some_and(|d| !d.batch) => {
             // `cps ++ ps`: the module parameters the clause is checked under
             // (an ambient Γ; empty when they are already flattened into
             // `aps`, [`flatten_gamma`]).
@@ -4347,7 +4347,9 @@ fn check_with_function(
     // cannot build is just not recorded (and `Cmd_make_case` in the
     // with-function refuses).  The parent patterns start with the module's
     // parameters (`cps`), as upstream's do.
-    if let (true, Some(display_pats)) = (tc.st.display.is_some(), &p.display_pats) {
+    if let (true, Some(display_pats)) =
+        (tc.st.display.as_deref().is_some_and(|d| !d.batch), &p.display_pats)
+    {
         let aux_q = tc.st.terms.intern_qname(p.aux.clone());
         let parent_q = tc.st.terms.intern_qname(p.parent.clone());
         let form = crate::interaction::display_form::with_display_form(

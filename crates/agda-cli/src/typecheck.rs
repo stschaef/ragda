@@ -1343,10 +1343,13 @@ impl ConeCheck {
         // An interaction load prints goals; see
         // `agda_tc::monad::state::DisplaySites`.  On for the whole cone so that
         // module applications in imports are seen, but recording no meta sites
-        // until this module's own declarations (below).
-        if mode == AuditMode::Interaction {
-            st.display = Some(Box::default());
-        }
+        // until this module's own declarations (below).  A batch run keeps
+        // it too, for the unsolved constraints it may be rejected with
+        // (`DisplaySites::batch`).
+        st.display = Some(Box::new(agda_tc::monad::state::DisplaySites {
+            batch: mode == AuditMode::Batch,
+            ..Default::default()
+        }));
         ConeCheck {
             st,
             cone: Vec::new(),
@@ -2122,6 +2125,7 @@ fn finish_cone(
     st.start_problem_numbers();
     if let Some(d) = st.display.as_deref_mut() {
         d.record_sites = mode == AuditMode::Interaction;
+        d.print_sites = true;
         // A declaration's leftover constraints are kept for the goal
         // buffer's `[UnsolvedConstraints]` block (see
         // `DisplaySites::defer_unsolved_constraints`); the main interaction
@@ -2471,6 +2475,36 @@ fn open_holes_error(x: &str, range: agda_syntax::position::Range) -> Verdict {
     }
 }
 
+/// What a batch run rejected only for its unsolved warnings
+/// (`raiseNonFatalErrors`, `Main.hs:349`) leaves for the printer: the
+/// verdict's tag and range, and the ranges `getUnsolvedInteractionMetas` and
+/// `getUnsolvedMetas` (`Monad/MetaVars.hs:662-669`) list, taken from the
+/// same state and the same meta slice [`audit::unsolved_tag`] named the tag
+/// from.  `crate::pipeline` renders the `NonFatalErrors` body from it.
+#[derive(Clone, Debug)]
+pub struct UnsolvedAtEnd {
+    pub name: &'static str,
+    pub range: agda_syntax::position::Range,
+    /// The unsolved interaction points' meta ranges, `None` when one has
+    /// no position or differs from its point's.
+    pub holes: Option<Vec<agda_syntax::position::Range>>,
+    /// The other open metas' ranges, `None` when one has no position.
+    pub metas: Option<Vec<agda_syntax::position::Range>>,
+}
+
+thread_local! {
+    static UNSOLVED_AT_END: std::cell::RefCell<Option<UnsolvedAtEnd>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Take (and clear) the [`UnsolvedAtEnd`] of the last batch verdict.
+pub fn take_unsolved_at_end() -> Option<UnsolvedAtEnd> {
+    UNSOLVED_AT_END.with(|c| c.borrow_mut().take())
+}
+
+fn set_unsolved_at_end(u: Option<UnsolvedAtEnd>) {
+    UNSOLVED_AT_END.with(|c| *c.borrow_mut() = u);
+}
+
 fn verdict_in_cone(
     st: &mut TCState,
     outcome: TCM<()>,
@@ -2491,11 +2525,13 @@ fn verdict_in_cone(
     if mode == AuditMode::Batch {
         let first_hole = cone.iter().find(|c| c.incomplete.is_some() || c.refusal.is_some());
         if let Some(v) = first_hole.and_then(|c| incompatible_import_error(c, cone)) {
+            set_unsolved_at_end(None);
             return v;
         }
         if let Some(ConeEntry { refusal: None, incomplete_error: Some((name, message, range)), .. }) =
             first_hole
         {
+            set_unsolved_at_end(None);
             return Verdict::Error { name, message: message.clone(), range: range.clone() };
         }
     }
@@ -2746,6 +2782,7 @@ fn verdict_with(
     opts: PragmaOptions,
     mode: AuditMode,
 ) -> Verdict {
+    set_unsolved_at_end(None);
     let err = match outcome {
         Ok(()) => {
             // `tcWarningsToError` (`Pretty/Warning.hs:926`,
@@ -2896,6 +2933,8 @@ fn verdict_with(
                     // rejects with `NonFatalErrors` at the end of the module.
                     if mode == AuditMode::Batch {
                         crate::warnings::mark_non_fatal_failure();
+                        let (holes, metas) = audit::unsolved_meta_ranges(st);
+                        set_unsolved_at_end(Some(UnsolvedAtEnd { name, range: range.clone(), holes, metas }));
                     }
                     return Verdict::Error { name, message: String::new(), range };
                 }
@@ -3753,6 +3792,54 @@ mod audit {
             .into_iter()
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(k, _, n)| (n, k.unwrap_or(Range::None)))
+    }
+
+    /// The ranges `getUnsolvedInteractionMetas` and `getUnsolvedMetas`
+    /// (`Monad/MetaVars.hs:662-669`, `getUniqueMetasRanges`: `getMetaRange`
+    /// of each) list, over the metas [`unsolved_tag`] reads: the unsolved
+    /// interaction points' metas, and the other open metas of the slice.
+    /// A list is `None` when one of its ranges has no position (this port's
+    /// loss, see [`unsolved_tag`]), or, for a point, when its meta's range is
+    /// not the point's, which is the range [`unsolved_tag`] ordered by.
+    #[allow(clippy::type_complexity)]
+    pub fn unsolved_meta_ranges(
+        st: &TCState,
+    ) -> (Option<Vec<agda_syntax::position::Range>>, Option<Vec<agda_syntax::position::Range>>) {
+        use agda_syntax::position::Range;
+        let ip_metas: HashSet<agda_syntax::common::MetaId> =
+            st.interaction_points().filter_map(|(_, ip)| ip.meta).collect();
+        let holes: Option<Vec<Range>> = st
+            .interaction_points()
+            .filter(|(_, ip)| !ip.solved)
+            .filter_map(|(_, ip)| ip.meta.map(|m| (ip, m)))
+            .map(|(ip, m)| {
+                let r = st.side.range(st.meta(m).info.range).clone();
+                (!matches!(r, Range::None) && &r == st.side.range(ip.range)).then_some(r)
+            })
+            .collect();
+        let (lo, hi) = RESTRICT.with(|r| r.get()).map_or((0, st.meta_count()), |(_, lo, hi)| {
+            (lo, hi.min(st.meta_count()))
+        });
+        let metas: Option<Vec<Range>> = (lo..hi)
+            .filter_map(|i| {
+                let m = agda_syntax::common::MetaId::new(
+                    i as u64,
+                    agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+                );
+                let mv = st.meta(m);
+                if matches!(mv.instantiation, MetaInstantiation::InstV(_)) || ip_metas.contains(&m) {
+                    return None;
+                }
+                if mv.frozen == agda_tc::monad::base::Frozen::Frozen
+                    && st.audit_excused_metas.iter().any(|r| r.contains(&i))
+                {
+                    return None;
+                }
+                let r = st.side.range(mv.info.range).clone();
+                Some((!matches!(r, Range::None)).then_some(r))
+            })
+            .collect();
+        (holes, metas)
     }
 
     /// [`unsolved_tag`]'s order when the only ranges it lacks are those of
