@@ -1439,6 +1439,13 @@ pub struct ScopeM<'a> {
     pub polarities: Polarities,
     /// `stTCWarnings`, filtered to the scope checker's own warnings.
     pub warnings: Vec<ScopeWarning>,
+    /// For each of [`ScopeM::warnings`], `envRange` where it was raised
+    /// ([`ScopeM::warning_env_range`]): the range of the `NonFatalErrors`
+    /// that `warnings'` throws for it under `-Werror`
+    /// (`TypeChecking/Warnings.hs:159`, `typeError'`'s closure).  `None`
+    /// where this port does not know it.  Pushed beside the warnings, so
+    /// aligned with them as the scope check leaves them.
+    pub warning_ranges: Vec<Option<Range>>,
     /// The `TCEnv` slice.
     pub env: ScopeEnv,
     /// The `PragmaOptions` slice.
@@ -1862,6 +1869,7 @@ impl<'a> ScopeM<'a> {
             supply: NameIdSupply::new(ModuleNameHash::NONE),
             polarities: BTreeMap::new(),
             warnings: Vec::new(),
+            warning_ranges: Vec::new(),
             env: ScopeEnv::default(),
             options: ScopeOptions::default(),
             unused_imports: UnusedImportsState::default(),
@@ -2171,6 +2179,16 @@ impl<'a> ScopeM<'a> {
             None => w,
         };
         self.warnings.push(w);
+        self.warning_ranges.push(self.warning_env_range());
+    }
+
+    /// `envRange` as a warning raised now would see it, when this port
+    /// knows it: the innermost `setCurrentRange` (or declaration frame),
+    /// unless an expression frame upstream would have pushed has been
+    /// entered since (see [`ScopeM::error_range`]).
+    pub fn warning_env_range(&self) -> Option<Range> {
+        (!self.env.range.is_none() && self.unrecorded_frames <= self.range_set_at)
+            .then(|| self.env.range.clone())
     }
 
     /// `envRange`, where upstream's `typeError` reports an error that carries
@@ -2548,7 +2566,20 @@ impl<'a> ScopeM<'a> {
         ds: &[crate::concrete::Declaration],
         k: impl FnOnce(&mut Self) -> ScopeResult<A>,
     ) -> ScopeResult<A> {
-        let (fixs, pols) = fixities_and_polarities(self, warn, ds)?;
+        self.compute_fixities_and_polarities_at(warn, ds, Range::None, k)
+    }
+
+    /// [`ScopeM::compute_fixities_and_polarities`] under `niceDecls`'
+    /// `setCurrentRange ds` (`ConcreteToAbstract.hs:1615`), as far as the
+    /// warnings it raises see it: `range` is `envRange` for them.
+    pub fn compute_fixities_and_polarities_at<A>(
+        &mut self,
+        warn: DoWarn,
+        ds: &[crate::concrete::Declaration],
+        range: Range,
+        k: impl FnOnce(&mut Self) -> ScopeResult<A>,
+    ) -> ScopeResult<A> {
+        let (fixs, pols) = self.with_range(range, |s| fixities_and_polarities(s, warn, ds))?;
         // Upstream uses `locallyScope`, not `modifyScope`: fixities do not
         // affect the name sets, so the inverse maps need not be recomputed.
         let saved_f = std::mem::replace(&mut self.scope.fixities, fixs);

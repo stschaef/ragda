@@ -1703,16 +1703,22 @@ pub fn fits_in(
     } else {
         s
     };
-    fits_in_go(tc, con, uc, forceds, con_t, s_target)
+    let is_record = data_or_record != DataOrRecord::IsData;
+    fits_in_go(tc, con, uc, forceds, con_t, s, s_target, is_record)
 }
 
+/// `fitsIn' li forceds t s0 s`: `s0` the data or record type's own sort,
+/// `s` the one the arguments are checked against (`propToType`d for data).
+#[allow(clippy::too_many_arguments)]
 fn fits_in_go(
     tc: &mut Tc<'_>,
     con: QNameId,
     uc: UniverseCheck,
     forceds: &[IsForced],
     t: Type,
+    s0: SortId,
     s: SortId,
+    is_record: bool,
 ) -> TCM<u32> {
     crate::conversion::deeper(tc, "fitsIn", |tc| {
         let v = crate::reduce::reduce(tc, t.term)?;
@@ -1741,6 +1747,7 @@ fn fits_in_go(
                 let n = add_context_var(tc, None, CxEntry { name, dom }, |tc| {
                     let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
                     let s1 = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s);
+                    let s01 = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s0);
                     let line1 = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, line);
                     let ps1 = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, psort);
                     let info = tc.st.terms.intern_arg_info(common::default_arg_info());
@@ -1751,13 +1758,15 @@ fn fits_in_go(
                         line1,
                         &[Elim::Apply(info, v0)],
                     );
-                    fits_in_go(tc, con, uc, forceds2, Type { sort: ps1, term: body }, s1)
+                    fits_in_go(tc, con, uc, forceds2, Type { sort: ps1, term: body }, s01, s1, is_record)
                 })?;
                 return Ok(n + 1);
             }
         }
         let Term::Pi(dom, cod) = tc.st.terms.view(v) else {
-            fit_sort(tc, con, t.sort, s)?;
+            // No `CheckConArgFitsIn` frame here: the warning's body is not
+            // rendered (`None`).
+            fit_sort(tc, con, t.sort, s, None)?;
             return Ok(0);
         };
         let (forced, forceds2) = match forceds.split_first() {
@@ -1785,7 +1794,8 @@ fn fits_in_go(
                 // `Setω =< _4` is highlighted on `big`).  Only the range is
                 // kept: `fit_sort` renders no call context.
                 let r = agda_syntax::position::HasRange::range(tc.st.terms.qname(con));
-                tc.trace_range(crate::monad::base::CallRange::of(r), |tc| fit_sort(tc, con, sa, s))?;
+                let frame = FitFrame { s0, arg: term::dom_type(tc, dom).term, forced: forced == IsForced::Forced, is_record };
+                tc.trace_range(crate::monad::base::CallRange::of(r), |tc| fit_sort(tc, con, sa, s, Some(frame)))?;
             }
         }
         let body = term::body_of(tc, cod);
@@ -1804,7 +1814,8 @@ fn fits_in_go(
                     rho,
                     s,
                 );
-                fits_in_go(tc, con, uc, forceds2, body, s)
+                let s0 = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s0);
+                fits_in_go(tc, con, uc, forceds2, body, s0, s, is_record)
             },
         )?;
         Ok(n + 1)
@@ -1841,11 +1852,21 @@ fn fits_in_go(
 /// and `fitsIn'` moves on to the next argument, so one constructor can
 /// record several (`Fail/UnsolvableLevelConstraintsInDataDef` has two).  The
 /// range is the constructor's (`checkConstructor`'s `setCurrentRange c`).
-fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId) -> TCM<()> {
+fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId, frame: Option<FitFrame>) -> TCM<()> {
     let mark = tc.st.undo_mark();
     match crate::conversion::sorts::leq_sort(tc, sa, s) {
-        Err(TCErr::TypeError(_)) => {
+        Err(TCErr::TypeError(e)) => {
+            // `withTCState (const s) $ enterClosure e`: the reason is printed
+            // in the state the error was thrown in, before the rollback.
+            let reason = frame.as_ref().and_then(|_| fit_sort_reason(tc, &e.kind));
             tc.st.rollback(mark);
+            let rendered = match (frame, reason) {
+                (Some(f), Some(reason)) => fit_sort_rendering(tc, con, sa, s, &f, reason),
+                _ => None,
+            };
+            if rendered.is_none() && std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
+                eprintln!("ConstructorDoesNotFitInData: body not rendered");
+            }
             // `traceCall (CheckConArgFitsIn con …)` sets the range only when
             // `getRange con` is not null; a record's generated constructor
             // (`simpleName "constructor"`) has none, and the warning is at
@@ -1857,15 +1878,38 @@ fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId) -> TCM<()> {
                 }
                 r => r,
             };
-            let range = tc.st.side.intern_range(r);
+            let range = tc.st.side.intern_range(r.clone());
+            let (message, context) = match rendered {
+                Some((m, c)) => (m.into(), Some(c.into())),
+                None => ("".into(), None),
+            };
+            let printed = context.is_some();
             tc.st.warn(crate::monad::state::TCWarning {
-                context: None,
+                context,
                 name: "ConstructorDoesNotFitInData",
-                deferred: false,
+                deferred: !printed,
                 range,
-                message: "".into(),
-                terms: crate::monad::state::PrintedTerms::No,
+                message,
+                terms: if printed {
+                    crate::monad::state::PrintedTerms::Body
+                } else {
+                    crate::monad::state::PrintedTerms::No
+                },
             });
+            // `ConstructorDoesNotFitInData … -> errorWarningHighlighting $
+            // getRange c `catchNull` getRange w` (`Generate.hs:436`).
+            let hl = agda_syntax::position::HasRange::range(tc.st.terms.qname(con));
+            let hl = match hl {
+                agda_syntax::position::Range::None => r,
+                hl => hl,
+            };
+            let builder = crate::interaction::highlighting::other_aspect(
+                hl.continuous_per_line(),
+                agda_syntax::common::aspect::OtherAspect::ErrorWarning,
+            )
+            .into_iter()
+            .collect();
+            crate::interaction::highlighting::log_warning(tc, "ConstructorDoesNotFitInData", builder);
             Ok(())
         }
         other => {
@@ -1873,6 +1917,113 @@ fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId) -> TCM<()> {
             other
         }
     }
+}
+
+/// What `traceCall (CheckConArgFitsIn con isf (unDom dom) s)` and the
+/// warning's body print, beyond the constructor and the two sorts compared.
+struct FitFrame {
+    /// `s0`, the data or record type's own sort.
+    s0: SortId,
+    /// `unDom dom`, the argument's type.
+    arg: TermId,
+    /// `isf`, the argument is forced.
+    forced: bool,
+    is_record: bool,
+}
+
+/// `prettyTCM e` of the error `leqSort` raised, for `(Reason: …)`, in the
+/// current context and state: only `NotLeqSort s1 s2` (`Errors.hs:567`),
+/// `fsep $ [prettyTCM s1] ++ pwords "is not less or equal than" ++
+/// [prettyTCM s2]`.
+fn fit_sort_reason(tc: &mut Tc<'_>, e: &crate::monad::base::TypeError) -> Option<agda_syntax::common::pretty::Doc> {
+    use agda_syntax::common::pretty::{fsep, pwords};
+    let crate::monad::base::TypeError::NotLeqSort(a, b) = e else {
+        return None;
+    };
+    let opts = tc.st.printing.print_opts?;
+    let top = tc.st.printing.top_module;
+    let site = crate::error_pretty::current_site(tc);
+    let mut ds = crate::error_pretty::terms_at_docs(tc.st, top, &site, 0, &[a.get(), b.get()], opts).ok()?;
+    let d2 = ds.pop()?;
+    let d1 = ds.pop()?;
+    let mut ws = vec![d1];
+    ws.extend(pwords("is not less or equal than"));
+    ws.push(d2);
+    Some(fsep(ws))
+}
+
+/// The body of `ConstructorDoesNotFitInData dataOrRecord c s1 s2 err`
+/// (`Pretty/Warning.hs:188-198`) and its frame, `prettyTCM
+/// (CheckConArgFitsIn c f t s)` (`Pretty/Call.hs:137-150`):
+///
+/// ```haskell
+/// msg $$ parens ("Reason:" <+> prettyTCM e)
+///   where msg = sep [ "Constructor" <+> prettyTCM c
+///                   , "of inferred sort" <+> prettyTCM s1
+///                   , ("does not fit into" <+> prettyTCM dataOrRecord
+///                        <+> "type of sort" <+> prettyTCM s2) <> "." ]
+///
+/// addh $ fsep $ pwords "when checking that the type" ++ [prettyTCM t] ++
+///   pwords "of an argument to the constructor" ++ [prettyTCM c] ++
+///   pwords "fits in the sort" ++ [prettyTCM s] ++ pwords "of the datatype."
+///   -- addh d | f && not woK = d $$ empty $$ hint
+/// ```
+///
+/// `None` when the warning is off or a name or term does not print.
+fn fit_sort_rendering(
+    tc: &mut Tc<'_>,
+    con: QNameId,
+    sa: SortId,
+    s: SortId,
+    f: &FitFrame,
+    reason: agda_syntax::common::pretty::Doc,
+) -> Option<(String, String)> {
+    use agda_syntax::common::pretty::{fsep, pwords, render_noted, sep, text, vcat};
+    const NAME: &str = "ConstructorDoesNotFitInData";
+    if tc.st.printing.enabled.as_ref().is_some_and(|on| !on(NAME)) {
+        return None;
+    }
+    let opts = tc.st.printing.print_opts?;
+    let top = tc.st.printing.top_module;
+    let scope = crate::warning_pretty::printing_scope(tc, NAME)?;
+    let c = crate::warning_pretty::qname_doc_in_scope(tc, &scope, con)?;
+    let ts: Vec<TermId> = [sa, f.s0, s]
+        .into_iter()
+        .map(|x| tc.st.terms.sort_term(Tier::Scratch, x))
+        .chain(std::iter::once(f.arg))
+        .collect();
+    let site = crate::error_pretty::current_site(tc);
+    let mut ds = crate::error_pretty::terms_at_docs(tc.st, top, &site, 0, &ts, opts).ok()?;
+    let dt = ds.pop()?;
+    let ds_ = ds.pop()?;
+    let ds0 = ds.pop()?;
+    let dsa = ds.pop()?;
+    let dr = if f.is_record { "record" } else { "data" };
+    let msg = sep([
+        text("Constructor").beside_sp(c.clone()),
+        text("of inferred sort").beside_sp(dsa),
+        text("does not fit into")
+            .beside_sp(text(dr))
+            .beside_sp(text("type of sort"))
+            .beside_sp(ds0)
+            .beside(text(".")),
+    ]);
+    let body = msg.above(agda_syntax::common::pretty::parens(text("Reason:").beside_sp(reason)));
+    let mut ws = pwords("when checking that the type");
+    ws.push(dt);
+    ws.extend(pwords("of an argument to the constructor"));
+    ws.push(c.clone());
+    ws.extend(pwords("fits in the sort"));
+    ws.push(ds_);
+    ws.extend(pwords("of the datatype."));
+    let mut frame = fsep(ws);
+    if f.forced && !without_k(tc) {
+        let mut hs = pwords("Note: this argument is forced by the indices of");
+        hs.push(c.beside(agda_syntax::common::pretty::comma()));
+        hs.extend(pwords("so this definition would be allowed under --large-indices."));
+        frame = vcat([frame, fsep(hs)]);
+    }
+    Some((render_noted(&body), render_noted(&frame)))
 }
 
 /// `checkIndexSorts`: with `--without-K`, the index sorts must fit in the data

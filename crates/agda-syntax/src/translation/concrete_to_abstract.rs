@@ -596,7 +596,12 @@ fn nice_decls<A>(
     k: impl FnOnce(&mut ScopeM<'_>, Vec<ND>) -> ScopeResult<A>,
 ) -> ScopeResult<A> {
     let ds_for_fixities = ds.clone();
-    sm.compute_fixities_and_polarities(warn, &ds_for_fixities, move |sm| {
+    // `setCurrentRange ds`, for the warnings raised here (their `envRange`,
+    // which `-Werror` makes the error's range: see `ScopeM::warning_ranges`).
+    // The continuation keeps the range it had: the frames inside it set
+    // their own where this port reads one.
+    let ds_range = HasRange::range(&ds_for_fixities);
+    sm.compute_fixities_and_polarities_at(warn, &ds_for_fixities, ds_range.clone(), move |sm| {
         let fixs = sm.scope.fixities.clone();
         let env = NiceEnv {
             safe_but_not_builtin: sm.options.safe_mode
@@ -606,9 +611,11 @@ fn nice_decls<A>(
         let (result, warns) =
             run_nice(env, |n: &mut Nice| n.nice_declarations(&fixs, ds));
         if warn == DoWarn::DoWarn {
-            for w in warns {
-                sm.warn(ScopeWarning::Nicifier(Box::new(w)));
-            }
+            sm.with_range(ds_range, |sm| {
+                for w in warns {
+                    sm.warn(ScopeWarning::Nicifier(Box::new(w)));
+                }
+            });
         }
         match result {
             // `NiceResult`'s error is already boxed: `DeclarationException` is
@@ -5511,7 +5518,8 @@ fn useless_public(sm: &mut ScopeM<'_>, reason: &str, dir: &mut c::ImportDirectiv
         let body = crate::common::pretty::render(&crate::common::pretty::fsep(
             crate::common::pretty::pwords(&format!("Ignoring `public'; {reason}")),
         ));
-        sm.warn(ScopeWarning::Rendered(kw.range(), "UselessPublic", body.into()));
+        let r = kw.range();
+        sm.with_range(r.clone(), |sm| sm.warn(ScopeWarning::Rendered(r, "UselessPublic", body.into())));
     }
 }
 
@@ -6229,7 +6237,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
             // `setCurrentRange kwr` says and where both goldens point
             // (`4.1-7`, `11.5-11`).
             if !ds.iter().any(interesting_opaque_decl) {
-                sm.warn(ScopeWarning::Useless(kwr.range(), "UselessOpaque"));
+                sm.with_range(kwr.range(), |sm| sm.warn(ScopeWarning::Useless(kwr.range(), "UselessOpaque")));
             }
             // `out ++! [UnfoldingDecl r names]`, carrying the block itself; see
             // `a::decl::UnfoldingDecl`.

@@ -213,7 +213,13 @@ pub fn named(w: &ScopeWarning) -> Named {
             deferred: false,
             name,
             range: r.clone(),
-            message: useless_message(name).to_owned(),
+            // `fsep . pwords` for all but `UselessOpaque`, a plain `text`.
+            message: match *name {
+                "UselessOpaque" => useless_message(name).to_owned(),
+                _ => agda_syntax::common::pretty::render(&agda_syntax::common::pretty::fsep(
+                    agda_syntax::common::pretty::pwords(useless_message(name)),
+                )),
+            },
             context: None,
         },
         ScopeWarning::Rendered(r, name, message) | ScopeWarning::RenderedDeadcode(r, name, message, _) => Named {
@@ -287,7 +293,7 @@ fn useless_message(name: &str) -> &'static str {
         // `Warning.hs:726-727`
         "AbstractInLetBindings" => "Abstract definitions are not allowed in let bindings.",
         "MacroInLetBindings" => "Macros can not be defined in let bindings.",
-        // `Warning.hs:718`
+        // `Warning.hs:718`, `fwords`
         "NotAffectedByOpaque" => {
             "Only function definitions can be marked opaque. \
              This definition will be treated as transparent."

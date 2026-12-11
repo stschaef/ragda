@@ -2766,7 +2766,18 @@ impl Session {
                 return Err("highlighting the extra ranges of this error is not ported".into());
             }
             let mut items = extra;
-            items.extend(match rendered_error_range(file, message)? {
+            // `-Werror`'s `NonFatalErrors`: its range is `envRange` where
+            // the warning was raised, which the header does not print; the
+            // pipeline hands it over when it knows it.
+            let werror = werror_rejection(message);
+            if werror && raised_at.is_none() {
+                return Err("a load rejected for a warning, raised as an error where its range \
+                            (envRange where it was raised) or the highlighting printed before it is \
+                            not known, is not reported here"
+                    .into());
+            }
+            let header = if werror { Ok(raised_at.clone()) } else { rendered_error_range(file, message) };
+            items.extend(match header? {
                 // The range as raised, when it is the one the header prints
                 // (same outer bounds): its gaps are not painted.
                 Some(r) => {
@@ -3592,6 +3603,21 @@ impl Session {
     }
 }
 
+
+/// Is a rejected load's rendering the `NonFatalErrors` that `warnings'`
+/// raises on the spot under `-Werror` (`TypeChecking/Warnings.hs:140-159`:
+/// `if wError && enabled then pure (Just tcwarn)`, then `typeError' loc $
+/// NonFatalErrors`), of benign warnings only?  Every item is then printed
+/// under its own `PATH:RANGE: warning: -W[no]Name` header and none under
+/// `error:`, and upstream's `handleErr` answers it like any other error:
+/// `*Error*`, the jump to `getRange e`, and its `errorHighlighting`.
+/// (A warning listed *before* an error, as a batch run prints them, is not
+/// this: the error's header is among the lines.)
+pub fn werror_rejection(message: &str) -> bool {
+    let mut lines = message.lines();
+    lines.next().is_some_and(|l| l.contains(": warning: -W[no]"))
+        && !message.lines().any(|l| l.contains("error: ["))
+}
 
 /// `getRange e` of a rejected load's error, read back from the
 /// `PATH:LINE.COL[-[LINE.]COL]: error:` prefix of its rendering (the loader

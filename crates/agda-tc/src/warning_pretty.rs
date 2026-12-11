@@ -85,16 +85,21 @@ pub fn printing_scope(tc: &Tc<'_>, name: &'static str) -> Option<Rc<ScopeInfo>> 
 /// variable of the scope shadows.  `None` for a name with no such spelling,
 /// whose out-of-scope form this port does not reproduce.
 pub fn qname_in_scope(tc: &Tc<'_>, scope: &ScopeInfo, q: QNameId) -> Option<String> {
+    qname_cq_in_scope(tc, scope, q).map(|y| render(&y.pretty()))
+}
+
+/// [`qname_in_scope`], the concrete name itself.
+fn qname_cq_in_scope(tc: &Tc<'_>, scope: &ScopeInfo, q: QNameId) -> Option<agda_syntax::concrete::QName> {
     let x = tc.st.terms.qname(q).clone();
     for y in scope.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousConProjs, &x) {
         match &y {
-            agda_syntax::concrete::QName::Qual(..) => return Some(render(&y.pretty())),
+            agda_syntax::concrete::QName::Qual(..) => return Some(y),
             agda_syntax::concrete::QName::QName(c) => {
                 // `lookupNameInScope y`: a local of another identity shadows it.
                 if scope.locals.iter().any(|(l, v)| l == c && v.var.id != x.name.id) {
                     continue;
                 }
-                return Some(render(&y.pretty()));
+                return Some(y);
             }
         }
     }
@@ -119,8 +124,32 @@ pub fn definition_context(st: &crate::monad::state::TCState, f: QNameId, printed
 
 /// `prettyTCM q` (`instance PrettyTCM QName`) of a name spelled as
 /// [`qname_in_scope`] spells it.
+///
+/// `definedAt (nameBindingSite x)`: a name read from an interface has no
+/// binding site in this port, and takes the one of the scope's copy of it
+/// that the spelling found, as the term printer does
+/// (`AbsToCon::def_name_aspects`): only when the copy is the same name,
+/// not renamed on the way.
 pub fn qname_doc_in_scope(tc: &Tc<'_>, scope: &ScopeInfo, q: QNameId) -> Option<Doc> {
-    let n = qname_in_scope(tc, scope, q)?;
+    let y = qname_cq_in_scope(tc, scope, q)?;
+    let n = render(&y.pretty());
+    let x = &tc.st.terms.qname(q).name;
+    if x.binding_site.is_none() && y.unqualify().to_string() == x.concrete.to_string() {
+        let found: Vec<agda_syntax::abstract_syntax::name::AbstractName> = scope.scope_lookup(&y);
+        if let Some(a) = found.iter().find(|a| a.name.name.id == x.id && !a.name.name.binding_site.is_none()) {
+            let files = crate::interaction::abs_to_con::message_def_site_files();
+            let mut st_name = tc.st.terms.qname(q).clone();
+            st_name.name.binding_site = a.name.name.binding_site.clone();
+            let d = match tc.st.def_id(q).and_then(|d| tc.st.definition(d)) {
+                Some(def) => agda_syntax::common::pretty::hl_name_kind(
+                    crate::interaction::highlighting::defn_to_name_kind_st(tc.st, &def.the_def),
+                    text(n),
+                ),
+                None => text(n),
+            };
+            return Some(crate::interaction::abs_to_con::defined_at_in(d, &st_name.name.binding_site, files.as_ref()));
+        }
+    }
     Some(crate::interaction::abs_to_con::pretty_tcm_qname(tc, q, text(n)))
 }
 
