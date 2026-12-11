@@ -124,6 +124,9 @@ pub struct PipelineLoader {
     /// Where the next load streams its running info
     /// ([`FileLoader::set_running_info_sink`]).
     sink: Option<agda_driver::interaction::interaction_top::RunningInfoSink>,
+    /// Where the next load's highlighting log goes after each event
+    /// ([`FileLoader::set_highlight_sink`]).
+    hl_sink: Option<agda_tc::interaction::highlighting::HighlightSink>,
 }
 
 /// The modules the last load visited, as far as this loader knows them.
@@ -229,6 +232,7 @@ impl PipelineLoader {
             #[cfg(feature = "libraries")]
             base_lib_warnings: crate::libraries::take_library_warnings(),
             sink: None,
+            hl_sink: None,
         }
     }
 
@@ -420,6 +424,10 @@ impl FileLoader for PipelineLoader {
         self.sink = sink;
     }
 
+    fn set_highlight_sink(&mut self, sink: Option<agda_tc::interaction::highlighting::HighlightSink>) {
+        self.hl_sink = sink;
+    }
+
     fn stored_highlighting(&mut self, file: &str) -> StoredHighlighting {
         let key = same_file_key(std::path::Path::new(file));
         let import_hash = match &self.visited {
@@ -509,7 +517,10 @@ impl FileLoader for PipelineLoader {
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         let _ = crate::pipeline::take_load_pragma_status();
 
-        // Its running info goes to the editor as it becomes final.
+        // Its running info goes to the editor as it becomes final, and so
+        // does its highlighting, behind it.
+        #[cfg(all(feature = "scope", feature = "typecheck"))]
+        crate::pipeline::set_highlight_sink(self.hl_sink.take());
         let outcome = match self.sink.take() {
             Some(mut sink) => crate::with_running_info_sink(
                 Box::new(move |level, msg, kind| sink(level as i32, msg, kind == crate::InfoKind::Report)),

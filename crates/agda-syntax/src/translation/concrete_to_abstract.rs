@@ -5267,6 +5267,11 @@ fn scope_check_let_fun_clause(
             };
             // "We bind the name here to make sure it's in scope for the LHS
             // (#917).  It's unbound for the RHS in letToAbstract."
+            // The signature upstream invents, `x : C.Underscore (getRange x)
+            // Nothing`, scope-checked first (`t <- toAbstract t`) by the
+            // `NiceMutual` arm: the meta's range is the name's, which the
+            // `Interactive` highlighting of `isType_` prints.
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, c::Expr::Underscore(x.range(), None))?;
             let fx = sm.concrete_fixity(&x);
             let y = sm.fresh_abstract_name(fx, x.clone());
             // `toAbstract (NewName LetBound …)` in the `NiceMutual` arm this
@@ -5302,7 +5307,7 @@ fn scope_check_let_fun_clause(
                 info: LetInfo::new(r),
                 arg_info: info,
                 name: a::mk_bind_name(y),
-                ty: a::Expr::underscore(),
+                ty,
                 body,
             }))])
         }

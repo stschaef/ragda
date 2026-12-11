@@ -440,6 +440,7 @@ fn check_fun_def_go(
             }
             r => {
                 tc.st.commit(mark);
+                crate::interaction::highlighting::interactive_keep(tc);
                 r?;
             }
         }
@@ -1026,6 +1027,7 @@ fn check_extended_lambda_body(
             }
             r => {
                 tc.st.commit(mark);
+                crate::interaction::highlighting::interactive_keep(tc);
                 r?;
                 // `checkFunDef' t info (Just $ ExtLamInfo lamMod False empty)`:
                 // `funExtLam`.  `lamMod` is `inFreshModuleIfFreeParams

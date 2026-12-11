@@ -2899,6 +2899,19 @@ fn write_one_import(
 }
 
 #[cfg(all(feature = "scope", feature = "typecheck"))]
+thread_local! {
+    /// The interaction load's [`agda_tc::interaction::highlighting::HighlightSink`],
+    /// for its main module's log ([`set_highlight_sink`]).
+    static HIGHLIGHT_SINK: std::cell::RefCell<Option<agda_tc::interaction::highlighting::HighlightSink>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Where the next interaction load's highlighting log goes after each event
+/// (`FileLoader::set_highlight_sink`); taken by the load's main module.
+pub fn set_highlight_sink(sink: Option<agda_tc::interaction::highlighting::HighlightSink>) {
+    HIGHLIGHT_SINK.with(|s| *s.borrow_mut() = sink);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn typecheck(
     inv: &Invocation,
@@ -2958,10 +2971,37 @@ fn typecheck(
             })
         });
         if inv.ragda.interaction_highlighting {
+            // The log goes to the editor as it fills
+            // ([`set_highlight_sink`]), behind all the running info reported
+            // before it ([`crate::running_info_all_streamed`]).  The parser's
+            // and scope checker's warnings, whose highlighting comes first,
+            // are all known now; when the load ends their highlighting is
+            // computed again, and what went out is checked against the
+            // answer then (`Session::reconcile_streamed`).
+            #[cfg(feature = "warnings")]
+            let scope_hl = {
+                let mut ws = c.warnings.clone();
+                for (i, w) in REMOVED_ERROR_WARNING.with(|r| r.borrow().clone()) {
+                    ws.insert(i.min(ws.len()), w);
+                }
+                crate::warnings::scope_warning_highlighting(&inv.agda.pragma_options, parse_warnings, &ws).ok()
+            };
+            #[cfg(not(feature = "warnings"))]
+            let scope_hl = (c.warnings.is_empty() && parse_warnings.is_empty()).then(Vec::new);
+            let no_scope_warnings = scope_hl.is_some();
+            let sink = HIGHLIGHT_SINK.with(|s| s.borrow_mut().take()).filter(|_| no_scope_warnings).map(|inner| {
+                agda_tc::interaction::highlighting::HighlightSink(std::rc::Rc::new(move |log| {
+                    if crate::running_info_all_streamed() {
+                        (inner.0)(log)
+                    }
+                }))
+            });
             let log = agda_tc::interaction::highlighting::HighlightLog {
                 top: Some(top),
                 file_modules,
                 interactive: inv.ragda.interaction_interactive,
+                scope_warnings: scope_hl.unwrap_or_default(),
+                sink,
                 ..Default::default()
             };
             crate::typecheck::request_highlighting(log);

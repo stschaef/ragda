@@ -851,6 +851,20 @@ pub fn stream_unblock(module: &str) {
     }
 }
 
+/// Whether every running-info message the load reported so far has gone to
+/// the sink, and nothing is held back: what the load prints now goes after
+/// all of it, as it does in the answer.  `false` outside a streaming load.
+pub fn running_info_all_streamed() -> bool {
+    if SINK.with(|s| s.borrow().is_none()) {
+        return false;
+    }
+    let len = RUNNING_INFO.with(|r| r.borrow().len());
+    STREAM.with(|s| {
+        let s = s.borrow();
+        !s.hold_all && s.blockers.is_empty() && s.emitted == len
+    })
+}
+
 /// Hold back all of the load's running info ([`InfoStream::hold_all`]).
 pub fn stream_hold_all() {
     STREAM.with(|s| s.borrow_mut().hold_all = true);

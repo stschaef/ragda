@@ -172,6 +172,54 @@ pub struct HighlightLog {
     /// `extraErrorHighlighting` of the scope error a
     /// [`HighlightLog::scope_stage`] load stopped on.
     pub extra_error: Vec<(Range, Aspects)>,
+    /// Where the log's events go while the load runs, to be printed as they
+    /// happen ([`HighlightSink`]); `None` when nothing streams.
+    pub sink: Option<HighlightSink>,
+    /// Positions in [`HighlightLog::events`] from which the events are not
+    /// final yet: an enclosing declaration's [`HighlightLog::final_checks_at`]
+    /// (its `highlight_` goes there when it ends), or the start of a check
+    /// that may be rolled back ([`interactive_mark`]).  `None` entries keep
+    /// the stack paired.  See [`HighlightLog::final_prefix`].
+    pub holds: Vec<Option<usize>>,
+}
+
+/// Called with the log after each event is logged, so a front end can print
+/// the events whose place is final ([`HighlightLog::final_prefix`]) at once:
+/// upstream prints each `highlightAsTypeChecked` chunk and declaration's
+/// highlighting as it is computed (`printHighlightingInfo`).
+#[derive(Clone)]
+pub struct HighlightSink(pub std::rc::Rc<dyn Fn(&HighlightLog)>);
+
+impl std::fmt::Debug for HighlightSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HighlightSink")
+    }
+}
+
+impl HighlightLog {
+    /// How many of the events, from the first, are final: nothing will be
+    /// put before or among them, nor taken out.  Not final: anything from a
+    /// hold on ([`HighlightLog::holds`]) or from the current declaration's
+    /// final checks on (its `highlight_` is spliced in there), and anything
+    /// from the first type-checker warning on (whether it is printed is
+    /// decided by the warning mode when the load ends).
+    pub fn final_prefix(&self) -> usize {
+        let mut n = self.events.len();
+        for h in self.holds.iter().flatten().chain(self.final_checks_at.iter()) {
+            n = n.min(*h);
+        }
+        if let Some(w) = self.events[..n].iter().position(|e| e.warning.is_some()) {
+            n = w;
+        }
+        n
+    }
+
+    /// Hand the log to its [`HighlightSink`], if it has one.
+    pub fn notify(&self) {
+        if let Some(s) = &self.sink {
+            (s.0)(self);
+        }
+    }
 }
 
 impl HighlightLog {
@@ -196,7 +244,11 @@ fn log_mut<'a>(tc: &'a mut Tc<'_>) -> Option<&'a mut HighlightLog> {
 /// returns the enclosing declaration's mark, for
 /// [`highlight_before_final_checks`] to restore.
 pub fn begin_declaration(tc: &mut Tc<'_>) -> Option<usize> {
-    log_mut(tc).and_then(|l| l.final_checks_at.take())
+    let l = log_mut(tc)?;
+    let saved = l.final_checks_at.take();
+    // The enclosing declaration's mark still holds its events back.
+    l.holds.push(saved);
+    saved
 }
 
 /// `mutualChecks` begins: mark where, unless an earlier block of the same
@@ -236,6 +288,8 @@ pub fn highlight_before_final_checks(
     }
     if let Some(l) = log_mut(tc) {
         l.final_checks_at = saved;
+        l.holds.pop();
+        l.notify();
     }
 }
 
@@ -314,6 +368,7 @@ fn highlight_as_type_checked_<R>(
                 warning: None,
                 typechecks: Some(Box::new(TypeChecks { pre: pre.clone(), r: r.clone(), after })),
             });
+            l.notify();
         }
     };
     push(tc, false, &pre, &r);
@@ -339,20 +394,39 @@ pub struct HlFrame {
     r: Range,
 }
 
-/// Where the `Interactive`-level prints stand, for [`interactive_rollback`].
+/// Where the `Interactive`-level prints stand, for [`interactive_rollback`]
+/// or [`interactive_keep`] (one of which must follow): the events from here
+/// on are held back from the sink until then ([`HighlightLog::holds`]).
 pub fn interactive_mark(tc: &mut Tc<'_>) -> usize {
-    log_mut(tc).map_or(0, |l| l.events.len())
+    match log_mut(tc) {
+        Some(l) => {
+            let n = l.events.len();
+            l.holds.push(Some(n));
+            n
+        }
+        None => 0,
+    }
 }
 
 /// Drop the `Interactive`-level prints made since `mark`: a check this port
 /// rolls back and redoes another way is one check upstream, and printed
-/// once.
+/// once.  Ends the [`interactive_mark`].
 pub fn interactive_rollback(tc: &mut Tc<'_>, mark: usize) {
     if let Some(l) = log_mut(tc) {
         if mark <= l.events.len() {
             let tail: Vec<HlEvent> = l.events.drain(mark..).filter(|e| e.typechecks.is_none()).collect();
             l.events.extend(tail);
         }
+        l.holds.pop();
+        l.notify();
+    }
+}
+
+/// The check begun at an [`interactive_mark`] stands: end the mark.
+pub fn interactive_keep(tc: &mut Tc<'_>) {
+    if let Some(l) = log_mut(tc) {
+        l.holds.pop();
+        l.notify();
     }
 }
 
@@ -399,6 +473,7 @@ fn push_type_checks(tc: &mut Tc<'_>, f: &HlFrame, after: bool) {
             warning: None,
             typechecks: Some(Box::new(TypeChecks { pre: f.pre.clone(), r: f.r.clone(), after })),
         });
+        l.notify();
     }
 }
 
@@ -761,6 +836,7 @@ pub fn generate_syntax_info(tc: &mut Tc<'_>, d: &Declaration, level: HlLevel) {
         warning: None,
         typechecks: None,
     });
+    l.notify();
 }
 
 /// `highlightWarning` (`Interaction/Highlighting/Generate.hs:104-113`) of a
