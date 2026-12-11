@@ -5607,10 +5607,22 @@ mod audit {
             return Ok(Discharge::Vacuous("the signature is empty"));
         }
 
+        // A definition an interaction load's `TerminationIssue` names
+        // ([`excused_termination`]) is reported as not terminating, and so is
+        // every cycle through it: its own calls are not followed.  A cycle
+        // that avoids every such definition is still found below
+        // (`test/Fail/Issue7751`: `Bad` reaches the copied `X'`, whose
+        // clause reaches `Bad`).
+        let mut cut = false;
         let mut edges: HashMap<QNameId, Vec<QNameId>> = HashMap::new();
         {
             let mut tc = Tc::new(st);
             for (q, items) in roots {
+                if excused_termination(q) {
+                    cut = true;
+                    edges.insert(q, Vec::new());
+                    continue;
+                }
                 let out = mentions(&mut tc, items, mode)?;
                 edges.insert(q, out);
             }
@@ -5665,6 +5677,13 @@ mod audit {
                     }
                 }
             }
+        }
+        if cut {
+            return Ok(Discharge::Vacuous(
+                "the call graph over the whole signature is acyclic once the \
+                 calls of the definitions the load's TerminationIssue reports \
+                 are dropped",
+            ));
         }
         Ok(Discharge::Vacuous(
             "the call graph over the whole signature is acyclic, which is \

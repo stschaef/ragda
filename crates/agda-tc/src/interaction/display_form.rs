@@ -1059,6 +1059,9 @@ pub struct WithDisplay {
     /// [`with_display_form`]).  Its with-patterns are, so `Cmd_make_case`
     /// may still print a clause whose parent part an ellipsis hides.
     pub unfaithful: bool,
+    /// The number of module parameters at the front of the parent's
+    /// patterns (`npars`), which `Cmd_make_case` does not handle yet.
+    pub npars: u32,
 }
 
 /// `withDisplayForm` (`TypeChecking/With.hs`).  `None` where a parent
@@ -1142,6 +1145,7 @@ pub fn with_display_form(
         nwith,
         perm_split: perm.clone(),
         unfaithful,
+        npars: 0,
     }))
 }
 

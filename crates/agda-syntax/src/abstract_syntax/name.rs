@@ -88,13 +88,56 @@ pub struct NameIdSupply {
     module: ModuleNameHash,
 }
 
+thread_local! {
+    /// For each module a [`NameIdSupply`] was made for in this process (its
+    /// scope check from source), the counter from which its numbers may no
+    /// longer be upstream's ([`NameIdSupply::mark_unsure`]); `None`: none
+    /// known to differ.  See [`name_number_is_upstreams`].
+    static NAME_NUMBERS: std::cell::RefCell<std::collections::HashMap<ModuleNameHash, Option<u64>>> =
+        Default::default();
+}
+
+/// Is `id`'s number the one upstream gives the same name?  A generated name
+/// (`with-N`, `-rewriteN`, `-invertN`, `withFunctionName`) is spelled with
+/// it, so printing one is only faithful when it is.
+///
+/// The scope checker's numbers were measured to be upstream's (2026-12,
+/// `agda` 2.9.0: the with-function names of every `test/Fail` and
+/// `test/Succeed` case with a `with` or `rewrite`), except after what a
+/// supply records as [`NameIdSupply::mark_unsure`].  `false` for a module
+/// this process did not scope check (one read from an interface), and for
+/// the type checker's (odd) numbers.
+#[must_use]
+pub fn name_number_is_upstreams(id: NameId) -> bool {
+    id.0 % 2 == 0
+        && NAME_NUMBERS.with(|m| match m.borrow().get(&id.1) {
+            Some(None) => true,
+            Some(Some(from)) => id.0 < *from,
+            None => false,
+        })
+}
+
 impl NameIdSupply {
     /// A supply minting names for `module_hash`, starting from counter 0.
     pub fn new(module: ModuleNameHash) -> NameIdSupply {
+        NAME_NUMBERS.with(|m| m.borrow_mut().insert(module, None));
         NameIdSupply {
             next: 0,
             module,
         }
+    }
+
+    /// From the next identifier on, this supply's numbers may differ from
+    /// upstream's: something consumed a different number of them than
+    /// upstream's `fresh` does (see [`name_number_is_upstreams`]).
+    pub fn mark_unsure(&self) {
+        NAME_NUMBERS.with(|m| {
+            let mut m = m.borrow_mut();
+            let e = m.entry(self.module).or_insert(None);
+            if e.is_none() {
+                *e = Some(self.next);
+            }
+        });
     }
 
     /// The top-level module this supply mints for.
