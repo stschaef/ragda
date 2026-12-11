@@ -306,8 +306,35 @@ pub fn instantiate(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
         let Term::MetaV(m, _) = tc.st.terms.view(t) else {
             return Ok(t);
         };
-        let MetaInstantiation::InstV(id) = tc.st.meta(m).instantiation.clone() else {
-            return Ok(t);
+        let id = match tc.st.meta(m).instantiation {
+            MetaInstantiation::InstV(id) => id,
+            // ```haskell
+            // _ | Just m' <- mvTwin mv, blocking -> instantiate' (MetaV m' es)
+            // OpenMeta _ -> return t
+            // BlockedConst u | blocking  -> instantiate' . unBrave $ BraveTerm u `applyE` es
+            // ```
+            //
+            // (`Reduce.hs:221-228`), `blocking` being `stInstantiateBlocking`,
+            // which only printing sets
+            // ([`crate::meta_vars::instantiate_full::instantiate_blocking_full`]).
+            _ if tc.st.flag(crate::monad::state::StateFlag::InstantiateBlocking) => {
+                let es: SmallVec<[Elim; 6]> = smallvec::SmallVec::from_slice(tc.st.terms.spine(t));
+                if let Some(m2) = tc.st.meta(m).twin {
+                    t = tc.st.terms.meta_v(Tier::Scratch, m2, &es);
+                    continue;
+                }
+                let MetaInstantiation::BlockedConst(u) = tc.st.meta(m).instantiation.clone() else {
+                    return Ok(t);
+                };
+                // The body is stored in the meta's context, not abstracted
+                // over it (`meta_vars::block_term_on_problem`): its
+                // telescope plays `abstract tel`'s part.
+                let tel = crate::meta_vars::meta_teletype(tc, m).tel;
+                let tel = crate::meta_vars::tele_to_args(tc, &tel);
+                t = expand_body(tc, &tel, u.get(), &es)?;
+                continue;
+            }
+            _ => return Ok(t),
         };
         let es: SmallVec<[Elim; 6]> = smallvec::SmallVec::from_slice(tc.st.terms.spine(t));
         t = expand_instantiation(tc, id, &es)?;
@@ -7347,6 +7374,24 @@ fn expand_instantiation(tc: &mut Tc<'_>, id: InstantiationId, es: &[Elim]) -> TC
         let i = tc.st.instantiation(id);
         (i.tel.len(), i.body.get())
     };
+    expand_with(tc, tel_len, |tc, split| tc.st.instantiation(id).tel[split..].to_vec(), body, es)
+}
+
+type TelArg = agda_syntax::common::Arg<agda_utils::Symbol>;
+
+/// [`expand_instantiation`] for a body under the telescope `tel` that is not
+/// an `InstV`'s (a `BlockedConst`'s).
+fn expand_body(tc: &mut Tc<'_>, tel: &[TelArg], body: TermId, es: &[Elim]) -> TCM<TermId> {
+    expand_with(tc, tel.len(), |_, split| tel[split..].to_vec(), body, es)
+}
+
+fn expand_with(
+    tc: &mut Tc<'_>,
+    tel_len: usize,
+    rest_of: impl FnOnce(&Tc<'_>, usize) -> Vec<TelArg>,
+    body: TermId,
+    es: &[Elim],
+) -> TCM<TermId> {
     let split = es.len().min(tel_len);
     let (es1, es2) = es.split_at(split);
     let mut vs1: SmallVec<[TermId; 8]> = SmallVec::with_capacity(es1.len());
@@ -7362,11 +7407,7 @@ fn expand_instantiation(tc: &mut Tc<'_>, id: InstantiationId, es: &[Elim]) -> TC
     }
     // Under-application: the leftover telescope entries become lambdas.
     let mut lam_body = body;
-    let rest: SmallVec<[_; 4]> = if split < tel_len {
-        tc.st.instantiation(id).tel[split..].iter().cloned().collect()
-    } else {
-        SmallVec::new()
-    };
+    let rest: Vec<TelArg> = if split < tel_len { rest_of(tc, split) } else { Vec::new() };
     for entry in rest.iter().rev() {
         let info = tc.st.terms.intern_arg_info(entry.info.clone());
         let name = entry.thing;

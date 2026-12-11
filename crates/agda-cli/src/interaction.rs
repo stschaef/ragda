@@ -107,6 +107,8 @@ pub struct PipelineLoader {
     /// The main module's own warning report of the last load
     /// ([`FileLoader::take_module_report`]).
     module_report: Option<ModuleReport>,
+    /// [`FileLoader::take_rejected_module_paths`].
+    rejected_module_paths: Vec<(agda_syntax::top_level_module_name::boot::TopLevelModuleName<()>, agda_utils::AbsolutePath)>,
     /// `stDecodedModules`, as far as this session's loads put main modules
     /// in it: the file and `iSourceHash` of each main module a load checked
     /// or read without warnings that make it unusable (`getInterface`'s
@@ -228,6 +230,7 @@ impl PipelineLoader {
             last_argv: Vec::new(),
             import_info: std::collections::BTreeMap::new(),
             module_report: None,
+            rejected_module_paths: Vec::new(),
             decoded: std::collections::BTreeSet::new(),
             #[cfg(feature = "libraries")]
             base_lib_warnings: crate::libraries::take_library_warnings(),
@@ -420,6 +423,12 @@ impl FileLoader for PipelineLoader {
         self.module_report.take()
     }
 
+    fn take_rejected_module_paths(
+        &mut self,
+    ) -> Vec<(agda_syntax::top_level_module_name::boot::TopLevelModuleName<()>, agda_utils::AbsolutePath)> {
+        std::mem::take(&mut self.rejected_module_paths)
+    }
+
     fn set_running_info_sink(&mut self, sink: Option<agda_driver::interaction::interaction_top::RunningInfoSink>) {
         self.sink = sink;
     }
@@ -560,7 +569,9 @@ impl FileLoader for PipelineLoader {
                 // persistent state: `stVisitedModules` is the earlier load's.
                 #[cfg(all(feature = "scope", feature = "typecheck"))]
                 {
-                    let _ = crate::pipeline::take_load_files();
+                    if let Some((_, files)) = crate::pipeline::take_load_files() {
+                        self.rejected_module_paths = files.into_iter().map(|(p, m)| (m, p)).collect();
+                    }
                     let _ = crate::pipeline::take_main_visit();
                 }
                 (self.visited, self.last_argv, self.import_info) = previous;

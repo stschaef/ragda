@@ -134,6 +134,19 @@ pub fn instantiate_full(tc: &mut Tc<'_>, root: TermId) -> TCM<TermId> {
     Ok(memo.t(root))
 }
 
+/// `locallyTCState stInstantiateBlocking (const True) . instantiateFull`
+/// (`instantiateBlockingFull`, `BasicOps.hs:659`; `prettyConstraint`,
+/// `Pretty/Constraint.hs:34`): [`instantiate_full`] that also follows a
+/// meta's twin and unfolds a `BlockedConst` (`Reduce.hs:221-228`).
+pub fn instantiate_blocking_full(tc: &mut Tc<'_>, root: TermId) -> TCM<TermId> {
+    use crate::monad::state::StateFlag::InstantiateBlocking;
+    let old = tc.st.flag(InstantiateBlocking);
+    tc.st.set_flag(InstantiateBlocking, true);
+    let r = instantiate_full(tc, root);
+    tc.st.set_flag(InstantiateBlocking, old);
+    r
+}
+
 /// `instantiateFull` on a type: its term and its sort, sharing one memo.
 pub fn instantiate_full_type(tc: &mut Tc<'_>, a: Type) -> TCM<Type> {
     let mut memo = Memo::default();

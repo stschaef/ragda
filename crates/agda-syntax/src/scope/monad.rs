@@ -520,13 +520,13 @@ pub enum ClashingWith {
 ///
 /// `None` when it cannot be printed as upstream prints it.
 fn clashing_with_doc(x: &CQName, w: &ClashingWith) -> Option<Vec<crate::common::pretty::Doc>> {
-    use crate::common::pretty::{pwords, text};
+    use crate::common::pretty::pwords;
     // `prettyTCM r` of a range: `None` for one whose file is not known by
     // its path.
     let range = |r: &Range| -> Option<crate::common::pretty::Doc> {
         r.file().path()?;
         let s = r.to_string();
-        (!s.is_empty()).then(|| text(s))
+        (!s.is_empty()).then(|| crate::common::pretty::Pretty::pretty(r))
     };
     match w {
         ClashingWith::AbstractName(y) => {
@@ -828,11 +828,11 @@ impl std::fmt::Display for ScopeError {
             // have one ([`ClashingWith::Suggested`]) prints its header only.
             ScopeError::ClashingDefinition(_, x, w) => match clashing_with_doc(x, w) {
                 Some(d) => {
-                    use crate::common::pretty::{fsep, pwords, render, text};
+                    use crate::common::pretty::{fsep, pwords, text};
                     let mut ds = pwords("Multiple definitions of");
                     ds.push(text(format!("{x}.")));
                     ds.extend(d);
-                    write!(f, "{}", render(&fsep(ds)))
+                    write!(f, "{}", crate::common::pretty::render_noted(&fsep(ds)))
                 }
                 None => Ok(()),
             },
@@ -848,7 +848,7 @@ impl std::fmt::Display for ScopeError {
                     Some(D::IsDataModule) => "(datatype) ",
                     Some(D::IsRecordModule) => "(record) ",
                 };
-                use crate::common::pretty::{fsep, pwords, render, text};
+                use crate::common::pretty::{fsep, pwords, text};
                 let mut ds = pwords("Duplicate definition of module");
                 ds.push(text(format!("{x}.")));
                 ds.extend(pwords("Previous definition of"));
@@ -856,8 +856,13 @@ impl std::fmt::Display for ScopeError {
                 ds.extend(pwords("module"));
                 ds.push(text(x.to_string()));
                 ds.extend(pwords("at"));
-                ds.push(text(p.range.to_string()));
-                f.write_str(&render(&fsep(ds)))
+                // `prettyTCM r`.
+                ds.push(if p.range.to_string().is_empty() {
+                    text("")
+                } else {
+                    crate::common::pretty::Pretty::pretty(&p.range)
+                });
+                f.write_str(&crate::common::pretty::render_noted(&fsep(ds)))
             }
             // `Errors.hs:1335`.
             ScopeError::NeedOptionCopatterns(_) => {
@@ -1642,23 +1647,34 @@ impl std::fmt::Display for ScopeCall {
                 } else {
                     "declarations"
                 };
-                write!(f, "when scope checking the {plural}")?;
+                let mut out = format!("when scope checking the {plural}");
                 for d in ds.iter() {
                     // `nest 2` applied to a `vcat`: every line of every
                     // declaration is indented, not only the first.
                     for line in crate::common::pretty::pretty_show(d).lines() {
-                        write!(f, "\n  {line}")?;
+                        out.push_str(&format!("\n  {line}"));
                     }
                 }
-                Ok(())
+                // The same text as a document, for its regions.
+                {
+                    use crate::common::pretty::{fsep, nest, pwords, text, vcat, Pretty};
+                    let mut head = pwords("when scope checking the");
+                    head.push(text(plural));
+                    let doc = fsep(head).above(nest(2, vcat(ds.iter().map(|d| d.pretty()).collect::<Vec<_>>())));
+                    let t = crate::common::pretty::AnnText::of_doc(&doc);
+                    if t.text == out {
+                        crate::common::pretty::note_annotations(&t);
+                    }
+                }
+                f.write_str(&out)
             }
             // `ScopeCheckExpr e -> fsep $ pwords "when scope checking" ++ [pretty e]`
             // (`Pretty/Call.hs:193`).
             ScopeCall::Expr(e) => {
-                use crate::common::pretty::{fsep, pwords, render, Pretty};
+                use crate::common::pretty::{fsep, pwords, Pretty};
                 let mut ds = pwords("when scope checking");
                 ds.push(e.as_ref().pretty());
-                write!(f, "{}", render(&fsep(ds)))
+                write!(f, "{}", crate::common::pretty::render_noted(&fsep(ds)))
             }
             // `ScopeCheckLHS x p ->
             //    fsep $ pwords "when scope checking the left-hand side" ++ [pretty p] ++
@@ -4000,7 +4016,7 @@ impl ScopeM<'_> {
 }
 
 pub fn not_in_scope_message(sm: &ScopeM<'_>, x: &CQName) -> String {
-    use crate::common::pretty::{fsep, nest, parens, pwords, render, text, vcat};
+    use crate::common::pretty::{fsep, nest, parens, pwords, text, vcat};
     let s = x.to_string();
     let inscope = sm.scope.concrete_names_in_scope();
     let mut sugg: Vec<crate::common::pretty::Doc> = Vec::new();
@@ -4026,8 +4042,14 @@ pub fn not_in_scope_message(sm: &ScopeM<'_>, x: &CQName) -> String {
         _ => parens(vcat(sugg)),
     };
     // `prettyNotInScopeNames True suggestion [x]`.
-    let name = fsep([text(&s), text("at").beside_sp(text(x.range().to_string())), nest(2, par)]);
-    render(&vcat([fsep(pwords("Not in scope:")), nest(2, name)]))
+    // `"at" <+> prettyTCM (getRange x)`.
+    let at = if x.range().to_string().is_empty() {
+        text("")
+    } else {
+        crate::common::pretty::Pretty::pretty(&x.range())
+    };
+    let name = fsep([text(&s), text("at").beside_sp(at), nest(2, par)]);
+    crate::common::pretty::render_noted(&vcat([fsep(pwords("Not in scope:")), nest(2, name)]))
 }
 
 /// `prettyWarning (ModuleDoesntExport m names modules xs)`

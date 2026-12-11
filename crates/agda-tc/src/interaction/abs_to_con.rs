@@ -120,6 +120,71 @@ pub type DefSiteFiles = std::rc::Rc<
     )>,
 >;
 
+thread_local! {
+    static MESSAGE_DEF_SITE_FILES: std::cell::RefCell<Option<DefSiteFiles>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The [`AbsToCon::def_site_files`] the printers of diagnostics use, so that
+/// the names in an error or a warning carry `nameAspects`' regions, as
+/// upstream's info buffer shows them; set by the loader for the load's files.
+pub fn set_message_def_site_files(f: Option<DefSiteFiles>) {
+    MESSAGE_DEF_SITE_FILES.with(|x| *x.borrow_mut() = f);
+}
+
+/// See [`set_message_def_site_files`].
+pub fn message_def_site_files() -> Option<DefSiteFiles> {
+    MESSAGE_DEF_SITE_FILES.with(|x| x.borrow().clone())
+}
+
+/// `definedAt doc r` (`Common/Pretty.hs:337`), the module of `r`'s file
+/// looked up in [`message_def_site_files`] when the range does not name it.
+pub fn message_defined_at(doc: agda_syntax::common::pretty::Doc, r: &Range) -> agda_syntax::common::pretty::Doc {
+    let module = r.file().module_name().or_else(|| {
+        let p = r.file().path()?;
+        let files = message_def_site_files()?;
+        files.iter().find(|(q, _)| *q == p).map(|(_, m)| m.clone())
+    });
+    let definition_site = match (module, r.start()) {
+        (Some(module), Some(start)) => Some(agda_syntax::common::aspect::DefinitionSite {
+            module,
+            pos: start.pos,
+            here: false,
+            anchor: None,
+        }),
+        _ => None,
+    };
+    agda_syntax::common::pretty::annotate(Aspects { definition_site, ..Aspects::default() }, doc)
+}
+
+/// `prettyTCM x` for a defined name (`instance PrettyTCM QName`,
+/// `TypeChecking/Pretty.hs:330`): `definedAt (nameBindingSite x)` of
+/// `hlNameKind (defnToNameKind def)` of `printed`, the name as
+/// `abstractToConcrete_` spells it.
+pub fn pretty_tcm_qname(
+    tc: &crate::monad::Tc<'_>,
+    q: crate::syntax_internal::QNameId,
+    printed: agda_syntax::common::pretty::Doc,
+) -> agda_syntax::common::pretty::Doc {
+    pretty_tcm_qname_st(tc.st, q, printed)
+}
+
+/// [`pretty_tcm_qname`] on a state.
+pub fn pretty_tcm_qname_st(
+    st: &crate::monad::state::TCState,
+    q: crate::syntax_internal::QNameId,
+    printed: agda_syntax::common::pretty::Doc,
+) -> agda_syntax::common::pretty::Doc {
+    let d = match st.def_id(q).and_then(|d| st.definition(d)) {
+        Some(def) => agda_syntax::common::pretty::hl_name_kind(
+            crate::interaction::highlighting::defn_to_name_kind_st(st, &def.the_def),
+            printed,
+        ),
+        None => printed,
+    };
+    message_defined_at(d, &st.terms.qname(q).name.binding_site)
+}
+
 impl<'n> AbsToCon<'n> {
     /// `makeEnv scope`, with the context's names and `stConcreteNames`
     /// supplied by the caller.

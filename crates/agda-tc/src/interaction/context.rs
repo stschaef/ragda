@@ -432,7 +432,7 @@ impl GoalPrinter<'_> {
             docs.push(super::goals::constraint_doc(
                 self.st,
                 c,
-                super::goals::ConstraintStyle::OutputForm(norm),
+                super::goals::ConstraintStyle::OutputForm(norm, true),
                 cubical.then_some(m),
                 &pids,
                 self.opts,

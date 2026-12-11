@@ -604,6 +604,8 @@ pub fn run(inv: &Invocation) -> Outcome {
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     LOAD_FILES.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
+    agda_tc::interaction::abs_to_con::set_message_def_site_files(None);
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
     CONE_GRAPH.with(|x| *x.borrow_mut() = None);
     MAIN_VERBOSE.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
@@ -2954,6 +2956,7 @@ fn typecheck(
             }
         }
         LOAD_FILES.with(|x| *x.borrow_mut() = Some((top.clone(), file_modules.clone())));
+        agda_tc::interaction::abs_to_con::set_message_def_site_files(Some(std::rc::Rc::new(file_modules.clone())));
         CONE_GRAPH.with(|x| {
             let mut modules = vec![(
                 own_dotted(input, m),

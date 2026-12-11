@@ -308,23 +308,46 @@ pub fn lispify_display_info_with(info: &DisplayInfo, m: Option<&ModuleToSource>)
 ///
 /// The range itself is `Pretty (Range' a)`: the file, a `colon`, and
 /// `prettyInterval`, whose `dot`s are symbols.
+///
+/// The lines between the headers, the diagnostics' bodies, get the regions
+/// noted for them when they were rendered
+/// ([`agda_syntax::common::pretty::annotate_noted`]).
 pub fn annotate_diagnostic_headers(text: &str) -> Option<AnnText> {
     let mut out = AnnText::default();
-    for (i, line) in text.split('\n').enumerate() {
-        if i > 0 {
-            out.push_str("\n");
+    let mut body: Vec<&str> = Vec::new();
+    let flush = |out: &mut AnnText, body: &mut Vec<&str>| {
+        if body.is_empty() {
+            return;
         }
+        let s = body.join("\n");
+        match agda_syntax::common::pretty::annotate_noted(&s) {
+            Some(t) => out.push(&t),
+            None => out.push_str(&s),
+        }
+        body.clear();
+    };
+    for (i, line) in text.split('\n').enumerate() {
         match diagnostic_header(line)? {
             Some(d) => {
+                flush(&mut out, &mut body);
+                if i > 0 {
+                    out.push_str("\n");
+                }
                 let t = AnnText::of_doc(&d);
                 if t.text != line {
                     return None;
                 }
                 out.push(&t);
             }
-            None => out.push_str(line),
+            None => {
+                if body.is_empty() && i > 0 {
+                    out.push_str("\n");
+                }
+                body.push(line);
+            }
         }
     }
+    flush(&mut out, &mut body);
     Some(out)
 }
 

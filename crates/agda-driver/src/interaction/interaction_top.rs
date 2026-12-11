@@ -305,6 +305,16 @@ pub trait FileLoader {
         None
     }
 
+    /// The modules the last [`FileLoader::load`] found the sources of, when
+    /// it was rejected: `findFile`'s `modifySession lensModuleToSource`
+    /// (`FindFile.hs:146`) is session state, which a failed command keeps, so
+    /// the definition sites of the names its error prints are linked.
+    fn take_rejected_module_paths(
+        &mut self,
+    ) -> Vec<(agda_syntax::top_level_module_name::boot::TopLevelModuleName<()>, agda_utils::AbsolutePath)> {
+        Vec::new()
+    }
+
     /// Where the next [`FileLoader::load`] sends each of its running-info
     /// messages (as [`FileLoader::take_running_info_reports`] has them) as
     /// soon as its place among them is final, ahead of the answer; `None`
@@ -1848,11 +1858,17 @@ impl Session {
                 }
             }
         }
+        // The diagnostics' regions are noted afresh by each load
+        // (`agda_syntax::common::pretty::annotate_noted`).
+        agda_syntax::common::pretty::clear_noted();
         let mut result = loader.load(file, argv);
         hl_live.set(false);
         if streaming {
             loader.set_running_info_sink(None);
             loader.set_highlight_sink(None);
+        }
+        for (m, p) in loader.take_rejected_module_paths() {
+            self.module_to_source.insert(m, p);
         }
         // A load that stopped on a parse or scope error: `highlightWarning`
         // printed the parser's warnings as `parseSource` raised them, before

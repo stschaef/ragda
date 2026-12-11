@@ -1248,10 +1248,7 @@ fn warn_unreachable_clauses(
     } else {
         "Unreachable clauses"
     };
-    let context = format!(
-        "when checking the definition of {}",
-        tc.st.terms.qname(f).name
-    );
+    let context = crate::warning_pretty::definition_context(tc.st, f, &tc.st.terms.qname(f).name.to_string());
     tc.st.warn(crate::monad::state::TCWarning {
         deferred: false,
         terms: crate::monad::state::PrintedTerms::No,
@@ -1298,7 +1295,7 @@ fn coverage_issue_text(
     f: QNameId,
     r: &crate::coverage::CoverResult,
 ) -> Option<(String, String)> {
-    use agda_syntax::common::pretty::{fsep, nest, pwords, render, text, vcat};
+    use agda_syntax::common::pretty::{fsep, nest, pwords, text, vcat};
     let debug = |why: &str| {
         if std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
             eprintln!("coverage_issue_text: not rendered: {why}");
@@ -1357,10 +1354,14 @@ fn coverage_issue_text(
         return None;
     }
     let mut ws = pwords("Incomplete pattern matching for");
-    ws.push(text(format!("{fname}.")));
+    // `prettyTCM f <> "."`.
+    ws.push(crate::interaction::abs_to_con::pretty_tcm_qname(tc, f, text(fname.clone())).beside(text(".")));
     ws.extend(pwords("Missing cases:"));
     let body = vcat([fsep(ws), nest(2, vcat(cases))]);
-    Some((render(&body), format!("when checking the definition of {fname}")))
+    Some((
+        agda_syntax::common::pretty::render_noted(&body),
+        crate::warning_pretty::definition_context(tc.st, f, &fname),
+    ))
 }
 
 /// The origins `computeNeighbourhood` gives the patterns a split makes
@@ -1449,7 +1450,7 @@ fn warn_exact_split(
 ) {
     use agda_syntax::common::Catchall;
     let context = || -> Box<str> {
-        format!("when checking the definition of {}", tc.st.terms.qname(f).name).into()
+        crate::warning_pretty::definition_context(tc.st, f, &tc.st.terms.qname(f).name.to_string()).into()
     };
     let context = context();
     let noex: Vec<&Clause> = clauses

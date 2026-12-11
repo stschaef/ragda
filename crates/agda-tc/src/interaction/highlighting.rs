@@ -917,7 +917,12 @@ pub fn kind_of_name_to_name_kind(k: KindOfName) -> NameKind {
 }
 
 /// `defnToNameKind` (`TypeChecking/Pretty.hs:339`).
-fn defn_to_name_kind(tc: &Tc<'_>, d: &Defn) -> NameKind {
+pub(crate) fn defn_to_name_kind(tc: &Tc<'_>, d: &Defn) -> NameKind {
+    defn_to_name_kind_st(tc.st, d)
+}
+
+/// [`defn_to_name_kind`] on a state.
+pub(crate) fn defn_to_name_kind_st(st: &crate::monad::state::TCState, d: &Defn) -> NameKind {
     match d {
         Defn::Axiom { .. } | Defn::DataOrRecSig { .. } => NameKind::Postulate,
         Defn::GeneralizableVar { .. } => NameKind::Generalizable,
@@ -934,7 +939,7 @@ fn defn_to_name_kind(tc: &Tc<'_>, d: &Defn) -> NameKind {
         Defn::Datatype(_) => NameKind::Datatype,
         Defn::Record(_) => NameKind::Record,
         Defn::Constructor(c) => {
-            NameKind::Constructor(tc.st.terms.con_head(c.src_con).inductive)
+            NameKind::Constructor(st.terms.con_head(c.src_con).inductive)
         }
         // `SIZEUNIV` is a `FunctionDefn` upstream (`bindBuiltinNoDef`'s
         // `def fun | b == builtinSizeUniv`), which this port carries as a

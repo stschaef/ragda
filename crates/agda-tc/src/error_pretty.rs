@@ -37,7 +37,7 @@
 use std::rc::Rc;
 
 use agda_syntax::abstract_syntax::{self as a, name::Name as AName};
-use agda_syntax::common::pretty::{empty, fsep, nest, pwords, render, sep, text, vcat, Doc, Pretty};
+use agda_syntax::common::pretty::{empty, fsep, nest, pwords, render, render_noted, sep, text, vcat, Doc, Pretty};
 use agda_syntax::common::Hiding;
 use agda_syntax::scope::base::ScopeInfo;
 use rustc_hash::FxHashMap;
@@ -1153,7 +1153,7 @@ fn render_with(
     let (frame, range) =
         call_frame(st, recs, d.call.as_ref(), frame_ty, frame_terms.as_ref(), conversion, opts, &mut ps)?;
     one_spelling(&ps)?;
-    Ok((render(&vcat([body, frame])), range))
+    Ok((render_noted(&vcat([body, frame])), range))
 }
 
 /// ```haskell
@@ -1183,6 +1183,7 @@ fn mismatched_projections(
         opts.unicode,
         &mut ps.concrete_names,
     );
+    a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
     let mut name = |q: crate::syntax_internal::QNameId| -> R<Doc> {
         let x = st.terms.qname(q).clone();
         let c = ni(
@@ -1276,6 +1277,7 @@ pub fn clause_frame(
             opts.unicode,
             &mut ps.concrete_names,
         );
+        a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
         if opts.print_pattern_synonyms {
         a2c.set_pattern_syns(&st.pattern_syns);
     }
@@ -1296,7 +1298,7 @@ pub fn clause_frame(
     ws.push(dcl);
     ws.extend(pwords("has type"));
     ws.push(dt);
-    Ok(render(&fsep(ws)))
+    Ok(render_noted(&fsep(ws)))
 }
 
 /// `CheckLHS lhs` (`Pretty/Call.hs:58`), printed in the closure the call was
@@ -1323,7 +1325,7 @@ pub fn lhs_frame(
     let mut ps = PrintState::default();
     let d = lhs_frame_doc(st, top_module, site, lhs, opts, &mut ps)?;
     one_spelling(&ps)?;
-    Ok(render(&d))
+    Ok(render_noted(&d))
 }
 
 /// [`lhs_frame`]'s document, printed with `ps`.
@@ -1344,6 +1346,7 @@ fn lhs_frame_doc(
             opts.unicode,
             &mut ps.concrete_names,
         );
+        a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
         if opts.print_pattern_synonyms {
         a2c.set_pattern_syns(&st.pattern_syns);
     }
@@ -1867,6 +1870,7 @@ fn a2c_with(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState
         opts.unicode,
         &mut ps.concrete_names,
     );
+    a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
     if opts.print_pattern_synonyms {
         a2c.set_pattern_syns(&st.pattern_syns);
     }
@@ -2299,9 +2303,10 @@ fn meta_id_doc(st: &TCState, m: agda_syntax::common::MetaId) -> R<Doc> {
     Ok(text(crate::interaction::abs_to_con::named_meta(st.meta_suggestion(m), m.id.saturating_sub(base))))
 }
 
-/// `prettyTCM q` for a defined name (`Pretty.hs:330`):
-/// `pretty <$> abstractToConcrete_ q`, which is `lookupQName
-/// AmbiguousConProjs` (`AbstractToConcrete.hs:758`), at `env`.
+/// `prettyTCM q` for a defined name (`Pretty.hs:330`): `definedAt
+/// (nameBindingSite q) . hlNameKind nk . pretty <$> abstractToConcrete_ q`,
+/// the last `lookupQName AmbiguousConProjs` (`AbstractToConcrete.hs:758`),
+/// at `env`.
 fn qname_doc(
     st: &TCState,
     env: &SiteEnv,
@@ -2316,12 +2321,13 @@ fn qname_doc(
         opts.unicode,
         &mut ps.concrete_names,
     );
+    a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
     let x = st.terms.qname(q).clone();
     let c = ni(
         a2c.lookup_qname(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &x),
         "abstractToConcrete of a definition's name",
     )?;
-    Ok(c.pretty())
+    Ok(crate::interaction::abs_to_con::pretty_tcm_qname_st(st, q, c.pretty()))
 }
 
 /// Does `e` contain a lambda the scope checker inserted (an operator section
@@ -2410,7 +2416,7 @@ pub fn expr_frame(
     ws.push(de);
     ws.extend(pwords("has type"));
     ws.push(dt);
-    Ok(render(&fsep(ws)))
+    Ok(render_noted(&fsep(ws)))
 }
 
 /// `prettyTCM v` for each of `ts`, for a warning raised at `site`, whose
@@ -2430,6 +2436,18 @@ pub fn terms_at(
     ts: &[TermId],
     opts: PrintOptions,
 ) -> Result<Vec<String>, &'static str> {
+    Ok(terms_at_docs(st, top_module, site, binders, ts, opts)?.iter().map(render).collect())
+}
+
+/// [`terms_at`], the documents.
+pub fn terms_at_docs(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    binders: u32,
+    ts: &[TermId],
+    opts: PrintOptions,
+) -> Result<Vec<Doc>, &'static str> {
     printing_as_checked(st, opts)?;
     let mut ps = PrintState::default();
     let env = site_env(st, top_module, site, binders, &mut ps)?;
@@ -2439,7 +2457,7 @@ pub fn terms_at(
         if metas && !metas_numbered(st) {
             return Err("a metavariable in a term");
         }
-        out.push(render(&pretty_term(st, &env, opts, &mut ps, t)?));
+        out.push(pretty_term(st, &env, opts, &mut ps, t)?);
     }
     one_spelling(&ps)?;
     Ok(out)
@@ -2476,7 +2494,7 @@ pub fn primitive_frame(
     ws.push(text(x));
     ws.extend(pwords("is"));
     ws.push(de);
-    Ok(render(&fsep(ws)))
+    Ok(render_noted(&fsep(ws)))
 }
 
 /// `prettyTCM (IsType_ e)` (`Pretty/Call.hs:76`), for a warning raised where
@@ -2513,6 +2531,7 @@ pub fn binding_in_is_type_frame(
             opts.unicode,
             &mut ps.concrete_names,
         );
+        a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
         if opts.print_pattern_synonyms {
         a2c.set_pattern_syns(&st.pattern_syns);
     }
@@ -2525,5 +2544,5 @@ pub fn binding_in_is_type_frame(
     let mut ws = pwords("when checking that the expression");
     ws.push(de);
     ws.extend(pwords("is a type"));
-    Ok((db, render(&fsep(ws))))
+    Ok((db, render_noted(&fsep(ws))))
 }

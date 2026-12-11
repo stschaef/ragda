@@ -1722,6 +1722,256 @@ impl AnnText {
     }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Noted message bodies                                                       */
+/* -------------------------------------------------------------------------- */
+
+// Upstream keeps a diagnostic as a `Doc` until the frontend encodes it
+// (`tcWarningDoc`, `prettyError`), so the info buffer gets the regions of
+// every name and symbol in it.  This port hands most diagnostics on as text
+// (`agda_tc` renders them, `agda_cli` assembles and sorts them, an interface
+// stores them).  So the bodies rendered from a document are *noted* here,
+// text to regions, and the Emacs encoder gives a body the regions noted for
+// its text ([`annotate_noted`]).  A text noted twice with different regions
+// is ambiguous and gets none.
+
+/// [`Aspect`] without its `Rc`, so that a note can cross the checker's
+/// worker threads.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum NotedAspect {
+    Comment,
+    Keyword,
+    String,
+    Number,
+    Hole,
+    Symbol,
+    PrimitiveType,
+    Name(Option<crate::common::aspect::NameKind>, bool),
+    Pragma,
+    Background,
+    Markup,
+    URL(String),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct NotedAspects {
+    aspect: Option<NotedAspect>,
+    other_aspects: BTreeSet<crate::common::aspect::OtherAspect>,
+    note: String,
+    definition_site: Option<crate::common::aspect::DefinitionSite>,
+    token_based: crate::common::aspect::TokenBased,
+}
+
+impl NotedAspects {
+    fn of(a: &Aspects) -> NotedAspects {
+        NotedAspects {
+            aspect: a.aspect.as_ref().map(|x| match x {
+                Aspect::Comment => NotedAspect::Comment,
+                Aspect::Keyword => NotedAspect::Keyword,
+                Aspect::String => NotedAspect::String,
+                Aspect::Number => NotedAspect::Number,
+                Aspect::Hole => NotedAspect::Hole,
+                Aspect::Symbol => NotedAspect::Symbol,
+                Aspect::PrimitiveType => NotedAspect::PrimitiveType,
+                Aspect::Name(k, b) => NotedAspect::Name(*k, *b),
+                Aspect::Pragma => NotedAspect::Pragma,
+                Aspect::Background => NotedAspect::Background,
+                Aspect::Markup => NotedAspect::Markup,
+                Aspect::URL(u) => NotedAspect::URL(u.to_string()),
+            }),
+            other_aspects: a.other_aspects.clone(),
+            note: a.note.clone(),
+            definition_site: a.definition_site.clone(),
+            token_based: a.token_based,
+        }
+    }
+
+    fn get(&self) -> Aspects {
+        Aspects {
+            aspect: self.aspect.as_ref().map(|x| match x {
+                NotedAspect::Comment => Aspect::Comment,
+                NotedAspect::Keyword => Aspect::Keyword,
+                NotedAspect::String => Aspect::String,
+                NotedAspect::Number => Aspect::Number,
+                NotedAspect::Hole => Aspect::Hole,
+                NotedAspect::Symbol => Aspect::Symbol,
+                NotedAspect::PrimitiveType => Aspect::PrimitiveType,
+                NotedAspect::Name(k, b) => Aspect::Name(*k, *b),
+                NotedAspect::Pragma => Aspect::Pragma,
+                NotedAspect::Background => Aspect::Background,
+                NotedAspect::Markup => Aspect::Markup,
+                NotedAspect::URL(u) => Aspect::URL(Rc::from(u.as_str())),
+            }),
+            other_aspects: self.other_aspects.clone(),
+            note: self.note.clone(),
+            definition_site: self.definition_site.clone(),
+            token_based: self.token_based,
+        }
+    }
+}
+
+/// `None`: noted with different regions.
+type Noted = Option<Vec<(usize, usize, NotedAspects)>>;
+
+#[derive(Default)]
+struct NoteBook {
+    texts: std::collections::HashMap<String, Noted>,
+    /// The noted texts by their first line, with their number of lines.
+    by_first_line: std::collections::HashMap<String, Vec<(usize, String)>>,
+}
+
+fn noted() -> std::sync::MutexGuard<'static, NoteBook> {
+    static NOTED: std::sync::OnceLock<std::sync::Mutex<NoteBook>> = std::sync::OnceLock::new();
+    NOTED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Note `t`'s regions under its text, for [`annotate_noted`].
+pub fn note_annotations(t: &AnnText) {
+    if t.text.is_empty() {
+        return;
+    }
+    let ann: Vec<_> = t.ann.iter().map(|(a, b, x)| (*a, *b, NotedAspects::of(x))).collect();
+    let mut m = noted();
+    match m.texts.get_mut(&t.text) {
+        None => {
+            m.texts.insert(t.text.clone(), Some(ann));
+            let first = t.text.split('\n').next().unwrap_or("").to_owned();
+            let n = t.text.split('\n').count();
+            m.by_first_line.entry(first).or_default().push((n, t.text.clone()));
+        }
+        Some(old) => {
+            if old.as_ref() != Some(&ann) {
+                *old = None;
+            }
+        }
+    }
+}
+
+/// `render d`, its regions noted ([`note_annotations`]): for a diagnostic's
+/// body, which goes on as text.
+pub fn render_noted(d: &Doc) -> String {
+    let s = render(d);
+    let t = AnnText::of_doc(d);
+    if t.text == s {
+        note_annotations(&t);
+    }
+    s
+}
+
+/// Forget every note: a new load renders its diagnostics afresh, and a name's
+/// site may have moved since.
+pub fn clear_noted() {
+    let mut m = noted();
+    m.texts.clear();
+    m.by_first_line.clear();
+}
+
+/// The regions noted for exactly `s`: `None` if it was not noted, or noted
+/// ambiguously.
+pub fn noted_annotations(s: &str) -> Option<AnnText> {
+    let m = noted();
+    let ann = m.texts.get(s)?.as_ref()?;
+    Some(AnnText {
+        text: s.to_owned(),
+        ann: ann.iter().map(|(a, b, x)| (*a, *b, x.get())).collect(),
+    })
+}
+
+/// `s`, a diagnostic's body, with the regions noted for it: the lines are
+/// covered from the top by the longest runs of lines that were noted
+/// ([`noted_annotations`]), possibly as a whole indented by some spaces (a
+/// `nest` applied to the text); lines no run covers are plain.  `None` when
+/// no line is covered.
+pub fn annotate_noted(s: &str) -> Option<AnnText> {
+    let lines: Vec<&str> = s.split('\n').collect();
+    // `(lines, indentation, text)` of the longest noted run from `i`.
+    let run_at = |i: usize| -> Option<(usize, usize, String)> {
+        let m = noted();
+        let line = lines[i];
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let mut best: Option<(usize, usize, String)> = None;
+        for k in 0..=indent {
+            let Some(cands) = m.by_first_line.get(&line[k..]) else { continue };
+            let pad = " ".repeat(k);
+            for (n, text) in cands {
+                if i + n > lines.len() || best.as_ref().is_some_and(|b| b.0 >= *n) {
+                    continue;
+                }
+                let seg = &lines[i..i + n];
+                if !seg.iter().all(|l| l.is_empty() || l.starts_with(&pad)) {
+                    continue;
+                }
+                let inner: Vec<&str> = seg.iter().map(|l| if l.is_empty() { *l } else { &l[k..] }).collect();
+                if inner.join("\n") == *text && matches!(m.texts.get(text), Some(Some(_))) {
+                    best = Some((*n, k, text.clone()));
+                }
+            }
+        }
+        best
+    };
+    let mut out = AnnText::default();
+    let mut any = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if i > 0 {
+            out.push_str("\n");
+        }
+        match run_at(i).and_then(|(n, k, text)| Some((n, k, noted_annotations(&text)?))) {
+            Some((n, k, t)) => {
+                let t = if k > 0 { indent_ann(&t, k) } else { t };
+                any |= !t.ann.is_empty();
+                out.push(&t);
+                i += n;
+            }
+            None => {
+                out.push_str(lines[i]);
+                i += 1;
+            }
+        }
+    }
+    any.then_some(out)
+}
+
+/// `t` with every non-empty line indented by `k` spaces, its regions moved
+/// along.
+fn indent_ann(t: &AnnText, k: usize) -> AnnText {
+    // The shift of each character offset: `k` per non-empty line started
+    // at or before it.
+    let mut starts: Vec<(usize, usize)> = Vec::new(); // (offset of line start, shift from there on)
+    let mut text = String::new();
+    let mut off = 0usize;
+    let mut shift = 0usize;
+    for (n, l) in t.text.split('\n').enumerate() {
+        if n > 0 {
+            text.push('\n');
+            off += 1;
+        }
+        if !l.is_empty() {
+            shift += k;
+            text.push_str(&" ".repeat(k));
+        }
+        starts.push((off, shift));
+        text.push_str(l);
+        off += l.chars().count();
+    }
+    let at = |p: usize, end: bool| -> usize {
+        // The line `p` is in; an end offset at a line's start belongs to the
+        // line before.
+        let idx = starts
+            .iter()
+            .rposition(|(s, _)| if end { *s < p } else { *s <= p })
+            .unwrap_or(0);
+        p + starts[idx].1
+    };
+    AnnText {
+        text,
+        ann: t.ann.iter().map(|(a, b, x)| (at(*a, false), at(*b, true), x.clone())).collect(),
+    }
+}
+
 impl From<String> for AnnText {
     fn from(s: String) -> AnnText {
         AnnText::plain(s)

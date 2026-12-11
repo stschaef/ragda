@@ -49,6 +49,11 @@ pub struct PrintState {
         FxHashMap<(usize, agda_utils::Symbol), (Rc<crate::rules::VarStack>, AName)>,
     /// [`AbsToCon::def_site_files`] for the interaction printers.
     pub def_site_files: Option<crate::interaction::abs_to_con::DefSiteFiles>,
+    /// [`context_names`]: the binding site of each elaborator name found
+    /// among a printing site's scope locals, for the same variable at a site
+    /// whose scope does not have it (an error's frame), where it is that
+    /// same `Name` upstream, `nameBindingSite` included.
+    pub binding_sites: FxHashMap<NameId, agda_syntax::position::Range>,
 }
 
 impl Default for PrintState {
@@ -58,6 +63,7 @@ impl Default for PrintState {
             binder_names: FxHashMap::default(),
             inserted_binder_names: FxHashMap::default(),
             def_site_files: None,
+            binding_sites: FxHashMap::default(),
             // A name space of its own, disjoint from the scope checker's
             // (`ModuleNameHash::NONE`) and the type checker's
             // (`TC_NAME_SPACE`): a printing name must never compare equal to
@@ -195,7 +201,7 @@ pub fn render_goals_with(
         // part in deciding whether `d`'s `sep` fits on the line.
         let doc = d
             .beside_sp(text("[ at"))
-            .beside_sp(text(range.to_string()))
+            .beside_sp(agda_syntax::common::pretty::Pretty::pretty(&range))
             .beside_sp(text("]"));
         hidden.push(agda_syntax::common::pretty::AnnText::of_doc(&doc));
     }
@@ -590,7 +596,10 @@ pub(crate) fn context_names(
             None
         };
         let x = match local {
-            Some(x) => x,
+            Some(x) => {
+                ps.binding_sites.insert(x.id, x.binding_site.clone());
+                x
+            }
             None => {
                 let s = agda_utils::resolve(*e).to_string();
                 let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
@@ -599,6 +608,9 @@ pub(crate) fn context_names(
                         // The elaborator's own name for this variable, which
                         // a scope local of the same id would also carry.
                         x.id = id;
+                        if let Some(r) = ps.binding_sites.get(&id) {
+                            x.binding_site = r.clone();
+                        }
                     }
                     // `_` is a `NoName`, which is always in scope.
                     Some(None) if s == "_" => {}
@@ -1283,7 +1295,7 @@ pub fn constraints_doc(
     let mut docs = Vec::with_capacity(cs.len());
     for &c in &cs {
         let pids = strip_pids(st, &cs, c);
-        docs.push(constraint_doc(st, c, ConstraintStyle::OutputForm(norm), None, &pids, opts, ps, &iis)?);
+        docs.push(constraint_doc(st, c, ConstraintStyle::OutputForm(norm, false), None, &pids, opts, ps, &iis)?);
     }
     // A constraint woken and parked again can be left in the store in
     // several copies, upstream and here alike, and how many is the wake
@@ -1372,9 +1384,9 @@ pub fn interaction_meta_boundaries(
         fsep(pwords(
             "Interaction meta(s) at the following location(s) have unsolved boundary constraints:",
         )),
-        nest(2, vcat(ranges.iter().map(|x| text(x.to_string())).collect::<Vec<Doc>>())),
+        nest(2, vcat(ranges.iter().map(agda_syntax::common::pretty::Pretty::pretty).collect::<Vec<Doc>>())),
     ]);
-    Ok(Some((r, render(&doc))))
+    Ok(Some((r, agda_syntax::common::pretty::render_noted(&doc))))
 }
 
 /// The `UnsolvedConstraints` warning of a load, as the goal buffer's
@@ -1515,7 +1527,7 @@ pub fn render_unsolved_constraints(
     }
     if docs.is_empty() {
         let d = fsep(pwords("Unsolved constraints"));
-        return Ok(Some((warning_range, format!("{header}\n{}", render(&d)))));
+        return Ok(Some((warning_range, format!("{header}\n{}", agda_syntax::common::pretty::render_noted(&d)))));
     }
     // `List.nub pcs`.
     let mut seen: Vec<String> = Vec::new();
@@ -1528,7 +1540,7 @@ pub fn render_unsolved_constraints(
         }
     }
     let d = vcat([fsep(pwords("Failed to solve the following constraints:")), nest(2, vcat(kept))]);
-    Ok(Some((warning_range, format!("{header}\n{}", render(&d)))))
+    Ok(Some((warning_range, format!("{header}\n{}", agda_syntax::common::pretty::render_noted(&d)))))
 }
 
 /// How [`constraint_doc`] prints a constraint.
@@ -1543,7 +1555,22 @@ pub enum ConstraintStyle {
     /// constraint `normalForm norm`ed, reified (`instance Reify
     /// Constraint`), converted to concrete syntax in its closure and printed
     /// by `instance Pretty (OutputConstraint a b)` (`BasicOps.hs:536`).
-    OutputForm(Rewrite),
+    ///
+    /// The flag is whether the constraint was `instantiateBlockingFull`ed
+    /// first, as `getConstraintsMentioning` does (`BasicOps.hs:659`) and
+    /// `getConstraints` (`Cmd_constraints`) does not.
+    OutputForm(Rewrite, bool),
+}
+
+impl ConstraintStyle {
+    /// Whether the constraint's terms are instantiated under
+    /// `stInstantiateBlocking`.
+    fn blocking(self) -> bool {
+        match self {
+            ConstraintStyle::Warning => true,
+            ConstraintStyle::OutputForm(_, b) => b,
+        }
+    }
 }
 
 /// `prettyTCM (x :: MetaId)`: `NamedMeta` of its suggestion.
@@ -1673,7 +1700,7 @@ pub fn constraint_doc(
     // `sep [blockedOn unblock, prPids pids]`.
     let blocked = blocker_doc(st, &pc.unblocker, &meta_doc, pids)?;
     let mut env = constraint_env(st, c, ps, iis)?;
-    if let (Some(m), ConstraintStyle::OutputForm(norm)) = (head_meta, style) {
+    if let (Some(m), ConstraintStyle::OutputForm(norm, _)) = (head_meta, style) {
         if let Some(es) = has_head_meta(st, &env, &pc.constraint.value, m, norm)? {
             env = unify_elims_meta_env(st, &env, m, &es, ps, iis)?;
         }
@@ -1682,7 +1709,11 @@ pub fn constraint_doc(
     let pt = |st: &mut TCState, ps: &mut PrintState, v: crate::syntax_internal::TermId| -> TCM<Doc> {
         let mut tc = Tc::new(st);
         let v = with_meta_info(&mut tc, &env, |tc| {
-            crate::meta_vars::instantiate_full::instantiate_full(tc, v)
+            if style.blocking() {
+                crate::meta_vars::instantiate_full::instantiate_blocking_full(tc, v)
+            } else {
+                crate::meta_vars::instantiate_full::instantiate_full(tc, v)
+            }
         })?;
         let mut ms = Vec::new();
         crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
@@ -1698,12 +1729,12 @@ pub fn constraint_doc(
         // then `normalForm norm c`.
         let v = match style {
             ConstraintStyle::Warning => v,
-            ConstraintStyle::OutputForm(norm) => with_meta_info(&mut tc, &env, |tc| normal_form(tc, norm, v))?,
+            ConstraintStyle::OutputForm(norm, _) => with_meta_info(&mut tc, &env, |tc| normal_form(tc, norm, v))?,
         };
         let e = reify_term_in_meta(&mut tc, &env, opts, ps, v)?;
         Ok(a2c_in_meta(st, &env, opts, ps, &e)?.pretty())
     };
-    let output_form = matches!(style, ConstraintStyle::OutputForm(_));
+    let output_form = matches!(style, ConstraintStyle::OutputForm(..));
     let cmp_doc = |cmp: crate::monad::base::Comparison| match cmp {
         crate::monad::base::Comparison::CmpEq => text("="),
         crate::monad::base::Comparison::CmpLeq => text("=<"),
@@ -1927,8 +1958,9 @@ pub fn constraint_doc(
                 return Err(ni("printing a tactic constraint in the goal buffer"));
             }
             let mut tc = Tc::new(st);
+            // `prettyConstraint`'s `stInstantiateBlocking`.
             let v = with_meta_info(&mut tc, &env, |tc| {
-                crate::meta_vars::instantiate_full::instantiate_full(tc, tac.get())
+                crate::meta_vars::instantiate_full::instantiate_blocking_full(tc, tac.get())
             })?;
             let mut ms = Vec::new();
             crate::meta_vars::all_metas_in(&mut tc, v, &mut ms);
@@ -2003,7 +2035,7 @@ pub fn constraint_doc(
     if !matches!(r, agda_syntax::position::Range::None) {
         d = d.above(nest(
             4,
-            text("[ at").beside_sp(text(r.to_string())).beside_sp(text("]")),
+            text("[ at").beside_sp(agda_syntax::common::pretty::Pretty::pretty(&r)).beside_sp(text("]")),
         ));
     }
     Ok(d)

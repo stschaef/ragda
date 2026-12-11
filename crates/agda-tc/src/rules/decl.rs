@@ -2222,7 +2222,8 @@ fn termination_issue_text(
             debug("a function name not in scope");
             return None;
         };
-        fdocs.push(text(n));
+        // `prettyTCM . dropTopLevel`.
+        fdocs.push(crate::interaction::abs_to_con::pretty_tcm_qname(tc, f, text(n)));
     }
     let calls: Vec<crate::termination::term_check::CallInfoData> =
         errs2.iter().flat_map(|e| e.calls.iter().copied()).collect();
@@ -2230,7 +2231,7 @@ fn termination_issue_text(
         Some((r.file(), r.start()?.pos, r.end()?.pos))
     };
     let top = tc.st.printing.top_module;
-    let mut located: Vec<((u32, u32), Range, String)> = Vec::with_capacity(calls.len());
+    let mut located: Vec<((u32, u32), Range, Doc)> = Vec::with_capacity(calls.len());
     for c in &calls {
         let Some(rec) = c.call.checked_sub(1).and_then(|i| recs.get(i as usize)) else {
             debug("a call with no record");
@@ -2265,7 +2266,7 @@ fn termination_issue_text(
         let mut site = tc.add_context_tele(&rec.tel, |tc| crate::error_pretty::current_site(tc));
         site.module = Some(gm);
         let n = rec.tel.len() as u32;
-        let printed = match crate::error_pretty::terms_at(tc.st, top, &site, n, &[rec.term], opts) {
+        let printed = match crate::error_pretty::terms_at_docs(tc.st, top, &site, n, &[rec.term], opts) {
             Ok(mut v) if v.len() == 1 => v.pop().expect("one term"),
             Ok(_) => {
                 debug("not one printed term");
@@ -2276,7 +2277,7 @@ fn termination_issue_text(
                 return None;
             }
         };
-        if printed.contains('\n') {
+        if render(&printed).contains('\n') {
             debug("a call printed on several lines");
             return None;
         }
@@ -2286,25 +2287,28 @@ fn termination_issue_text(
     // for two different terms (a call this port inserted that upstream
     // ranges elsewhere): not printed.
     for (i, (p, _, s)) in located.iter().enumerate() {
-        if located[..i].iter().any(|(p2, _, s2)| p2 == p && s2 != s) {
+        if located[..i].iter().any(|(p2, _, s2)| p2 == p && render(s2) != render(s)) {
             debug("two different calls at one place");
             return None;
         }
     }
     // `List.sortOn getRange calls`, stable.
     located.sort_by_key(|(p, _, _)| *p);
-    let mut docs: Vec<String> = Vec::with_capacity(located.len());
+    // `prettyTCM (CallInfo _ call)`: `prettyTCM call $$ nest 2 ("(at" <+>
+    // prettyTCM r <> ")")`.
+    let mut docs: Vec<(String, Doc)> = Vec::with_capacity(located.len());
     for (_, r, s) in &located {
-        let d: Doc = vcat([text(s.clone()), nest(2, text(format!("(at {r})")))]);
-        let d = render(&d);
+        let at = text("(at").beside_sp(agda_syntax::common::pretty::Pretty::pretty(r)).beside(text(")"));
+        let d: Doc = vcat([s.clone(), nest(2, at)]);
+        let k = render(&d);
         // `List.nub`.
-        if !docs.contains(&d) {
-            docs.push(d);
+        if !docs.iter().any(|(k2, _)| *k2 == k) {
+            docs.push((k, d));
         }
     }
     let plural = |n: usize, w: &str| if n == 1 { w.to_string() } else { format!("{w}s") };
     let mut head = pwords("Termination checking failed for the following");
-    head.push(text(format!("{}:", plural(fs.len(), "function"))));
+    head.push(text(plural(fs.len(), "function")).beside(agda_syntax::common::pretty::colon()));
     let mut body: Vec<Doc> = vec![fsep(head)];
     // `fwords hint`; `fwords ""` is `empty`, which `vcat` drops.
     if let Some(h) = &hint {
@@ -2314,14 +2318,14 @@ fn termination_issue_text(
     if !fdocs.is_empty() {
         body.push(nest(2, fsep(fdocs)));
     }
-    body.push(fsep(vec![text("Problematic"), text(format!("{}:", plural(calls.len(), "call")))]));
-    body.push(nest(2, vcat(docs.iter().map(|d| vcat(d.lines().map(|l| text(l.to_string())).collect::<Vec<_>>())))));
+    body.push(fsep(vec![text("Problematic"), text(plural(calls.len(), "call")).beside(agda_syntax::common::pretty::colon())]));
+    body.push(nest(2, vcat(docs.into_iter().map(|(_, d)| d).collect::<Vec<_>>())));
     // `terminationErrorHighlighting`'s ranges: `nameBindingSite` of each of
     // `fs`, then `getRange` of every call (not `nub`bed).
     let mut sites: Vec<Range> =
         fs.iter().map(|&f| tc.st.terms.qname(f).name.binding_site.clone()).collect();
     sites.extend(located.iter().map(|(_, r, _)| r.clone()));
-    Some((render(&vcat(body)), sites))
+    Some((agda_syntax::common::pretty::render_noted(&vcat(body)), sites))
 }
 
 /* -------------------------------------------------------------------------- */

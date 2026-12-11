@@ -101,6 +101,29 @@ pub fn qname_in_scope(tc: &Tc<'_>, scope: &ScopeInfo, q: QNameId) -> Option<Stri
     None
 }
 
+/// `fsep $ pwords "when checking the definition of" ++ [prettyTCM f]`
+/// (`Pretty/Call.hs`, `CheckFunDefCall`, `CheckRecDef`, `CheckDataDef`),
+/// `f` spelled `printed`: the text as this port has always printed it, its
+/// regions noted ([`agda_syntax::common::pretty::note_annotations`]) when
+/// the document lays out to that text.
+pub fn definition_context(st: &crate::monad::state::TCState, f: QNameId, printed: &str) -> String {
+    let s = format!("when checking the definition of {printed}");
+    let mut ws = pwords("when checking the definition of");
+    ws.push(crate::interaction::abs_to_con::pretty_tcm_qname_st(st, f, text(printed)));
+    let t = agda_syntax::common::pretty::AnnText::of_doc(&fsep(ws));
+    if t.text == s {
+        agda_syntax::common::pretty::note_annotations(&t);
+    }
+    s
+}
+
+/// `prettyTCM q` (`instance PrettyTCM QName`) of a name spelled as
+/// [`qname_in_scope`] spells it.
+pub fn qname_doc_in_scope(tc: &Tc<'_>, scope: &ScopeInfo, q: QNameId) -> Option<Doc> {
+    let n = qname_in_scope(tc, scope, q)?;
+    Some(crate::interaction::abs_to_con::pretty_tcm_qname(tc, q, text(n)))
+}
+
 /// `explainStep` (`Unify/LeftInverse.hs:476`).
 fn explain_step(tc: &Tc<'_>, scope: &ScopeInfo, s: StepWhy) -> Option<Doc> {
     Some(match s {
@@ -198,7 +221,7 @@ pub(crate) fn unsupported_indexed_match(tc: &mut Tc<'_>, why: &NoLeftInv) {
             render(&fsep(ws)),
             render(&text("Reason:").beside_sp(reason))
         );
-        Some((message, format!("when checking the definition of {fname}")))
+        Some((message, definition_context(tc.st, f, &fname)))
     });
     let w = match rendered {
         Some((message, context)) => TCWarning {
@@ -754,8 +777,8 @@ fn declaration_frame(tc: &Tc<'_>, scope: &ScopeInfo) -> Option<Option<String>> {
             Call::InferVar | Call::InferDef(_) | Call::SetRange | Call::Range => {}
             Call::CheckRecDef(x) | Call::CheckDataDef(x) => {
                 let mut ws = pwords("when checking the definition of");
-                ws.push(text(qname_in_scope(tc, scope, x)?));
-                return Some(Some(render(&fsep(ws))));
+                ws.push(qname_doc_in_scope(tc, scope, x)?);
+                return Some(Some(agda_syntax::common::pretty::render_noted(&fsep(ws))));
             }
             Call::CheckConstructor(c) => {
                 let d = match &tc.st.definition(tc.st.def_id(c)?)?.the_def {
@@ -763,10 +786,10 @@ fn declaration_frame(tc: &Tc<'_>, scope: &ScopeInfo) -> Option<Option<String>> {
                     _ => return None,
                 };
                 let mut ws = pwords("when checking the constructor");
-                ws.push(text(qname_in_scope(tc, scope, c)?));
+                ws.push(qname_doc_in_scope(tc, scope, c)?);
                 ws.extend(pwords("in the declaration of"));
-                ws.push(text(qname_in_scope(tc, scope, d)?));
-                return Some(Some(render(&fsep(ws))));
+                ws.push(qname_doc_in_scope(tc, scope, d)?);
+                return Some(Some(agda_syntax::common::pretty::render_noted(&fsep(ws))));
             }
             _ => return None,
         }
@@ -903,8 +926,9 @@ pub fn not_strictly_positive(
     use crate::positivity::occurrence::Step;
     use crate::positivity::warnings::WOccursWhere;
     let scope = printing_scope(tc, "NotStrictlyPositive")?;
+    // `prettyTCM q`.
     let name = |q: QNameId| {
-        let n = qname_in_scope(tc, &scope, q).map(text);
+        let n = qname_doc_in_scope(tc, &scope, q);
         if n.is_none() {
             debug(&format!("NotStrictlyPositive: {} has no spelling in scope", tc.st.terms.qname(q)));
         }
@@ -935,7 +959,8 @@ pub fn not_strictly_positive(
             Step::UnderInf => words("under", vec![name(inf?)?]),
             Step::VarArg(i, p) => {
                 let mut out = pwords("in an argument of a bound variable at position");
-                out.push(text(i.to_string()));
+                // `prettyTCM i`, a `Nat`.
+                out.push(agda_syntax::common::pretty::hl_number(text(i.to_string())));
                 out.extend(pwords("which uses its argument with polarity"));
                 out.push(p.pretty());
                 out
@@ -1016,5 +1041,5 @@ pub fn not_strictly_positive(
     let mut parts = vec![name(d)?];
     parts.extend(pwords("is not strictly positive, because it occurs"));
     parts.push(doc);
-    Some(render(&fsep(parts)))
+    Some(agda_syntax::common::pretty::render_noted(&fsep(parts)))
 }
