@@ -1231,6 +1231,7 @@ mod tests {
             agda: Default::default(),
             ragda: Default::default(),
             backends: Default::default(),
+            html: Default::default(),
         };
         inv.ragda.option_words = words.iter().map(|s| (*s).to_owned()).collect();
         inv

@@ -1641,11 +1641,38 @@ impl<'t, 'a> Hiliter<'t, 'a> {
                     self.module_paths.push((module.clone(), p));
                 }
             }
+            // Andreas, 2017-06-16, Issue #2604: symbolic anchors, of the
+            // form `LocalModule.NestedModule.identifier`: the qualifiers
+            // less the top-level module's own parts, which the HTML file
+            // name already says.  None for a bound variable or the like
+            // (`isLocalAspect`; if in doubt, local), nor for a name under
+            // an anonymous module, whose anchor would not be unique.
+            let qualifiers = xs.get(module.parts.len()..).unwrap_or(&[]);
+            let local = match &aspects.aspect {
+                Some(agda_syntax::common::aspect::Aspect::Name(Some(k), _)) => matches!(
+                    k,
+                    NameKind::Bound | NameKind::Generalizable | NameKind::Argument
+                ),
+                _ => true,
+            };
+            use agda_syntax::concrete::name::IsNoName as _;
+            let anchor = if local || x.is_no_name() || qualifiers.iter().any(|q| q.is_underscore()) {
+                None
+            } else {
+                // `prettyShow $ foldr C.Qual (C.QName x) qualifiers`.
+                let mut s = String::new();
+                for q in qualifiers {
+                    s.push_str(&q.to_string());
+                    s.push('.');
+                }
+                s.push_str(&x.to_string());
+                Some(s)
+            };
             Some(DefinitionSite {
                 module,
                 pos: start.pos,
                 here: *r == x.range(),
-                anchor: None,
+                anchor,
             })
         });
         // `frFile`: the fixity declaration, with a definition site that is

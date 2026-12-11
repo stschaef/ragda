@@ -50,7 +50,9 @@
 //! * `Cmd_autoOne`, `Cmd_autoAll` without a loaded module — Mimer
 //!   (`agda_tc::interaction::mimer`) runs against one, and refuses what it
 //!   cannot reproduce.
-//! * `Cmd_compile`, `Cmd_backend_top`, `Cmd_backend_hole` — the backends.
+//! * `Cmd_compile`, `Cmd_backend_top`, `Cmd_backend_hole` — the backends,
+//!   all but `Cmd_compile HTML`, which runs through
+//!   [`FileLoader::compile`] after the load.
 //! * `Cmd_load_highlighting_info` when the loader cannot tell what upstream's
 //!   `stVisitedModules` holds for the file, or cannot get a visited module's
 //!   `iHighlighting` ([`FileLoader::stored_highlighting`],
@@ -69,7 +71,7 @@
 //!   [`crate::interaction::agda_top`].
 
 use crate::interaction::base::{
-    CommandState, CurrentFile, HighlightingLevel, HighlightingMethod, Interaction,
+    CommandState, CompilerBackend, CurrentFile, HighlightingLevel, HighlightingMethod, Interaction,
     ModuleToSource, Remove, IOTCM,
 };
 use crate::interaction::highlighting::generate::token_highlighting;
@@ -227,19 +229,22 @@ pub struct Replayed {
 /// |---|---|---|
 /// | `Cmd_load` | `interpret $ Cmd_metas AsIs` | `*All Goals*` (or `*All Done*`) |
 /// | `Cmd_load_no_metas` | `raiseNonFatalErrors` + an assertion | nothing |
-/// | `Cmd_compile` | the backend | not ported |
+/// | `Cmd_compile` | `callBackend`, then `Info_CompilationOk` | `*Compilation result*` |
 ///
-/// This is an enum rather than a closure because those are the only two
-/// shapes this crate can produce: the third needs a backend, and a closure
-/// parameter would suggest there is a fourth.  The variants are consumed in
-/// [`Session::cmd_load`]'s `LoadResult::Checked` arm and nowhere else — a
-/// failing load runs no continuation upstream either.
+/// This is an enum rather than a closure because those are the only three
+/// shapes this crate can produce, and the third runs its backend through
+/// [`FileLoader::compile`], which only the HTML backend's loader answers.
+/// The variants are consumed in [`Session::cmd_load`]'s `LoadResult::Checked`
+/// arm and nowhere else — a failing load runs no continuation upstream
+/// either.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum AfterLoad {
     /// `Cmd_load`: `interpret $ Cmd_metas AsIs`.
     ShowGoals,
     /// `Cmd_load_no_metas`: nothing an unsupported-free path can observe.
     Nothing,
+    /// `Cmd_compile backend file argv`'s continuation.
+    Compile(CompilerBackend),
 }
 
 /// How a [`Interaction::Cmd_load`] reaches the front end.
@@ -301,6 +306,20 @@ pub trait FileLoader {
     /// loader that does not track them answers [`StoredHighlighting::Unknown`].
     fn stored_highlighting(&mut self, _file: &str) -> StoredHighlighting {
         StoredHighlighting::Unknown("this loader does not record the modules a load visits".to_owned())
+    }
+
+    /// `callBackend (getBackendName backend) isMain checkResult` for the
+    /// module the last [`FileLoader::load`] of `file` (with `argv`) checked.
+    /// `Ok` is the `Resp_RunningInfo debugLevel message`s the backend
+    /// logged, in order; `Err` is why it could not run, in which case it
+    /// wrote nothing.
+    fn compile(
+        &mut self,
+        backend: CompilerBackend,
+        _file: &str,
+        _argv: &[String],
+    ) -> Result<Vec<(i32, String)>, String> {
+        Err(format!("this loader runs no {backend} backend"))
     }
 }
 
@@ -1550,6 +1569,36 @@ impl Session {
                     // No `display_info` at all: `Cmd_load_no_metas` answers a
                     // clean load with the status line and nothing else.
                     AfterLoad::Nothing => {}
+                    // `interpret (Cmd_compile backend file argv)`'s
+                    // continuation (`InteractionTop.hs:498-504`): with no
+                    // error warning (`crWarnings`), `callBackend`, whose
+                    // `reportS` lines are running info, then
+                    // `display_info . Info_CompilationOk backend =<<
+                    // getWarningsAndNonFatalErrors`.  An error warning would
+                    // be `Info_CompilationError`, which is not rendered here.
+                    AfterLoad::Compile(backend) => {
+                        if !self.state.checked {
+                            out.extend(self.refuse_compile(
+                                "the load left an error warning, which Cmd_compile reports as \
+                                 Info_CompilationError; that is not rendered here"
+                                    .to_owned(),
+                            ));
+                            return out;
+                        }
+                        match loader.compile(backend, file, argv) {
+                            Ok(logs) => {
+                                out.extend(
+                                    logs.into_iter().map(|(level, msg)| Response::Resp_RunningInfo(level, msg.into())),
+                                );
+                                out.extend(self.display_info(DisplayInfo::Info_CompilationOk(
+                                    backend,
+                                    warnings,
+                                    Vec::new(),
+                                )));
+                            }
+                            Err(detail) => out.extend(self.refuse_compile(detail)),
+                        }
+                    }
                 }
                 return out;
             }
@@ -1571,9 +1620,20 @@ impl Session {
                 // `raiseNonFatalErrors`, which raises the unsolved metas as
                 // an error this port does not render; refuse rather than
                 // print a different one.
-                if after != AfterLoad::Nothing {
+                if after == AfterLoad::ShowGoals {
                     self.loaded = loaded;
                     self.pragma_status = self.loaded.as_ref().and_then(|l| l.0.pragma_status());
+                }
+                // `Cmd_compile` loads with `allowUnsolved = False` (but for
+                // the LaTeX backends), so upstream's load fails on the
+                // unsolved metas with an error that is not rendered here.
+                if let AfterLoad::Compile(_) = after {
+                    out.extend(self.refuse_compile(
+                        "the module has unsolved goals, which Cmd_compile's load raises as an \
+                         error that is not rendered here"
+                            .to_owned(),
+                    ));
+                    return out;
                 }
                 if after == AfterLoad::Nothing {
                     Err(
@@ -1830,6 +1890,16 @@ impl Session {
     /// [`Session::handle_err`] for a load this port cannot decide: the
     /// transcript of an error carrying the [`Unimplemented`] message, recorded
     /// as [`Raised::Unimplemented`] so that it is never taken for a verdict.
+    /// [`Session::refuse_load`] for `Cmd_compile`'s backend half.
+    fn refuse_compile(&self, detail: String) -> Vec<Response> {
+        let out = self.handle_err(
+            Unimplemented { command: "Cmd_compile", requires: Requires::Backend, detail: Some(detail) }.message(),
+            None,
+        );
+        self.raised.set(Some(Raised::Unimplemented));
+        out
+    }
+
     fn refuse_load(&self, detail: String) -> Vec<Response> {
         let out = self.handle_err(
             Unimplemented {
@@ -2531,6 +2601,12 @@ impl Session {
             }
             Cmd_autoOne(..) | Cmd_autoAll(..) => unimplemented(Requires::Mimer),
 
+            // `Cmd_compile HTML file argv`: the one backend this port runs
+            // (through [`FileLoader::compile`]).  Every other backend is
+            // refused before anything is loaded.
+            Cmd_compile(b, file, argv) if b.backend_name().as_str() == "HTML" => {
+                Ok(self.cmd_load(file, argv, AfterLoad::Compile(*b), loader))
+            }
             Cmd_compile(..) | Cmd_backend_top(..) | Cmd_backend_hole(..) => {
                 unimplemented(Requires::Backend)
             }

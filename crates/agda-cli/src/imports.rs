@@ -735,11 +735,19 @@ struct Certifying {
 /// As upstream, a set `Agda_datadir` wins even if nothing is there: the
 /// primitive library is then simply not found.
 pub fn primitive_lib_dir() -> PathBuf {
-    let datadir = match std::env::var_os("Agda_datadir") {
+    data_dir().join("lib").join("prim")
+}
+
+/// `getDataDir`, as Cabal's `getDataFileName` reads it: the `Agda_datadir`
+/// environment variable if it is set, and otherwise the data directory
+/// compiled into the binary, `crates/agda-cli/data`.  Besides `lib/prim` it
+/// holds `html/` (`Agda.css`, `highlight-hover.js`), byte copies of the ones
+/// Agda 2.9.0 installs, for the HTML backend (`crate::html`).
+pub fn data_dir() -> PathBuf {
+    match std::env::var_os("Agda_datadir") {
         Some(d) => PathBuf::from(d),
         None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data"),
-    };
-    datadir.join("lib").join("prim")
+    }
 }
 
 /// [`primitive_lib_dir`], unless an include directory the user gave already

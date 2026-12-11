@@ -193,6 +193,43 @@ pub fn take_load_files() -> Option<LoadFiles> {
     LOAD_FILES.with(|c| c.borrow_mut().take())
 }
 
+/// The modules of an interaction load's cone, each with its file and the
+/// names of the modules it imports directly (`iImportedModules`): what
+/// `Agda.Compiler.Common.doCompile` walks.  The main module comes first.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+#[derive(Clone, Debug)]
+pub struct ConeGraph {
+    /// `(dotted name, file, direct imports)`, the main module first.
+    pub modules: Vec<(String, Option<agda_utils::AbsolutePath>, Vec<String>)>,
+}
+
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+thread_local! {
+    /// [`ConeGraph`] of the last interaction load that got as far as type
+    /// checking its cone.  `run` clears it on entry.
+    static CONE_GRAPH: std::cell::RefCell<Option<ConeGraph>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    /// The main module's `optVerbose` after its library flags and its own
+    /// pragmas, as `setInterface` would put it in force for the module
+    /// (`None` inside: the command line's), once the last run read them.
+    /// `run` clears it on entry.
+    static MAIN_VERBOSE: std::cell::RefCell<Option<Option<crate::options::Verbosity>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Take what [`MAIN_VERBOSE`] holds.
+pub fn take_main_verbose() -> Option<Option<crate::options::Verbosity>> {
+    MAIN_VERBOSE.with(|c| c.borrow_mut().take())
+}
+
+/// Take what [`CONE_GRAPH`] holds.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+pub fn take_cone_graph() -> Option<ConeGraph> {
+    CONE_GRAPH.with(|c| c.borrow_mut().take())
+}
+
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 thread_local! {
     /// The main module of the last interaction load that set [`LOAD_FILES`]:
@@ -536,6 +573,9 @@ pub fn run(inv: &Invocation) -> Outcome {
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     LOAD_FILES.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
+    CONE_GRAPH.with(|x| *x.borrow_mut() = None);
+    MAIN_VERBOSE.with(|x| *x.borrow_mut() = None);
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
     MAIN_VISIT.with(|x| *x.borrow_mut() = None);
     #[cfg(all(feature = "scope", feature = "typecheck"))]
     let _ = crate::typecheck::take_highlighting();
@@ -790,6 +830,7 @@ pub fn run(inv: &Invocation) -> Outcome {
         Ok(i) => i,
         Err(o) => return o,
     };
+    MAIN_VERBOSE.with(|v| *v.borrow_mut() = Some(inv.ragda.module_verbose.clone()));
     let inv = &interaction_include_dirs(honour_benign_warning_flags(inv), abs.as_path(), &module);
     // The pragmas' `OptionWarning`s join the one warning set (upstream has a
     // single `stTCWarnings`), so they are reported, ordered and — under
@@ -2029,7 +2070,7 @@ fn replayed_interface(
         parts: agda_syntax::top_level_module_name::parts_from_dotted(s),
         inferred: false,
     };
-    let mut module_paths = vec![(tlm(&m.name.to_string()), agda_utils::AbsolutePath::new(input).ok()?)];
+    let mut module_paths = vec![(tlm(&own_dotted(input, m)), agda_utils::AbsolutePath::new(input).ok()?)];
     for (name, p, _) in &loaded.cone_paths {
         if let Ok(a) = agda_utils::AbsolutePath::new(p) {
             module_paths.push((tlm(name), a));
@@ -2825,7 +2866,7 @@ fn typecheck(
             parts: agda_syntax::top_level_module_name::parts_from_dotted(s),
             inferred: false,
         };
-        let top = tlm(&m.name.to_string());
+        let top = tlm(&own_dotted(input, m));
         let mut file_modules = Vec::new();
         if let Ok(p) = agda_utils::AbsolutePath::new(input) {
             file_modules.push((p, top.clone()));
@@ -2836,6 +2877,15 @@ fn typecheck(
             }
         }
         LOAD_FILES.with(|x| *x.borrow_mut() = Some((top.clone(), file_modules.clone())));
+        CONE_GRAPH.with(|x| {
+            let mut modules = vec![(
+                own_dotted(input, m),
+                agda_utils::AbsolutePath::new(input).ok(),
+                c.own_deps.0.clone(),
+            )];
+            modules.extend(c.imported.iter().map(|i| (i.name.clone(), i.path, i.deps.clone())));
+            *x.borrow_mut() = Some(ConeGraph { modules });
+        });
         MAIN_VISIT.with(|x| {
             *x.borrow_mut() = Some(MainVisit {
                 text_hash: agda_utils::hash::hash_text(source),

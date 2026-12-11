@@ -13,12 +13,14 @@
 //!   specifically — `generateTokenInfo`, which only needs the lexer — is the
 //!   first piece that becomes reachable; see
 //!   [`crate::interaction::interaction_top`].
-//! * `HTML`, `LaTeX`, `Dot`, `Vim` — output backends, not part of the
-//!   editor protocol.
+//! * `LaTeX`, `Dot`, `Vim` — output backends, not part of the editor
+//!   protocol.  `HTML`'s page rendering is [`html`]; the backend that writes
+//!   the pages is `agda-cli`'s.
 
 pub mod common;
 pub mod emacs;
 pub mod generate;
+pub mod html;
 pub mod json;
 pub mod precise;
 pub mod range;
