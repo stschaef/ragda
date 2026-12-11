@@ -337,6 +337,7 @@ pub fn read(
         //    know how to classify.  See [`long_spellings`].
         let (longs, shorts_left) = long_spellings(words);
         // A word that is no option at all: nothing below can classify it.
+        let any_short_left = !shorts_left.is_empty();
         out.dropped.extend(shorts_left);
 
         // 1. Does the option exist, and has it been removed?  This crate's
@@ -407,11 +408,24 @@ pub fn read(
                     // `--erased-quotients`.  `test/Succeed/Quotient.agda`
                     // measured the second half of that.
                     None if !driver_knows(name) => {
-                        return Err(Diagnostic::new(
-                            location(range),
-                            "OptionError",
-                            option_error(&crate::options::unrecognized_message(w)),
-                        ))
+                        // Upstream's `getOptSimple` reports every bad word of
+                        // the pragma in one message ("Unrecognized options:"
+                        // and then the "Option error:" block), reflowed
+                        // together.  The one-word message is that text only
+                        // when no other word of the pragma can be bad: any
+                        // other unknown word, or any `=` argument (which
+                        // GetOpt may reject), and the body is left out.
+                        let lone = longs.iter().filter(|v| *v != w).all(|v| {
+                            let b = v.strip_prefix("--").unwrap_or(v);
+                            !b.contains('=')
+                                && (crate::options::lookup_long(b).is_some() || driver_knows(b))
+                        }) && !any_short_left;
+                        let body = if lone {
+                            option_error(&crate::options::unrecognized_message(w))
+                        } else {
+                            String::new()
+                        };
+                        return Err(Diagnostic::new(location(range), "OptionError", body));
                     }
                     // Known to `agda-driver` and not to us: `parse_pragma_options`
                     // will apply it, but `unhonoured` cannot classify it, so

@@ -121,7 +121,7 @@ fn bool_term(tc: &mut Tc<'_>, b: bool) -> TCM<TermId> {
 /// `toAbstract_` on a reflected term, in the current context.
 fn to_abstract(tc: &mut Tc<'_>, t: &RTerm) -> TCM<agda_syntax::abstract_syntax::Expr> {
     let mut vars = Vars::from_context(tc)?;
-    to_abstract::term(tc, &mut vars, t, 0)
+    to_abstract::leaked_show_all(to_abstract::term(tc, &mut vars, t, 0))
 }
 
 fn reduce_all_defs<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {

@@ -296,7 +296,11 @@ pub enum ScopeError {
     /// every program that reaches it, and `test/Fail` has five goldens
     /// (`QuotePattern`, `QuotePatternAbsurd`, `QuotePatternHidden`,
     /// `QuotePatternLiteral`, `QuotePatternWildcard`) naming these tags.
-    CannotQuote(Range, crate::abstract_syntax::CannotQuote),
+    /// The third field is what upstream's body says the argument is (the
+    /// words after "but here the argument is") where it depends on the
+    /// argument and was worked out at the raise site; `None` there leaves the
+    /// body unprinted.
+    CannotQuote(Range, crate::abstract_syntax::CannotQuote, Option<Box<str>>),
 
     /// A construct this port does not handle yet.
     ///
@@ -677,7 +681,7 @@ impl ScopeError {
             | ScopeError::GeneralizedVarInLetOpenedModule(r, _)
             | ScopeError::DoNotationError(r, _)
             | ScopeError::IdiomBracketError(r, _)
-            | ScopeError::CannotQuote(r, _)
+            | ScopeError::CannotQuote(r, ..)
             | ScopeError::NoBindingForBuiltin(r, _)
             | ScopeError::FileNotFound(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
@@ -774,7 +778,7 @@ impl ScopeError {
             ScopeError::GeneralizedVarInLetOpenedModule(..) => "GeneralizedVarInLetOpenedModule",
             ScopeError::DoNotationError(..) => "DoNotationError",
             ScopeError::IdiomBracketError(..) => "IdiomBracketError",
-            ScopeError::CannotQuote(_, w) => w.error_name(),
+            ScopeError::CannotQuote(_, w, _) => w.error_name(),
             ScopeError::NoBindingForBuiltin(..) => "NoBindingForBuiltin",
             ScopeError::FileNotFound(..) => "FileNotFound",
             ScopeError::Unsupported(..) => "Unsupported",
@@ -947,23 +951,41 @@ impl std::fmt::Display for ScopeError {
             ScopeError::AsPatternInPatternSynonym(_) => {
                 f.write_str("@-patterns are not allowed in pattern synonyms")
             }
-            ScopeError::DotPatternInPatternSynonym(_) => f.write_str(
-                "Dot or equality patterns are not allowed in pattern synonyms. \
-                 Maybe use '_' instead.",
-            ),
+            // `Errors.hs:1089`: `fsep $ pwords "…"`.
+            ScopeError::DotPatternInPatternSynonym(_) => f.write_str(&crate::common::pretty::render_noted(
+                &crate::common::pretty::fwords(
+                    "Dot or equality patterns are not allowed in pattern synonyms. \
+                     Maybe use '_' instead.",
+                ),
+            )),
+            // `Errors.hs:1126`: `fsep $ pwords "Unused variable in pattern
+            // synonym: " ++ [pretty x]`.
             ScopeError::UnusedVariableInPatternSynonym(x) => {
-                write!(f, "Unused variable in pattern synonym: {x}")
+                use crate::common::pretty::{fsep, pwords, render_noted, text};
+                let mut ds = pwords("Unused variable in pattern synonym: ");
+                ds.push(text(x.to_string()));
+                f.write_str(&render_noted(&fsep(ds)))
             }
-            ScopeError::IllegalInstanceVariableInPatternSynonym(x) => write!(
-                f,
-                "Variable is bound as instance in pattern synonym, \
-                 but does not resolve as instance in pattern: {x}"
-            ),
-            ScopeError::PatternSynonymArgumentShadows(k, x, ys) => write!(
-                f,
-                "Pattern synonym variable {x} shadows {k} defined at: {}",
-                ys.head().name.name.binding_site
-            ),
+            // `Errors.hs:1109-1113`.
+            ScopeError::IllegalInstanceVariableInPatternSynonym(x) => {
+                use crate::common::pretty::{fsep, pwords, render_noted, text};
+                let mut ds = pwords("Variable is bound as instance in pattern synonym,");
+                ds.extend(pwords("but does not resolve as instance in pattern: "));
+                ds.push(text(x.to_string()));
+                f.write_str(&render_noted(&fsep(ds)))
+            }
+            // `Errors.hs:1115-1124`: the sentence, and the binding site on a
+            // line of its own (`vcat`).
+            ScopeError::PatternSynonymArgumentShadows(k, x, ys) => {
+                use crate::common::pretty::{fsep, pwords, render_noted, text, vcat};
+                let mut ds = pwords("Pattern synonym variable");
+                ds.push(text(x.to_string()));
+                ds.push(text("shadows"));
+                ds.push(text(k.to_string()));
+                ds.extend(pwords("defined at:"));
+                let site = text(ys.head().name.name.binding_site.to_string());
+                f.write_str(&render_noted(&vcat([fsep(ds), site])))
+            }
             ScopeError::UnboundVariablesInPatternSynonym(_, xs) => {
                 write!(f, "Unbound variables in pattern synonym: {}", Spaced(xs))
             }
@@ -983,10 +1005,17 @@ impl std::fmt::Display for ScopeError {
             ScopeError::DefinitionInDifferentModule(..) => {
                 f.write_str("Definition in different module than its type signature")
             }
-            ScopeError::NamedWhereModuleUnderWith(_) => f.write_str(
-                "Named 'where' modules are disallowed under 'with' or 'rewrite' \
-                 since Agda 2.9.0 (see https://github.com/agda/agda/issues/8698)",
-            ),
+            // `Errors.hs:1591-1593`: `fsep $ pwords "…" ++ [ parens $ "see"
+            // <+> githubIssue 8698 ]`.  The quotes are the `test/Fail`
+            // goldens' (`'where'`), which postdate the backquoted source.
+            ScopeError::NamedWhereModuleUnderWith(_) => {
+                use crate::common::pretty::{fsep, github_issue, parens, pwords, render_noted, text};
+                let mut ds = pwords(
+                    "Named 'where' modules are disallowed under 'with' or 'rewrite' since Agda 2.9.0",
+                );
+                ds.push(parens(text("see").beside_sp(github_issue(8698))));
+                f.write_str(&render_noted(&fsep(ds)))
+            }
             ScopeError::GeneralizeNotSupportedHere(_, x) => {
                 write!(f, "Generalizable variable {x} is not supported here")
             }
@@ -995,23 +1024,57 @@ impl std::fmt::Display for ScopeError {
                 "Cannot use generalized variable from let-opened module: {}",
                 x.name
             ),
-            ScopeError::DoNotationError(_, msg) => f.write_str(msg),
-            ScopeError::IdiomBracketError(_, msg) => f.write_str(msg),
-            ScopeError::FileNotFound(_, msg) => f.write_str(msg),
-            ScopeError::CannotQuote(_, w) => {
-                use crate::abstract_syntax::CannotQuote as Q;
-                match w {
-                    Q::Nothing => write!(f, "quote must be applied to a defined name"),
-                    Q::Hidden => write!(f, "quote cannot be applied to a hidden argument"),
-                    Q::Ambiguous => write!(f, "quote: ambiguous name"),
-                    Q::Expression | Q::Pattern => write!(f, "quote: not a defined name"),
-                }
+            // `Errors.hs:271-273`: `fwords err`, reflowed.
+            ScopeError::DoNotationError(_, msg) | ScopeError::IdiomBracketError(_, msg) => {
+                f.write_str(&crate::common::pretty::render_noted(&crate::common::pretty::fwords(msg)))
             }
-            // `Errors.hs`'s `NoBindingForBuiltin x`.
-            ScopeError::NoBindingForBuiltin(_, b) => write!(
-                f,
-                "No binding for builtin thing {b}, use {{-# BUILTIN {b} name #-}} to bind it to 'name'"
-            ),
+            ScopeError::FileNotFound(_, msg) => f.write_str(msg),
+            // `Errors.hs:1392-1432`:
+            //
+            // ```haskell
+            // CannotQuote what -> do
+            //   fwords "`quote' expects an unambiguous defined name," $$ do
+            //   fsep $ pwords "but here the argument is" ++ case what of …
+            // ```
+            //
+            // `CannotQuoteAmbiguous xs` prints the alternatives, which this
+            // variant does not carry: tag-only.
+            ScopeError::CannotQuote(_, w, what) => {
+                use crate::abstract_syntax::CannotQuote as Q;
+                use crate::common::pretty::{fsep, fwords, pwords, render_noted};
+                let what: &str = match (w, what) {
+                    (Q::Nothing, _) => "missing",
+                    (Q::Hidden, _) => "implicit",
+                    (Q::Expression | Q::Pattern, Some(s)) => s,
+                    _ => return Ok(()),
+                };
+                let mut ds = pwords("but here the argument is");
+                ds.extend(pwords(what));
+                let d = fwords("`quote' expects an unambiguous defined name,").above(fsep(ds));
+                f.write_str(&render_noted(&d))
+            }
+            // `Errors.hs:677-688`: `NoBindingForBuiltin x`, whose wording
+            // depends on the builtin.
+            ScopeError::NoBindingForBuiltin(_, b) => {
+                use crate::common::pretty::{fsep, pwords, render_noted, text};
+                let b = b.to_string();
+                let mut ds = pwords(if matches!(b.as_str(), "ZERO" | "SUC" | "REFL") {
+                    "No binding for builtin"
+                } else {
+                    "No binding for builtin thing"
+                });
+                ds.push(text(format!("{b},")));
+                ds.extend(pwords(&match b.as_str() {
+                    "ZERO" | "SUC" => "use {-# BUILTIN NATURAL name #-} to bind builtin natural \
+                                       numbers to the type 'name'"
+                        .to_string(),
+                    "REFL" => "use {-# BUILTIN EQUALITY name #-} to bind the builtin equality \
+                               type to 'name'"
+                        .to_string(),
+                    _ => format!("use {{-# BUILTIN {b} name #-}} to bind it to 'name'"),
+                }));
+                f.write_str(&render_noted(&fsep(ds)))
+            }
             ScopeError::Unsupported(_, what) => write!(f, "unsupported by this port: {what}"),
         }
     }

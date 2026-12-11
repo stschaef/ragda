@@ -1949,9 +1949,17 @@ thread_local! {
     static LOAD_PRAGMA_STATUS: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
 }
 
-/// Take (and clear) the main file's show flags (see [`LOAD_PRAGMA_STATUS`]).
+/// Take (and clear) the main file's show flags (see [`LOAD_PRAGMA_STATUS`]),
+/// as an error escaping a reflected `toAbstract_` left them
+/// (`agda_tc::reflection::to_abstract::leaked_show_all`).
 pub fn take_load_pragma_status() -> Option<(bool, bool)> {
-    LOAD_PRAGMA_STATUS.with(|p| p.take())
+    let s = LOAD_PRAGMA_STATUS.with(|p| p.take());
+    #[cfg(feature = "typecheck")]
+    let s = match agda_tc::reflection::to_abstract::take_leaked_show_all() {
+        Some(b) => s.map(|_| (b, b)),
+        None => s,
+    };
+    s
 }
 
 thread_local! {
@@ -2596,41 +2604,39 @@ fn unloadable_imports_(
                 None => at,
             },
             "CyclicModuleDependency",
-            format!("Cyclic module dependency: {name}"),
+            // `CyclicModuleDependency` prints the import chain, one `(at …)`
+            // per module (`Errors.hs`), which the loader does not keep: a
+            // paraphrase would be text agda never prints, so tag-only.
+            String::new(),
         ))),
         // The two `Agda.Interaction.FindFile` rules `crate::imports` records
         // verbatim so that they can be named here; see the constants there.
         crate::imports::AMBIGUOUS_MODULE => Some(Outcome::failed(Diagnostic::new(
             at,
             "AmbiguousTopLevelModuleName",
-            format!(
-                "Ambiguous module name. The module name {name} could refer to \
-                 any of the following files: (more than one extension on the \
-                 same include directory)"
-            ),
+            // Upstream lists the candidate files, which `crate::imports` does
+            // not record: tag-only rather than a paraphrase.
+            String::new(),
         ))),
         crate::imports::MODULE_DEFINED_IN_OTHER_FILE => Some(Outcome::failed(Diagnostic::new(
             at,
             "ModuleDefinedInOtherFile",
-            format!(
-                "The file found for {name} defines a module that, according to \
-                 the include path, should be defined in another file"
-            ),
+            // Upstream names both files and the module (`You tried to load …
+            // which defines the module …`), which are not recorded: tag-only.
+            String::new(),
         ))),
         crate::imports::OVERLAPPING_PROJECTS => Some(Outcome::failed(Diagnostic::new(
             at,
             "OverlappingProjects",
-            format!(
-                "The file found for {name} can be accessed via several project roots"
-            ),
+            // Upstream names the file and the roots: tag-only, as above.
+            String::new(),
         ))),
         crate::imports::MODULE_NAME_UNEXPECTED => Some(Outcome::failed(Diagnostic::new(
             at,
             "ModuleNameUnexpected",
-            format!(
-                "The name of the top level module does not match the file \
-                 name. The module found for {name} declares a different name"
-            ),
+            // Upstream names the module the file declares, where, and the
+            // name it should have, which are not recorded: tag-only.
+            String::new(),
         ))),
         _ => Some(Outcome::unsupported(
             Stage::ScopeCheck,
@@ -4532,6 +4538,7 @@ fn scope_check(
     if inv.ragda.interaction_load && REPLAY.with(|r| r.borrow().is_none()) {
         let f = print_flags_of(&importer_options);
         LOAD_PRAGMA_STATUS.with(|p| p.set(Some((f.show_implicit, f.show_irrelevant))));
+        let _ = agda_tc::reflection::to_abstract::take_leaked_show_all();
     }
 
     // `certifying`, not `new`: the resolver has to be able to read each module

@@ -187,9 +187,46 @@ fn reflected_info(i: &ArgInfo) -> ArgInfo {
 fn mk_var(tc: &mut Tc<'_>, vars: &Vars, i: u32) -> TCM<Name> {
     match vars.0.get(i as usize) {
         Some(x) => Ok(x.clone()),
-        // `typeError $ DeBruijnIndexOutOfScope i cxt names`.
-        None => crate::rules::type_error(tc, crate::monad::base::TypeError::DeBruijnIndexOutOfScope),
+        // `withShowAllArguments' False $ typeError $ DeBruijnIndexOutOfScope
+        // i cxt names` (`ReflectedToAbstract.hs:231`): raised inside a
+        // bracket of its own, which the error leaves set (see
+        // [`leaked_show_all`]).
+        None => {
+            LEAKED_SHOW_ALL.with(|l| l.set(Some(false)));
+            crate::rules::type_error(tc, crate::monad::base::TypeError::DeBruijnIndexOutOfScope)
+        }
     }
+}
+
+thread_local! {
+    /// `stPragmaOptions`' `optShowImplicit`/`optShowIrrelevant` as an error
+    /// escaping a `toAbstract_` left them.  See [`leaked_show_all`].
+    static LEAKED_SHOW_ALL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `toAbstract_ = withShowAllArguments . toAbstractWithoutImplicit`
+/// (`ReflectedToAbstract.hs:109`), and `withShowAllArguments` is
+/// `locallyTCState stPragmaOptions`, which restores the options only when
+/// the computation *returns*: an error thrown inside leaves both show flags
+/// on, and `handleErr`'s `Resp_Status` reads them from `stPragmaOptions`
+/// (`InteractionTop.hs:236-247`) — `test/Fail/Issue5044`'s status is
+/// `ShowImplicit,ShowIrrelevant`.  Called on the result of each top-level
+/// `toAbstract_`; [`take_leaked_show_all`] hands the flags to the status.
+pub fn leaked_show_all<T>(r: TCM<T>) -> TCM<T> {
+    if r.is_err() {
+        LEAKED_SHOW_ALL.with(|l| {
+            if l.get().is_none() {
+                l.set(Some(true));
+            }
+        });
+    }
+    r
+}
+
+/// Take (and clear) the show flags an escaping `toAbstract_` error left
+/// set, if any (see [`leaked_show_all`]).
+pub fn take_leaked_show_all() -> Option<bool> {
+    LEAKED_SHOW_ALL.with(|l| l.take())
 }
 
 fn app_info() -> agda_syntax::info::AppInfo {
