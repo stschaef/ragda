@@ -45,7 +45,7 @@
 //!   if they are not; this port keeps postponing those (see `conversion::atom`).
 
 use crate::conversion::{CompareAs, CompareDirection};
-use crate::monad::base::{pattern_violation, Comparison, Tc, TCM};
+use crate::monad::base::{Comparison, Tc, TCM};
 use crate::monad::state::{Defn, Polarity};
 use crate::syntax_internal::{
     Blocked, Clause, DeBruijnPattern, Elim, Pattern, Sort, Term, TermId, Tier, Type,
@@ -632,7 +632,7 @@ fn use_injectivity_go(
     };
     let fallback = blocker.clone();
     let Some(inv) = function_inverse(tc, blk)? else {
-        return pattern_violation(fallback);
+        return compare_fallback(tc, cmp, flip, &ty, blk, neu, fallback);
     };
     // "Injectivity might cause non-termination for unsatisfiable constraints
     // (#431, #3067)."
@@ -659,7 +659,7 @@ fn use_injectivity_go(
             )
             .into_boxed_str(),
         });
-        return pattern_violation(fallback);
+        return compare_fallback(tc, cmp, flip, &ty, blk, neu, fallback);
     }
     let f = inv.f;
     let can_reduce_to_self = inv
@@ -684,21 +684,55 @@ fn use_injectivity_go(
     }
     // `f us == c vs`.
     let Some(hd) = head_symbol_prime(tc, neu)? else {
-        return pattern_violation(fallback);
+        return compare_fallback(tc, cmp, flip, &ty, blk, neu, fallback);
     };
     if hd == TermHead::ConsHead(f) && can_reduce_to_self {
-        return pattern_violation(fallback);
+        return compare_fallback(tc, cmp, flip, &ty, blk, neu, fallback);
     }
     let goal = Goal::Compare { flip, ty, neu, fallback };
     invert_function(tc, cmp, blk, inv, hd, goal)
+}
+
+/// `useInjectivity`'s `fallback`:
+///
+/// ```haskell
+/// fallback = addConstraint blocker $ app (ValueCmp cmp ty) blk neu
+/// ```
+///
+/// The constraint is the blocked side against the neutral one, in `whnf`
+/// and in `useInjectivity`'s own orientation, not the one `compareAtom` was
+/// called with: `compareAtom`'s `(_, Blocked b _) -> useInjectivity
+/// (flipCmp $ fromCmp cmp) b t n m` parks `n = m` with the blocked `n` on
+/// the left (`test/Fail/Issue4323`: `_m + n = n`, which later fails as
+/// "The terms m + n and n").  The constraint is added here, so
+/// `compareAtom`'s `catchConstraint` sees no pattern violation (under
+/// `pureConversion` `addConstraint` is one, as there).
+fn compare_fallback(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    flip: bool,
+    ty: &CompareAs,
+    blk: TermId,
+    neu: TermId,
+    blocker: Blocker,
+) -> TCM<()> {
+    let (u, v) = if flip { (neu, blk) } else { (blk, neu) };
+    let (as_kind, ty) = crate::conversion::promote_as(tc, ty.clone());
+    let lhs = tc.st.terms.promote(u);
+    let rhs = tc.st.terms.promote(v);
+    crate::constraints::add_constraint(
+        tc,
+        blocker,
+        crate::monad::state::Constraint::ValueCmp { cmp, as_kind, ty, lhs, rhs },
+    )
 }
 
 /// What `invertFunction`'s `fallback`, `err` and `success` continuations do,
 /// for its two callers.
 enum Goal {
     /// `useInjectivity` (`Injectivity.hs:395-397`):
-    /// `fallback = addConstraint blocker (ValueCmp cmp ty blk neu)` (a
-    /// pattern violation on `fallback` here), `err` a failed comparison,
+    /// `fallback = addConstraint blocker (ValueCmp cmp ty blk neu)`
+    /// ([`compare_fallback`]), `err` a failed comparison,
     /// `success blk' = compareAs cmp ty blk' neu`.
     Compare {
         flip: bool,
@@ -713,9 +747,11 @@ enum Goal {
 }
 
 impl Goal {
-    fn fallback(&self) -> TCM<()> {
+    fn fallback(&self, tc: &mut Tc<'_>, cmp: Comparison, blk: TermId) -> TCM<()> {
         match self {
-            Goal::Compare { fallback, .. } => pattern_violation(fallback.clone()),
+            Goal::Compare { flip, ty, neu, fallback } => {
+                compare_fallback(tc, cmp, *flip, ty, blk, *neu, fallback.clone())
+            }
             Goal::ForcePi(_) => Ok(()),
         }
     }
@@ -779,14 +815,14 @@ fn invert_function(
             };
         }
         [cl] => (*cl).clone(),
-        _ => return goal.fallback(),
+        _ => return goal.fallback(tc, cmp, blk),
     };
     // Projections (upstream's `getOriginalProjection`) and cubical `DefP`s
     // are not inverted here; see the module header.
     if any_pattern(&cl.named_pats, |p| {
         matches!(p, Pattern::ProjP(..) | Pattern::DefP(..) | Pattern::IApplyP(..))
     }) {
-        return goal.fallback();
+        return goal.fallback(tc, cmp, blk);
     }
 
     // `speculateMetas fallback $ do …`.
@@ -798,7 +834,7 @@ fn invert_function(
         }
         Ok(false) => {
             tc.st.rollback(mark);
-            goal.fallback()
+            goal.fallback(tc, cmp, blk)
         }
         // Upstream's `localTCStateSaving` does not restore the state when
         // the computation throws.

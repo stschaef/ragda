@@ -606,6 +606,28 @@ impl<'r, 's> Reifier<'r, 's> {
         // `unSpine' prefixize v`: with `--postfix-projections` (the default)
         // only a projection the user wrote *prefix* is turned into a head.
         // `isOperator name` and `hasDisplay name` also prefixize.
+        // "Hack to print generalized field projections with nicer names.
+        // Should only show up in errors. Check the spined form!"
+        // (`InternalToAbstract.hs:512`):
+        //
+        // ```haskell
+        // _ | I.Var n (I.Proj _ p : es) <- v,
+        //     Just name <- getGeneralizedFieldName p -> do
+        //   let fakeName = (qnameName p) {nameConcrete = C.simpleName name}
+        //   elims (A.Var fakeName) =<< reify es
+        // ```
+        if let Term::Var(_, es) = self.tc.st.terms.view(v) {
+            let es = self.tc.st.terms.elims(Tier::of(v.raw()), es).to_vec();
+            if let Some(&Elim::Proj(_, p)) = es.first() {
+                let qn = self.tc.st.terms.qname(p);
+                let s = qn.name.concrete.to_string();
+                if let Some(name) = crate::generalize::get_generalized_field_name(&s) {
+                    let mut fake = qn.name.clone();
+                    fake.concrete = agda_syntax::concrete::name::simple_name(name);
+                    return self.elims(a::Expr::Var(Box::new(fake)), &es[1..], d);
+                }
+            }
+        }
         let v = self.un_spine(v);
         // Upstream's `checkExpr'` wraps every term it elaborates at a type
         // in `Prop` in `DontCare` (`irrelevantIfProp`, `Rules/Term.hs:1514`,

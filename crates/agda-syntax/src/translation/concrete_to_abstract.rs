@@ -709,10 +709,9 @@ pub(crate) fn operator_error_in_expr(
     info: crate::concrete::operators::OperatorInformation,
 ) -> ScopeError {
     use crate::concrete::operators::OperatorError as OE;
-    let body = crate::concrete::operators::render_no_parse_for_application(&info, &info.simple_names)
-        .map(Into::into);
+    let body = crate::concrete::operators::render_operator_error(&info).map(Into::into);
     let frame = match &info.error {
-        OE::NoParseForApplication(es) if body.is_some() => {
+        OE::NoParseForApplication(es) | OE::AmbiguousParseForApplication(es, _) if body.is_some() => {
             Some(c::Expr::RawApp(r.clone(), Box::new(es.clone())))
         }
         _ => None,
@@ -2011,15 +2010,10 @@ fn to_abstract_dot_hiding(
     e: c::Expr,
 ) -> ScopeResult<(a::Expr, Relevance, Hiding)> {
     match e {
+        // `traceCall (ScopeCheckExpr e)` with `e` the raw application
+        // (`ConcreteToAbstract.hs:783`): the innermost frame of a parse error.
         c::Expr::RawApp(r, es) => {
-            let e = parse_application(&sm.scope, *es).map_err(|info| {
-                let body = crate::concrete::operators::render_no_parse_for_application(
-                    &info,
-                    &info.simple_names,
-                )
-                .map(Into::into);
-                ScopeError::OperatorError(r, Box::new(info.error), body)
-            })?;
+            let e = parse_application(&sm.scope, *es).map_err(|info| operator_error_in_expr(sm, r, *info))?;
             to_abstract_dot_hiding(sm, mr, mh, prec, e)
         }
         c::Expr::Paren(_, e) => to_abstract_dot_hiding(sm, mr, mh, Precedence::TopCtx, *e),
@@ -3695,7 +3689,19 @@ fn to_abstract_clause_(
             // before `parseLHS`, because `{(x)}` is not a pun and `{x}` is.
             expand_puns_opt(sm, cl.lhs.original_pattern.clone()),
         )
-        .map_err(|e| ScopeError::OperatorError(lhs_range.clone(), Box::new(e.error), None))?;
+        .map_err(|e| {
+            // `traceCall (ScopeCheckLHS top lhs)` (`ConcreteToAbstract.hs:3646`)
+            // is the innermost frame of an error `parseLHS` raises: recorded
+            // here, on the error path only.
+            let body = crate::concrete::operators::render_operator_error(&e).map(Into::into);
+            if body.is_some() {
+                sm.error_call = Some(crate::scope::monad::ScopeCall::LHS(
+                    ctop.clone(),
+                    Box::new(cl.lhs.original_pattern.clone()),
+                ));
+            }
+            ScopeError::OperatorError(lhs_range.clone(), Box::new(e.error), body)
+        })?;
         // `let ell = hasExpandedEllipsis lhscore`.
         let ell = has_expanded_ellipsis(&core);
         // `unlessM (optCopatterns <$> pragmaOptions) $ when (hasCopatterns
@@ -6216,8 +6222,12 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 // `parsePatternSyn =<< expandPunsOpt p`
                 // (`ConcreteToAbstract.hs:2221-2222`).
                 let p = expand_puns_opt(sm, ps.pattern);
-                let p = parse_pattern_syn(&sm.scope, p)
-                    .map_err(|e| ScopeError::OperatorError(pr.clone(), Box::new(e.error), None))?;
+                // Under the declaration's own frame, which `to_abstract_decl`
+                // adds.
+                let p = parse_pattern_syn(&sm.scope, p).map_err(|e| {
+                    let body = crate::concrete::operators::render_operator_error(&e).map(Into::into);
+                    ScopeError::OperatorError(pr.clone(), Box::new(e.error), body)
+                })?;
                 let p = to_abstract_pattern_c(sm, p)?;
                 if crate::abstract_syntax::pattern::contains_as_pattern(&p) {
                     return Err(ScopeError::AsPatternInPatternSynonym(pr.clone()));
@@ -7934,7 +7944,12 @@ fn check_module_macro_(
             c::Expr::Ident(Box::new(old_c.clone())),
             args,
         )
-        .map_err(|e| ScopeError::OperatorError(arg_range, Box::new(e.error), None))?;
+        .map_err(|e| {
+            // Under the declaration's own frame, which `to_abstract_decl`
+            // adds.
+            let body = crate::concrete::operators::render_operator_error(&e).map(Into::into);
+            ScopeError::OperatorError(arg_range, Box::new(e.error), body)
+        })?;
         let atel = to_abstract_telescope(sm, &tel)?;
         let mut aargs = Vec::new();
         for e in args {

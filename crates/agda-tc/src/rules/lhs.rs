@@ -2501,7 +2501,7 @@ fn check_lhs(
         // and `splitRest`).
         #[allow(clippy::type_complexity)]
         let mut chosen: Option<
-            Result<(crate::monad::base::CallRange, Option<crate::interaction::highlighting::HlFrame>), NamedArg<a::Pattern>>,
+            Result<(crate::monad::base::CallRange, Option<crate::interaction::highlighting::HlFrame>, usize), NamedArg<a::Pattern>>,
         > = None;
         for k in candidates {
             // `traceCall (CheckPattern p tel a)` (`Rules/LHS.hs:1048`): `getRange p`.
@@ -2510,10 +2510,11 @@ fn check_lhs(
             // Highlighted at the `Interactive` level; the call covers the
             // split and its `updateLHSState` both, which run apart here.
             let hl = crate::interaction::highlighting::hl_pre(tc, || pr_range);
-            match try_soft(tc, |tc| crate::interaction::highlighting::hl_with_range(tc, &hl, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr.clone(), |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_arg(tc, mf, &st, k))))) {
+            let pat_ty = crate::rules::term::dom_type(tc, st.eqs[k].dom).term;
+            match try_soft(tc, |tc| crate::interaction::highlighting::hl_with_range(tc, &hl, |tc| crate::error_pretty::check_pattern_call(tc, &st.eqs[k].pat, &st.tel, pat_ty, pr.clone(), |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_arg(tc, mf, &st, k))))) {
                 Ok(s) => {
                     next = Some(s);
-                    chosen = Some(Ok((pr, hl)));
+                    chosen = Some(Ok((pr, hl, k)));
                     break;
                 }
                 Err(e) => {
@@ -2576,9 +2577,10 @@ fn check_lhs(
                     crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| update_lhs_state(tc, s))
                 };
                 st = match chosen.take() {
-                    Some(Ok((pr, hl))) => {
+                    Some(Ok((pr, hl, k))) => {
+                        let pat_ty = crate::rules::term::dom_type(tc, st.eqs[k].dom).term;
                         let s = crate::interaction::highlighting::hl_with_range(tc, &hl, |tc| {
-                            crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr, update)
+                            crate::error_pretty::check_pattern_call(tc, &st.eqs[k].pat, &st.tel, pat_ty, pr, update)
                         })?;
                         crate::interaction::highlighting::hl_post(tc, &hl);
                         s
@@ -4401,7 +4403,8 @@ fn split_con(
     };
     let gamma = compose_modality_onto(tc, &info, &gamma);
     let ng = gamma.len() as u32;
-    let cixs: Vec<TermId> = {
+    // `cixs` with their `ArgInfo`s, for the message of a stuck unification.
+    let cixs_args: Vec<(agda_syntax::common::ArgInfo, TermId)> = {
         let bt = tc.add_context_tele(&d1, |tc| {
             tc.add_context_tele(&gamma, |tc| crate::reduce::whnf(tc, ctarget.term))
         })?;
@@ -4420,9 +4423,10 @@ fn split_con(
         };
         args[pars.len().min(args.len())..]
             .iter()
-            .map(|(_, u)| *u)
+            .map(|(i, u)| (tc.st.terms.arg_info(*i).clone(), *u))
             .collect()
     };
+    let cixs: Vec<TermId> = cixs_args.iter().map(|(_, u)| *u).collect();
 
     // Δ₁Γ, and the index telescope raised into it.
     let mut delta1_gamma = delta1.clone();
@@ -4442,6 +4446,34 @@ fn split_con(
         };
         let rho = raise_s(&mut tc.st.terms, ng);
         apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t)
+    };
+
+    // `ixs'` with `ArgInfo`s: `isDataOrRecordType`'s `ixs` are the
+    // arguments of the reduced type `a` (`mustAllApplyElims es`), raised
+    // past `gamma`.  Read again here (only while error rendering records),
+    // as [`is_data_or_record_type`] returns the bare terms.
+    let ixs2_args: Vec<(agda_syntax::common::ArgInfo, TermId)> = if crate::error_pretty::recording(tc) {
+        let infos = tc.add_context_tele(&d1, |tc| -> TCM<Option<Vec<agda_syntax::common::ArgInfo>>> {
+            let b = crate::reduce::whnf(tc, a.term)?;
+            let head = b.ignore();
+            let Term::Def(_, es) = tc.st.terms.view(head) else {
+                return Ok(None);
+            };
+            let es: Vec<Elim> = tc.st.terms.elims(Tier::of(head.raw()), es).to_vec();
+            let Some(args) = crate::conversion::all_apply_elims(&es) else {
+                return Ok(None);
+            };
+            Ok(Some(args.iter().map(|(i, _)| tc.st.terms.arg_info(*i).clone()).collect()))
+        })?;
+        match infos {
+            Some(infos) if infos.len() >= ixs2.len() => {
+                let skip = infos.len() - ixs2.len();
+                infos.into_iter().skip(skip).zip(ixs2.iter().copied()).collect()
+            }
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
     };
 
     // `forced = replicate (size delta1) NotForced ++ cforced`;
@@ -4474,10 +4506,26 @@ fn split_con(
         // `check_lhs` goes on to the next candidate and reports this only if
         // every split fails.  Reached only when the unifier certifies that
         // upstream's search is stuck as well.
-        UnifyResult::UnificationStuck(_) => crate::rules::type_error(
-            tc,
-            TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(None)),
-        ),
+        //
+        // `stuck b errs = softTypeError $ SplitError $ UnificationStuck b
+        // (conName c) (delta1 `abstract` gamma) cixs ixs' errs`: the payload
+        // is recorded for printing only while error rendering records.
+        UnifyResult::UnificationStuck(_, errs) => {
+            let site = match errs {
+                Some(errs) if crate::error_pretty::recording(tc) => {
+                    let name = tc.st.terms.con_head(c).name;
+                    crate::error_pretty::record_unification_stuck(tc, name, &delta1_gamma, &cixs_args, &ixs2_args, errs)
+                }
+                _ => 0,
+            };
+            crate::error_pretty::with_site(
+                crate::rules::type_error(
+                    tc,
+                    TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(None)),
+                ),
+                site,
+            )
+        }
         UnifyResult::Unifies {
             tel: delta1p,
             sigma: rho0,

@@ -133,6 +133,16 @@ pub(crate) const GENERALIZE_RECORD_NAME: &str = ".GeneralizeTel";
 const GENERALIZE_CONSTRUCTOR_NAME: &str = ".mkGeneralizeTel";
 const GENERALIZED_FIELD_NAME: &str = ".generalizedField-";
 
+/// `getGeneralizedFieldName` (`Monad/Base.hs:7255`):
+///
+/// ```haskell
+/// getGeneralizedFieldName :: A.QName -> Maybe String
+/// getGeneralizedFieldName = List.stripPrefix generalizedFieldName . prettyShow . nameConcrete . qnameName
+/// ```
+pub(crate) fn get_generalized_field_name(concrete: &str) -> Option<&str> {
+    concrete.strip_prefix(GENERALIZED_FIELD_NAME)
+}
+
 /* -------------------------------------------------------------------------- */
 /* instantiateFull                                                            */
 /* -------------------------------------------------------------------------- */

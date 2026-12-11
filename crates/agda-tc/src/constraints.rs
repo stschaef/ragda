@@ -1340,11 +1340,10 @@ pub fn solve_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<()> {
             let saved = tc.st.swap_scope(scope);
             let r = tc.scoped(
                 |e| e.vars = vars.0,
-                |tc| {
-                    crate::error_pretty::opaque_call(tc, "FindInstance", |tc| {
-                        crate::instance_arguments::find_instance(tc, meta, candidates)
-                    })
-                },
+                // No call of its own: `solveConstraint_ (FindInstance _ m
+                // cands) = findInstance m cands` (`Constraints.hs:329`); an
+                // error prints under the constraint's closure call.
+                |tc| crate::instance_arguments::find_instance(tc, meta, candidates),
             );
             tc.st.swap_scope(saved);
             r

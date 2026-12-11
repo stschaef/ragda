@@ -93,6 +93,144 @@ pub struct ErrorSite {
     /// a [`CallRecord::MetaSolution`] or a [`CallRecord::TargetType`]: the
     /// call's index, and its terms in the order the record lists them.
     pub frame_terms: Option<(u32, Vec<Option<(TermId, bool)>>)>,
+    /// `SplitError.UnificationStuck`'s payload, for an error raised with one
+    /// ([`record_unification_stuck`]).
+    pub unif: Option<Rc<UnifStuckRecord>>,
+}
+
+/// The arguments of `UnificationStuck b c tel cIxs gIxs errs`
+/// (`Rules/LHS.hs:1494`) that its message prints: the constructor, the
+/// telescope `tel` the indices live in (as a site whose `binders` innermost
+/// entries are `tel`), the indices with their `ArgInfo`s, and the failures.
+#[derive(Debug)]
+pub struct UnifStuckRecord {
+    con: crate::syntax_internal::QNameId,
+    site: PrintSite,
+    binders: u32,
+    cixs: Vec<(agda_syntax::common::ArgInfo, Option<(TermId, bool)>)>,
+    gixs: Vec<(agda_syntax::common::ArgInfo, Option<(TermId, bool)>)>,
+    errs: Vec<Rc<UnifFailure>>,
+}
+
+/// A `UnificationFailure` (`Rules/LHS/Unify/Types.hs`) as its message
+/// prints it: `addContext tel` (a site whose `binders` innermost entries are
+/// `tel`) and the failure's terms, frozen when it was raised.
+#[derive(Debug)]
+pub struct UnifFailure {
+    kind: UnifFailureKind,
+    site: PrintSite,
+    binders: u32,
+    terms: Vec<Option<(TermId, bool)>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum UnifFailureKind {
+    /// `UnifyReflexiveEq tel a u`: terms `[a, u]`.
+    ReflexiveEq,
+    /// `UnifyIndicesNotVars tel a u v ixs`: terms `[a, u, v, ixs..]`.
+    IndicesNotVars,
+    /// `UnifyRecursiveEq tel a i u`: terms `[a, var i, u]`.
+    RecursiveEq,
+}
+
+/// `UnifyRecursiveEq (varTel s) a i u` (`Unify.hs:912`), while recording;
+/// `x` is `var i`.
+pub fn unif_failure_recursive(
+    tc: &mut Tc<'_>,
+    var_tel: &crate::syntax_internal::Telescope,
+    a: TermId,
+    x: TermId,
+    u: TermId,
+) -> Option<Rc<UnifFailure>> {
+    if !recording(tc) {
+        return None;
+    }
+    Some(Rc::new(unif_failure(tc, UnifFailureKind::RecursiveEq, var_tel, &[a, x, u])))
+}
+
+/// `UnifyReflexiveEq (varTel s) a u` (`Unify.hs:542`), while recording.
+pub fn unif_failure_reflexive(
+    tc: &mut Tc<'_>,
+    var_tel: &crate::syntax_internal::Telescope,
+    a: TermId,
+    u: TermId,
+) -> Option<Rc<UnifFailure>> {
+    if !recording(tc) {
+        return None;
+    }
+    Some(Rc::new(unif_failure(tc, UnifFailureKind::ReflexiveEq, var_tel, &[a, u])))
+}
+
+/// `UnifyIndicesNotVars (varTel s `abstract` eqTel s) a (raise n u) (raise n
+/// v) (raise (n-k) ixs)` (`Unify.hs:634-638`), while recording; `tel` and
+/// the terms are given already abstracted and raised.
+pub fn unif_failure_indices_not_vars(
+    tc: &mut Tc<'_>,
+    tel: &crate::syntax_internal::Telescope,
+    a: TermId,
+    u: TermId,
+    v: TermId,
+    ixs: &[TermId],
+) -> Option<Rc<UnifFailure>> {
+    if !recording(tc) {
+        return None;
+    }
+    let mut ts = vec![a, u, v];
+    ts.extend(ixs.iter().copied());
+    Some(Rc::new(unif_failure(tc, UnifFailureKind::IndicesNotVars, tel, &ts)))
+}
+
+/// The current site with `tel` added to its context (`addContext tel`, for
+/// printing), but not to its checkpoint: the checkpoint `add_context_tele`
+/// makes is gone once the soft error that carries the site is caught (a
+/// rollback truncates the checkpoints).  [`tel_env`] says how many entries
+/// the checkpoint does not cover.
+fn tel_site(tc: &mut Tc<'_>, tel: &crate::syntax_internal::Telescope) -> PrintSite {
+    let mut site = current_site(tc);
+    site.context = tc.add_context_tele(tel, |tc| tc.env.context.clone());
+    site
+}
+
+fn unif_failure(
+    tc: &mut Tc<'_>,
+    kind: UnifFailureKind,
+    tel: &crate::syntax_internal::Telescope,
+    terms: &[TermId],
+) -> UnifFailure {
+    let site = tel_site(tc, tel);
+    let terms = terms.iter().map(|t| freeze(tc, *t)).collect();
+    UnifFailure { kind, site, binders: tel.len() as u32, terms }
+}
+
+/// Record the error site of a `SplitError.UnificationStuck` with its
+/// payload (`stuck b errs`, `Rules/LHS.hs:1494`); `0` when not recording, or
+/// when `cIxs` and `gIxs` differ in length (upstream's `__IMPOSSIBLE__`
+/// guard of the printer, and here the sign of an `ArgInfo` not read).
+pub fn record_unification_stuck(
+    tc: &mut Tc<'_>,
+    con: crate::syntax_internal::QNameId,
+    tel: &crate::syntax_internal::Telescope,
+    cixs: &[(agda_syntax::common::ArgInfo, TermId)],
+    gixs: &[(agda_syntax::common::ArgInfo, TermId)],
+    errs: Vec<Rc<UnifFailure>>,
+) -> u32 {
+    if !recording(tc) || cixs.len() != gixs.len() {
+        return 0;
+    }
+    let site = tel_site(tc, tel);
+    let mut fr = |xs: &[(agda_syntax::common::ArgInfo, TermId)]| {
+        xs.iter().map(|(i, t)| (i.clone(), freeze(tc, *t))).collect::<Vec<_>>()
+    };
+    let cixs = fr(cixs);
+    let gixs = fr(gixs);
+    let rec = Rc::new(UnifStuckRecord { con, site, binders: tel.len() as u32, cixs, gixs, errs });
+    let i = record_error_site(tc, &[]);
+    if let Some(e) = records(tc) {
+        if let Some(es) = i.checked_sub(1).and_then(|i| e.sites.get_mut(i as usize)) {
+            es.unif = Some(rec);
+        }
+    }
+    i
 }
 
 /// One entry of [`ErrorRecords::calls`].
@@ -177,6 +315,17 @@ pub enum CallRecord {
     DotPattern {
         expr: Box<a::Expr>,
         v: TermId,
+        range: Option<agda_syntax::position::Range>,
+        site: PrintSite,
+    },
+    /// `CheckPattern p tel a` (`Rules/LHS.hs:1048`): the pattern, and the
+    /// site with `tel`, the problem's telescope, as its `binders` innermost
+    /// entries; `ty` is `a`, in that context (frozen at the error, as
+    /// [`CallRecord::MetaSolution`]'s terms).
+    CheckPattern {
+        pat: Box<a::Pattern>,
+        ty: TermId,
+        binders: u32,
         range: Option<agda_syntax::position::Range>,
         site: PrintSite,
     },
@@ -332,6 +481,7 @@ fn innermost_recorded(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option<u
                     | CallRecord::TargetType { .. }
                     | CallRecord::WithFunctionType { .. }
                     | CallRecord::DotPattern { .. }
+                    | CallRecord::CheckPattern { .. }
                     | CallRecord::PatternLinearity { .. }
                     | CallRecord::Lhs { .. }
                     | CallRecord::CheckArgs { .. }
@@ -561,6 +711,41 @@ pub fn with_function_type_call<R>(
 
 /// `traceCall (CheckDotPattern e v)` (`Rules/LHS.hs:397`), as
 /// [`meta_solution_call`].
+/// A type error `r` with its [`TypeErrorData::site`] set to `site` (from
+/// [`record_error_site`]), when `site` is not `0`.
+pub fn with_site<T>(r: TCM<T>, site: u32) -> TCM<T> {
+    match r {
+        Err(crate::monad::base::TCErr::TypeError(mut d)) if site != 0 => {
+            d.site = site;
+            Err(crate::monad::base::TCErr::TypeError(d))
+        }
+        r => r,
+    }
+}
+
+/// `traceCall (CheckPattern p tel a)` (`Rules/LHS.hs:1048`): a
+/// [`CallRecord::CheckPattern`] while recording, the range otherwise.
+pub fn check_pattern_call<R>(
+    tc: &mut Tc<'_>,
+    p: &a::Pattern,
+    tel: &crate::syntax_internal::Telescope,
+    ty: TermId,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let site = tel_site(tc, tel);
+    let ty = tc.st.terms.promote(ty).get();
+    let r = known_range(&range);
+    let c = push_call(
+        tc,
+        CallRecord::CheckPattern { pat: Box::new(p.clone()), ty, binders: tel.len() as u32, range: r, site },
+    );
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
 pub fn dot_pattern_call<R>(
     tc: &mut Tc<'_>,
     e: &a::Expr,
@@ -824,6 +1009,7 @@ pub fn record_error_site(tc: &mut Tc<'_>, terms: &[TermId]) -> u32 {
                 Some(CallRecord::TargetType { inf, exp, .. }) => call_terms = Some((i, vec![*inf, *exp])),
                 Some(CallRecord::WithFunctionType { a, .. }) => call_terms = Some((i, vec![*a])),
                 Some(CallRecord::DotPattern { v, .. }) => call_terms = Some((i, vec![*v])),
+                Some(CallRecord::CheckPattern { ty, .. }) => call_terms = Some((i, vec![*ty])),
                 Some(CallRecord::CheckArgs { t0, .. }) => call_terms = Some((i, vec![*t0])),
                 _ => {}
             }
@@ -835,7 +1021,7 @@ pub fn record_error_site(tc: &mut Tc<'_>, terms: &[TermId]) -> u32 {
     let frame_terms = call_terms.map(|(i, ts)| (i, ts.into_iter().map(|t| freeze(tc, t)).collect()));
     match records(tc) {
         Some(e) => {
-            e.sites.push(ErrorSite { site, inst, frame_ty, frame_terms });
+            e.sites.push(ErrorSite { site, inst, frame_ty, frame_terms, unif: None });
             e.sites.len() as u32
         }
         None => 0,
@@ -944,6 +1130,8 @@ fn renders(k: &TypeError) -> bool {
             | TypeError::MismatchedProjectionsError(..)
             | TypeError::ShouldBeRecordType(..)
             | TypeError::CannotApply
+            | TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(_))
+            | TypeError::InstanceNoCandidate(..)
     )
 }
 
@@ -1192,7 +1380,7 @@ fn render_with(
     printing_as_checked(st, opts)?;
     let body = match &d.kind {
         TypeError::UnequalTerms { cmp, lhs, rhs, ty, zip } => {
-            let ty = ty.ok_or("UnequalTerms without a type (AsSizes)")?;
+            let ty = ty.ok_or("UnequalTerms without a type (a type comparison flattened into terms)")?;
             conversion_error(st, recs, d, opts, &mut ps, *cmp, lhs.get(), rhs.get(), Some(ty.get()), zip)?
         }
         TypeError::UnequalTypes { cmp, lhs, rhs, zip } => {
@@ -1203,6 +1391,10 @@ fn render_with(
         }
         TypeError::ShouldBeRecordType(_) => should_be_record_type(st, recs, d, opts, &mut ps)?,
         TypeError::CannotApply => cannot_apply(st, recs, d, opts, &mut ps)?,
+        TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(_)) => {
+            unification_stuck(st, recs, d, opts, &mut ps)?
+        }
+        TypeError::InstanceNoCandidate(..) => instance_no_candidate(st, recs, d, opts, &mut ps)?,
         _ => return Err("not a constructor this module renders"),
     };
     let es = error_site(st, recs, d)?;
@@ -1215,6 +1407,233 @@ fn render_with(
         call_frame(st, recs, d.call.as_ref(), frame_ty, frame_terms.as_ref(), conversion, opts, &mut ps)?;
     one_spelling(&ps)?;
     Ok((render_noted(&vcat([body, frame])), range))
+}
+
+/// ```haskell
+/// UnificationStuck b c tel cIxs gIxs errs
+///   | length cIxs /= length gIxs -> __IMPOSSIBLE__
+///   | otherwise                  -> vcat . concat $
+///     [ [ fsep . concat $
+///         [ pwords "I'm not sure if there should be a case for the constructor"
+///         , [prettyTCM c <> ","]
+///         , pwords "because I get stuck when trying to solve the following"
+///         , pwords "unification problems (inferred index ≟ expected index):"
+///         ]
+///       ]
+///     , zipWith prEq cIxs gIxs
+///     , if null errs then [] else
+///         (fsep $ [ "Possible", pluralS errs "reason" ] ++ pwords "why unification failed:")
+///         : map (nest 2 . prettyTCM) errs
+///     ]
+///   where
+///     prEq cIx gIx = addContext tel $ nest 2 $ hsep [ pr cIx , "≟" , pr gIx ]
+///     pr arg = prettyRelevance arg . prettyHiding arg id <$> prettyTCM (unArg arg)
+/// ```
+///
+/// (`Errors.hs:2085`).
+fn unification_stuck(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let es = error_site(st, recs, d)?;
+    let u = es.unif.clone().ok_or("a UnificationStuck with no payload recorded")?;
+    let env0 = site_env(st, recs.top_module, &es.site, 0, ps)?;
+    let c = qname_doc(st, &env0, opts, ps, u.con)?;
+    let mut head = pwords("I'm not sure if there should be a case for the constructor");
+    head.push(c.beside(text(",")));
+    head.extend(pwords("because I get stuck when trying to solve the following"));
+    head.extend(pwords("unification problems (inferred index ≟ expected index):"));
+    let mut lines = vec![fsep(head)];
+    let env = tel_env(st, recs.top_module, &u.site, u.binders, ps)?;
+    let pr = |st: &mut TCState, ps: &mut PrintState, (info, t): &(agda_syntax::common::ArgInfo, Option<(TermId, bool)>)| -> R<Doc> {
+        let t = unfrozen(*t)?;
+        let dt = pretty_lhs_term(st, &env, opts, ps, t)?;
+        Ok(agda_syntax::common::pretty_relevance(
+            info,
+            agda_syntax::common::pretty_hiding(info, |x| x, dt),
+        ))
+    };
+    for (ci, gi) in u.cixs.iter().zip(u.gixs.iter()) {
+        let dc = pr(st, ps, ci)?;
+        let dg = pr(st, ps, gi)?;
+        lines.push(nest(2, agda_syntax::common::pretty::hsep([dc, text("≟"), dg])));
+    }
+    if !u.errs.is_empty() {
+        let mut ws = vec![text("Possible"), agda_syntax::common::pretty::plural_s(u.errs.len(), text("reason"))];
+        ws.extend(pwords("why unification failed:"));
+        lines.push(fsep(ws));
+        for f in &u.errs {
+            lines.push(nest(2, unif_failure_doc(st, recs, f, opts, ps)?));
+        }
+    }
+    Ok(vcat(lines))
+}
+
+/// ```haskell
+/// InstanceNoCandidate t errs -> vcat $
+///   [ fsep $ pwords "No instance of type" ++ [prettyTCM t] ++ pwords "was found in scope."
+///   , vcat $ map prCand errs ]
+/// ```
+///
+/// (`Errors.hs:1303`), for `errs = []` only: the site is recorded only then
+/// (`instance_arguments`), so a ruled-out candidate refuses here.
+fn instance_no_candidate(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let es = error_site(st, recs, d)?;
+    let t = es.inst.first().copied().flatten().map(|(t, _)| t).ok_or("a term that did not instantiate")?;
+    let env = site_env(st, recs.top_module, &es.site, 0, ps)?;
+    let dt = pretty_term_scope_prec(st, &env, opts, ps, t)?;
+    let mut ws = pwords("No instance of type");
+    ws.push(dt);
+    ws.extend(pwords("was found in scope."));
+    Ok(fsep(ws))
+}
+
+/// `instance PrettyTCM UnificationFailure` (`Errors.hs:2141`):
+///
+/// ```haskell
+/// UnifyIndicesNotVars tel a u v ixs -> addContext tel $ fsep $
+///   pwords "Cannot apply injectivity to the equation" ++ [prettyTCM u] ++
+///   pwords "=" ++ [prettyTCM v] ++ pwords "of type" ++ [prettyTCM a] ++
+///   pwords "because I cannot generalize over the indices" ++
+///   [prettyList (map prettyTCM ixs) <> "."]
+/// UnifyReflexiveEq tel a u -> addContext tel $ fsep $
+///   pwords "Cannot eliminate reflexive equation" ++ [prettyTCM u] ++
+///   pwords "=" ++ [prettyTCM u] ++ pwords "of type" ++ [prettyTCM a] ++
+///   pwords "because K has been disabled."
+/// UnifyRecursiveEq tel a i u -> addContext tel $ fsep $
+///   pwords "Cannot solve variable " ++ [prettyTCM (var i)] ++
+///   pwords " of type " ++ [prettyTCM a] ++
+///   pwords " with solution " ++ [prettyTCM u] ++
+///   pwords " because the variable occurs in the solution," ++
+///   pwords " or in the type of one of the variables in the solution."
+/// ```
+fn unif_failure_doc(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    f: &UnifFailure,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let env = tel_env(st, recs.top_module, &f.site, f.binders, ps)?;
+    let ts: Vec<TermId> = f.terms.iter().map(|t| unfrozen(*t)).collect::<R<_>>()?;
+    let p = |st: &mut TCState, ps: &mut PrintState, t: TermId| pretty_lhs_term(st, &env, opts, ps, t);
+    let ws = match f.kind {
+        UnifFailureKind::ReflexiveEq => {
+            let mut ws = pwords("Cannot eliminate reflexive equation");
+            ws.push(p(st, ps, ts[1])?);
+            ws.extend(pwords("="));
+            ws.push(p(st, ps, ts[1])?);
+            ws.extend(pwords("of type"));
+            ws.push(p(st, ps, ts[0])?);
+            ws.extend(pwords("because K has been disabled."));
+            ws
+        }
+        UnifFailureKind::IndicesNotVars => {
+            let mut ws = pwords("Cannot apply injectivity to the equation");
+            ws.push(p(st, ps, ts[1])?);
+            ws.extend(pwords("="));
+            ws.push(p(st, ps, ts[2])?);
+            ws.extend(pwords("of type"));
+            ws.push(p(st, ps, ts[0])?);
+            ws.extend(pwords("because I cannot generalize over the indices"));
+            let mut ixs = Vec::new();
+            for t in &ts[3..] {
+                ixs.push(p(st, ps, *t)?);
+            }
+            let l = agda_syntax::common::pretty::brackets(fsep(agda_syntax::common::pretty::punctuate(text(","), ixs)));
+            ws.push(l.beside(text(".")));
+            ws
+        }
+        UnifFailureKind::RecursiveEq => {
+            let mut ws = pwords("Cannot solve variable");
+            ws.push(p(st, ps, ts[1])?);
+            ws.extend(pwords("of type"));
+            ws.push(p(st, ps, ts[0])?);
+            ws.extend(pwords("with solution"));
+            ws.push(p(st, ps, ts[2])?);
+            ws.extend(pwords("because the variable occurs in the solution,"));
+            ws.extend(pwords("or in the type of one of the variables in the solution."));
+            ws
+        }
+    };
+    Ok(fsep(ws))
+}
+
+/// `prettyTCM v` of a term the left-hand side checker holds (a split's
+/// indices and types, a unification problem's terms), printed under
+/// `addContext tel`.  Refused under `--show-implicit` when `v` mentions a
+/// name with a display form: under the added telescope this port opened
+/// `module E = Eq x`'s form for `Eq._≡_ {A} x` where upstream printed the
+/// original (`test/Fail/WithoutK9`: `_≡_ {A} x x` upstream, `E._≡_ x`
+/// here), and why is not known.  Without the option the forms print as
+/// upstream's (`test/Fail/Issue1427b`).
+fn pretty_lhs_term(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<Doc> {
+    let mut names = Vec::new();
+    printable_(st, v, &mut names)?;
+    if opts.show_implicit && names.iter().any(|q| st.pragma_display.forms.get(q).is_some_and(|fs| !fs.is_empty())) {
+        return Err("a name with a module application's display form under an added telescope");
+    }
+    pretty_term_scope_prec(st, env, opts, ps, v)
+}
+
+/// A term frozen by [`freeze`]: refused if it did not instantiate or still
+/// has a metavariable (whose solution a later rollback may have undone).
+fn unfrozen(t: Option<(TermId, bool)>) -> R<TermId> {
+    match t {
+        Some((t, false)) => Ok(t),
+        _ => Err("a frozen term with a metavariable"),
+    }
+}
+
+/// `addContext tel` at `site`, whose `binders` innermost entries are `tel`:
+/// the names `underAbstractionAbs'` gives them (`realName`, which makes a
+/// nameless binder `x`).
+fn tel_env(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    binders: u32,
+    ps: &mut PrintState,
+) -> R<SiteEnv> {
+    let entries = site.context.entries_inner_first();
+    for e in entries.iter().take(binders as usize) {
+        let s = agda_utils::resolve(e.name).to_string();
+        if s.starts_with('.') {
+            return Err("a telescope binder with a name the checker made up");
+        }
+    }
+    let mut env = site_env_(st, top_module, site, binders, true, ps)?;
+    env.unchecked = binders;
+    Ok(env)
+}
+
+/// `prettyA p` of a pattern: `toConcrete` (not `bindToConcrete`) at the
+/// scope's precedence.
+fn a2c_pattern(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, p: &a::Pattern) -> R<Doc> {
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.taken.clone(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
+    if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+    a2c.hidden_argument_puns = opts.hidden_argument_puns;
+    a2c.refuse_metas = !metas_numbered(st);
+    a2c.meta_base = crate::interaction::goals::meta_number_base(st);
+    Ok(ni(a2c.pattern_at_scope(p), "abstractToConcrete of a pattern")?.pretty())
 }
 
 /// ```haskell
@@ -1521,6 +1940,9 @@ struct SiteEnv {
     /// `makeEnv`'s `takenVarNames`: the context's names and every let's
     /// (`getContextNames' ++ Map.keys eLetBindings`).
     taken: Vec<AName>,
+    /// The innermost entries of [`SiteEnv::ctx`] that the site's checkpoint
+    /// does not cover ([`tel_site`]).
+    unchecked: u32,
 }
 
 /// `binders` innermost context entries are binders the conversion checker
@@ -1532,6 +1954,19 @@ fn site_env(
     top_module: Option<ModuleId>,
     site: &PrintSite,
     binders: u32,
+    ps: &mut PrintState,
+) -> R<SiteEnv> {
+    site_env_(st, top_module, site, binders, false, ps)
+}
+
+/// [`site_env`]; `real_names` names a nameless binder `x`, as
+/// `underAbstractionAbs'`'s `realName` does for `addContext tel`.
+fn site_env_(
+    st: &mut TCState,
+    top_module: Option<ModuleId>,
+    site: &PrintSite,
+    binders: u32,
+    real_names: bool,
     ps: &mut PrintState,
 ) -> R<SiteEnv> {
     // Inside a submodule (a `where` block, a record module, a module) upstream
@@ -1615,7 +2050,10 @@ fn site_env(
         elab.iter().map(|b| !b).collect()
     };
     for e in &names[outer..] {
-        let s = agda_utils::resolve(*e).to_string();
+        let mut s = agda_utils::resolve(*e).to_string();
+        if real_names && (s.is_empty() || s == "_") {
+            s = "x".to_string();
+        }
         let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
         x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
         ctx.push(x);
@@ -1653,7 +2091,7 @@ fn site_env(
         .collect();
     let mut taken = ctx.clone();
     taken.extend(lets.iter().map(|l| l.name.clone()));
-    Ok(SiteEnv { site: site.clone(), scope, ctx, let_folds, taken })
+    Ok(SiteEnv { site: site.clone(), scope, ctx, let_folds, taken, unchecked: 0 })
 }
 
 /// Is `v` something the reifier prints the way upstream does, as far as this
@@ -1718,9 +2156,44 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
             Ok(())
         };
         match t.term(u) {
-            Term::Var(..) | Term::MetaV(..) | Term::Dummy(..) => elims(t.spine(u), &mut work)?,
+            // A generalised variable, `Var n (Proj _ p : es)` with `p` a
+            // `.generalizedField-`, prints as the variable's own name
+            // (`reifyTerm`'s hack, `InternalToAbstract.hs:512`).
+            Term::Var(..) => {
+                let es = t.spine(u);
+                match es.first() {
+                    Some(&crate::syntax_internal::Elim::Proj(_, p))
+                        if crate::generalize::get_generalized_field_name(&t.qname(p).name.concrete.to_string())
+                            .is_some() =>
+                    {
+                        elims(&es[1..], &mut work)?
+                    }
+                    _ => elims(es, &mut work)?,
+                }
+            }
+            Term::MetaV(..) | Term::Dummy(..) => elims(t.spine(u), &mut work)?,
             Term::Def(q, _) => {
-                name_ok(q)?;
+                match ext_lam_clauses(st, q) {
+                    // An extended lambda prints as its clauses (`reifyExtLam`,
+                    // `InternalToAbstract.hs:957`), not as its generated
+                    // name: what they mention is what is printed.
+                    Some(cls) => {
+                        names.borrow_mut().push(q);
+                        for cl in cls {
+                            if crate::iapply_confluence::has_def_p(&cl.named_pats) {
+                                continue;
+                            }
+                            pattern_names(t, &cl.named_pats, true, &name_ok)?;
+                            work.extend(cl.body);
+                        }
+                    }
+                    // An absurd lambda prints as `λ ()` (`reifyDef`'s
+                    // `isAbsurdLambdaName x`, `InternalToAbstract.hs:786`).
+                    None if t.qname(q).name.concrete.to_string().starts_with(".absurdlambda") => {
+                        names.borrow_mut().push(q)
+                    }
+                    None => name_ok(q)?,
+                }
                 elims(t.spine(u), &mut work)?;
             }
             Term::Con(c, ci, _) => {
@@ -1738,6 +2211,59 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
             }
             Term::DontCare(x) => work.push(x),
             Term::Lit(_) | Term::Level(_) | Term::Sort(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// The clauses of `q` if it is an extended lambda that `reifyDef` prints
+/// as one (`funExtLam = Just _`, no system, no display form).
+fn ext_lam_clauses(st: &TCState, q: crate::syntax_internal::QNameId) -> Option<&[crate::syntax_internal::Clause]> {
+    let d = st.def_id(q).and_then(|d| st.definition(d))?;
+    if !d.display.is_empty() {
+        return None;
+    }
+    match &d.the_def {
+        crate::monad::state::Defn::Function(f) => match f.ext_lam {
+            Some((_, kind)) if kind != crate::monad::state::EXT_LAM_SYSTEM && f.with.is_none() => {
+                Some(&f.clauses)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The constructor and projection names in a clause's patterns, for
+/// [`printable_`].
+fn pattern_names(
+    t: &crate::syntax_internal::Terms,
+    ps: &[agda_syntax::common::NamedArg<crate::syntax_internal::DeBruijnPattern>],
+    visible: bool,
+    name_ok: &dyn Fn(crate::syntax_internal::QNameId) -> R<()>,
+) -> R<()> {
+    use crate::syntax_internal::Pattern;
+    for p in ps {
+        let shown = visible && p.info.hiding == Hiding::NotHidden;
+        match &p.thing.thing {
+            Pattern::ConP(c, _, qs) => {
+                name_ok(t.con_head(c.clone()).name)?;
+                pattern_names(t, qs, shown, name_ok)?;
+            }
+            Pattern::ProjP(_, q) => name_ok(q.clone())?,
+            Pattern::DefP(_, q, qs) => {
+                name_ok(q.clone())?;
+                pattern_names(t, qs, shown, name_ok)?;
+            }
+            // A dot pattern prints by its origin (`reifyPatterns`,
+            // `InternalToAbstract.hs:1354`), which this port's elaborator
+            // does not always give as upstream's does: `test/Fail/Issue2047`'s
+            // `λ { (valSuc _) → … }` came out `(valSuc .(suc-0 _))`.  One
+            // under a hidden argument is stripped (`stripImps`), and is not
+            // looked at.
+            Pattern::DotP(..) if shown => return Err("a dot pattern in an extended lambda"),
+            Pattern::DotP(..) => {}
+            Pattern::VarP(..) | Pattern::LitP(..) | Pattern::IApplyP(..) => {}
         }
     }
     Ok(())
@@ -1765,7 +2291,14 @@ fn unnamed_var(st: &TCState, env: &SiteEnv, v: TermId) -> R<()> {
         };
         match t.term(u) {
             Term::Var(n, _) => {
-                if n >= k {
+                // A generalised variable prints as its field's name, not the
+                // context variable's (see [`printable_`]).
+                let gen_field = matches!(
+                    t.spine(u).first(),
+                    Some(&crate::syntax_internal::Elim::Proj(_, p))
+                        if crate::generalize::get_generalized_field_name(&t.qname(p).name.concrete.to_string()).is_some()
+                );
+                if n >= k && !gen_field {
                     let i = (n - k) as usize;
                     let x = env.ctx.len().checked_sub(1 + i).and_then(|j| env.ctx.get(j));
                     match x {
@@ -1906,7 +2439,7 @@ fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintS
                 |tc| crate::rules::decl::get_module_free_vars(tc, mid),
             )
         }),
-        base_ctx_len: env.ctx.len(),
+        base_ctx_len: env.ctx.len() - env.unchecked as usize,
         base_checkpoint: env.site.checkpoint,
         display_origins,
         let_folds: env.let_folds.clone(),
@@ -2379,6 +2912,24 @@ fn call_frame(
                     ws.push(de);
                     ws.extend(pwords("matches the inferred value"));
                     ws.push(dv);
+                    return Ok((fsep(ws), range.flatten()));
+                }
+                // ```haskell
+                // CheckPattern p tel t -> addContext tel $ fsep $
+                //   pwords "when checking that the pattern" ++ [prettyA p] ++
+                //   pwords "has type" ++ [prettyTCM t]
+                // ```
+                // (`Pretty/Call.hs:63`).
+                Some(CallRecord::CheckPattern { pat, binders, range: r, site, .. }) => {
+                    decide(r.clone());
+                    let ts = terms_of(i)?;
+                    let env = tel_env(st, recs.top_module, site, *binders, ps)?;
+                    let dp = a2c_pattern(st, &env, opts, ps, pat)?;
+                    let dt = pretty_lhs_term(st, &env, opts, ps, ts[0])?;
+                    let mut ws = pwords("when checking that the pattern");
+                    ws.push(dp);
+                    ws.extend(pwords("has type"));
+                    ws.push(dt);
                     return Ok((fsep(ws), range.flatten()));
                 }
                 Some(CallRecord::PatternLinearity { value, name, range: r }) => {

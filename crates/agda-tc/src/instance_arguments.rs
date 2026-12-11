@@ -1848,8 +1848,15 @@ fn find_instance_at(
                 .min_by_key(|r| r.to_interval().map_or(u32::MAX, |i| i.length()))
                 .cloned()
                 .unwrap_or(agda_syntax::position::Range::None);
+            let no_errs = errs.is_empty();
             tc.trace_range(crate::monad::base::CallRange::of(best), |tc| {
-                crate::rules::type_error(tc, TypeError::InstanceNoCandidate(a, names))
+                // The type, for the message; recorded only when there is no
+                // ruled-out candidate to print (`prCand`, not rendered).
+                let site = if no_errs { crate::error_pretty::record_error_site(tc, &[t.term]) } else { 0 };
+                crate::error_pretty::with_site(
+                    crate::rules::type_error(tc, TypeError::InstanceNoCandidate(a, names)),
+                    site,
+                )
             })
         }
         1 => {

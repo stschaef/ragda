@@ -911,8 +911,11 @@ pub enum UnifyResult {
     /// would, so upstream's `unify s rightToLeftStrategy` is stuck on the
     /// same problem.  The caller may raise upstream's soft
     /// `SplitError.UnificationStuck`.  The string is the first recorded
-    /// `UnificationFailure`, for messages.
-    UnificationStuck(&'static str),
+    /// `UnificationFailure`, for messages.  The list is `errs` itself, for
+    /// printing: kept only while error rendering records
+    /// ([`crate::error_pretty::recording`]), and `None` then too if one of
+    /// the failures has no record.
+    UnificationStuck(&'static str, Option<Vec<std::rc::Rc<crate::error_pretty::UnifFailure>>>),
 }
 
 /// `unifyIndices gamma flex a us vs`.
@@ -3102,11 +3105,12 @@ enum StepOut {
 }
 
 /// Why a step was stuck.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum StuckWhy {
     /// Upstream's own `UnifyStuck err` for this very step; `None` is
-    /// `UnifyStuck []`, `Some` names the `UnificationFailure`.
-    Upstream(Option<&'static str>),
+    /// `UnifyStuck []`, `Some` names the `UnificationFailure` (and carries
+    /// it, while error rendering records).
+    Upstream(Option<(&'static str, Option<std::rc::Rc<crate::error_pretty::UnifFailure>>)>),
     /// This port declined a step upstream might have taken (or answered
     /// differently): a refusal, which makes the whole search uncertified.
     Port(&'static str),
@@ -3173,6 +3177,9 @@ fn unify(tc: &mut Tc<'_>, k_rule: KRule, s0: UState, depth: u32) -> TCM<UnifyRes
         }
         let mut blocked: Option<Blocker> = None;
         let mut stuck: Vec<&'static str> = Vec::new();
+        // `errs` of this state's `UnifyStuck errs`, upstream's failures in
+        // the order the proposals were tried (`err1 ++! err2`).
+        let mut errs: Option<Vec<std::rc::Rc<crate::error_pretty::UnifFailure>>> = Some(Vec::new());
         let mut next: Option<(UState, Option<PatSubst>, Option<SolutionOut>, LogStep)> = None;
         let mut scanned_to: usize = 0;
         'search: for k in (0..s.eq_count()).rev() {
@@ -3190,7 +3197,7 @@ fn unify(tc: &mut Tc<'_>, k_rule: KRule, s0: UState, depth: u32) -> TCM<UnifyRes
                             StepOut::NoUnify(_) => "no-unify",
                             StepOut::Blocked(_) => "blocked",
                             StepOut::Stuck(StuckWhy::Upstream(None)) => "stuck",
-                            StepOut::Stuck(StuckWhy::Upstream(Some(w))) => w,
+                            StepOut::Stuck(StuckWhy::Upstream(Some((w, _)))) => w,
                             StepOut::Stuck(StuckWhy::Port(w)) => w,
                         };
                         eprintln!(
@@ -3211,7 +3218,19 @@ fn unify(tc: &mut Tc<'_>, k_rule: KRule, s0: UState, depth: u32) -> TCM<UnifyRes
                                 Some(b0) => b0.either(b),
                             });
                         }
-                        StepOut::Stuck(StuckWhy::Upstream(why)) => stuck.extend(why),
+                        StepOut::Stuck(StuckWhy::Upstream(why)) => {
+                            if let Some((why, rec)) = why {
+                                stuck.push(why);
+                                match rec {
+                                    Some(r) => {
+                                        if let Some(es) = errs.as_mut() {
+                                            es.push(r);
+                                        }
+                                    }
+                                    None => errs = None,
+                                }
+                            }
+                        }
                         StepOut::Stuck(StuckWhy::Port(why)) => {
                             port.get_or_insert(why);
                             stuck.push(why);
@@ -3303,7 +3322,8 @@ fn unify(tc: &mut Tc<'_>, k_rule: KRule, s0: UState, depth: u32) -> TCM<UnifyRes
                 if let Some(first) = uncertified {
                     return Ok(UnifyResult::Stuck(first));
                 }
-                return Ok(UnifyResult::UnificationStuck(first));
+                let errs = if crate::error_pretty::recording(tc) { errs } else { None };
+                return Ok(UnifyResult::UnificationStuck(first, errs));
             }
         }
     }
@@ -3395,7 +3415,11 @@ fn deletion_step(
             "index unification's Deletion step: the two sides are equal only by solving a \
              metavariable or postponing a constraint, where upstream's pureConversion blocks",
         )),
-        Pure::Equal if !k_rule.deletion_allowed() => StepOut::Stuck(StuckWhy::Upstream(Some(k_rule.why_deletion()))),
+        // `UnifyStuck [UnifyReflexiveEq (varTel s) a u]`.
+        Pure::Equal if !k_rule.deletion_allowed() => {
+            let rec = crate::error_pretty::unif_failure_reflexive(tc, &s.var_tel, a.term, u);
+            StepOut::Stuck(StuckWhy::Upstream(Some((k_rule.why_deletion(), rec))))
+        }
         Pure::Equal => {
             let s1 = solve_eq(tc, k, u, s.clone());
             let eq_tel = map_tele_types(tc, &s1.var_tel, &s1.eq_tel, false)?;
@@ -3532,7 +3556,7 @@ fn injectivity_step(
             )))
         }
         UnifyResult::Blocked(b) => return Ok(StepOut::Blocked(b)),
-        UnifyResult::Stuck(_) | UnifyResult::UnificationStuck(_) if !k_rule.without_k => {
+        UnifyResult::Stuck(_) | UnifyResult::UnificationStuck(..) if !k_rule.without_k => {
             // "If not --without-K, we can simply ignore the higher-dimensional
             //  equations and simplify the equation as in the non-indexed case."
             (hdu_tel, PatSubst::raise(nc as u32), ctel_pats)
@@ -3540,8 +3564,36 @@ fn injectivity_step(
         // `UnifyStuck [UnifyIndicesNotVars …]` (`Unify.hs:634`), which is
         // upstream's answer exactly when the inner search is certainly stuck
         // there as well.
-        UnifyResult::UnificationStuck(_) => {
-            return Ok(StepOut::Stuck(StuckWhy::Upstream(Some(k_rule.why_injectivity()))))
+        //
+        // ```haskell
+        // UnifyStuck _ -> let n           = eqCount s
+        //                     Equal (unDom -> a) u v = getEquality k s
+        //                 in return $ UnifyStuck [UnifyIndicesNotVars
+        //                      (varTel s `abstract` eqTel s) a
+        //                      (raise n u) (raise n v) (raise (n-k) ixs)]
+        // ```
+        //
+        // `getEquality`'s type is `flattenTel`'s: the equation's own, raised
+        // past itself and the later equations (by `n - k`).
+        UnifyResult::UnificationStuck(..) => {
+            let rec = if crate::error_pretty::recording(tc) {
+                let n = s.eq_count() as u32;
+                let kk = k as u32;
+                let a0 = crate::rules::term::dom_type(tc, s.eq_tel.entries[k].dom).term;
+                let a = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n - kk, a0);
+                let u = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, s.eq_lhs[k]);
+                let v = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, s.eq_rhs[k]);
+                let ixs_r: Vec<TermId> = ixs
+                    .iter()
+                    .map(|x| crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n - kk, *x))
+                    .collect();
+                let mut tel = s.var_tel.clone();
+                tel.entries.extend(s.eq_tel.entries.iter().copied());
+                crate::error_pretty::unif_failure_indices_not_vars(tc, &tel, a, u, v, &ixs_r)
+            } else {
+                None
+            };
+            return Ok(StepOut::Stuck(StuckWhy::Upstream(Some((k_rule.why_injectivity(), rec)))));
         }
         UnifyResult::Stuck(_) => return Ok(StepOut::Stuck(StuckWhy::Port(k_rule.why_injectivity()))),
         UnifyResult::Unifies { tel, sigma: rho0, .. } => {
@@ -3965,7 +4017,15 @@ fn solution_step(
         // outside sort annotations only, a subset of upstream's.
         let ut = pattern_to_term(tc, &p)?;
         if recursive_eq_certain(tc, &var_tel, i, ut) {
-            return Ok(StepOut::Stuck(StuckWhy::Upstream(Some("UnifyRecursiveEq"))));
+            // `UnifyRecursiveEq (varTel s) a i u`, `a` the solution's type
+            // in `varTel s` (`isHom`), `u` as it was solved for.
+            let rec = if crate::error_pretty::recording(tc) {
+                let x = tc.st.terms.var(Tier::Scratch, i, &[]);
+                crate::error_pretty::unif_failure_recursive(tc, &var_tel, a.term, x, u)
+            } else {
+                None
+            };
+            return Ok(StepOut::Stuck(StuckWhy::Upstream(Some(("UnifyRecursiveEq", rec)))));
         }
         return Ok(StepOut::Stuck(StuckWhy::Port("index unification: Solution, but the solution mentions the variable it solves")));
     };

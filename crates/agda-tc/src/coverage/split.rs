@@ -492,7 +492,7 @@ pub fn compute_neighbourhood(
         // (`Coverage.hs:1057`).  Its one ported consumer is `checkEmptyType`
         // (`crate::empty`), which reads it as `DontKnow`; it recognises the
         // case by this exact reason.  Every other caller refuses on it.
-        UnifyResult::UnificationStuck(_) => Err(TCErr::NotImplemented(CERTIFIED_UNIFICATION_STUCK)),
+        UnifyResult::UnificationStuck(..) => Err(TCErr::NotImplemented(CERTIFIED_UNIFICATION_STUCK)),
         UnifyResult::Unifies {
             tel: delta1p,
             sigma: rho0,
