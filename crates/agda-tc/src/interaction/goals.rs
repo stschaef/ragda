@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use agda_syntax::abstract_syntax::{self as a, name::Name as AName};
 use agda_syntax::common::pretty::{nest, render, sep, text, Doc, Pretty};
-use agda_syntax::common::{InteractionId, MetaId, NameId};
+use agda_syntax::common::{InteractionId, MetaId, NameId, ProblemId};
 use agda_syntax::concrete::name::Name as CName;
 use agda_syntax::scope::base::ScopeInfo;
 use rustc_hash::FxHashMap;
@@ -1260,17 +1260,46 @@ pub(crate) fn made_in_generalize_tel(tc: &mut Tc<'_>, env: &MetaEnv) -> TCM<bool
 ///
 /// Each solved point prints as `bin (pretty m) ":=" (pretty e)`, `m` the
 /// point's `?n`; with no range, no pids and `alwaysUnblock`, `OutputForm`'s
-/// suffix is empty.  Reifying an open constraint (`Reify ProblemConstraint`)
-/// is not ported, so any live constraint refuses.
+/// suffix is empty.  Each open constraint (`getAllConstraints`, the awake
+/// ones and then the sleeping ones, most recently parked first) is
+/// `reify`d (`instance Reify ProblemConstraint`) and printed as the goal
+/// buffer prints one ([`constraint_doc`]'s `OutputForm` style), with what
+/// that refuses.
 pub fn constraints_doc(
     st: &mut TCState,
     norm: Rewrite,
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> TCM<Doc> {
-    let live = st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).count();
-    if live > 0 || st.awake_constraint_count() > 0 {
-        return Err(ni("Cmd_constraints with an open constraint (reifying a ProblemConstraint is not ported)"));
+    if st.awake_constraint_count() > 0 {
+        return Err(ni("Cmd_constraints with an awake constraint"));
+    }
+    let mut cs: Vec<crate::monad::state::ConstraintId> =
+        st.sleeping_constraints().filter(|c| st.constraint_is_live(*c)).collect();
+    cs.sort_by_key(|c| std::cmp::Reverse(st.constraint_sleep_seq(*c)));
+    // `stripConstraintPids`.
+    sort_by_is_blocked(st, &mut cs);
+    let iis = interaction_metas(st);
+    let mut docs = Vec::with_capacity(cs.len());
+    for &c in &cs {
+        let pids = strip_pids(st, &cs, c);
+        docs.push(constraint_doc(st, c, ConstraintStyle::OutputForm(norm), None, &pids, opts, ps, &iis)?);
+    }
+    // A constraint woken and parked again can be left in the store in
+    // several copies, upstream and here alike, and how many is the wake
+    // history's, which is not shown to be upstream's: `test/interaction/
+    // Issue731` lists `Set₁ = _2` ten times in agda 2.9.0 and fourteen times
+    // here, in another order.  Two constraints that print alike are refused.
+    {
+        let mut seen = std::collections::HashSet::new();
+        for d in &docs {
+            if !seen.insert(agda_syntax::common::pretty::render(d)) {
+                return Err(ni(
+                    "Cmd_constraints listing a constraint more than once (the number of copies a \
+                     re-parked constraint leaves is not known to be upstream's)",
+                ));
+            }
+        }
     }
     let ss = solved_points(st, norm, None, true, false, opts, ps)?;
     let lines = ss.into_iter().map(|(ii, ce)| {
@@ -1280,7 +1309,8 @@ pub fn constraints_doc(
             agda_syntax::common::pretty::nest(2, text(":=").beside_sp(ce.pretty())),
         ])
     });
-    Ok(agda_syntax::common::pretty::vcat(lines))
+    // `return $ ss ++ cs`.
+    Ok(agda_syntax::common::pretty::vcat(lines.chain(docs)))
 }
 
 /// `getAllUnsolvedWarnings`' `InteractionMetaBoundaries` (`Pretty/Warning.hs:
@@ -1382,9 +1412,10 @@ pub fn interaction_meta_boundaries(
 ///   `LevelCmp`, `IsEmpty`, `FindInstance` (not one this port parked
 ///   without its candidates), `CheckDataSort`, `UsableAtModality` (at the
 ///   default modality) or `UnquoteTactic`;
-/// * a blocker that mentions a problem (`stripPids` would print the problem
-///   numbers, which are this port's) or a definition, or a meta whose number
-///   [`meta_number_printable`] does not vouch for;
+/// * a blocker or a `belongs to problem` that names a problem whose number
+///   [`TCState::problem_number`] does not vouch for, a blocker that mentions
+///   a definition, or a meta whose number [`meta_number_printable`] does not
+///   vouch for;
 /// * a blocked meta in a printed term (`stInstantiateBlocking`).
 pub fn render_unsolved_constraints(
     st: &mut TCState,
@@ -1449,7 +1480,8 @@ pub fn render_unsolved_constraints(
         agda_syntax::position::Range::None => "error: [UnsolvedConstraints]".to_owned(),
         r => format!("{r}: error: [UnsolvedConstraints]"),
     };
-    let mut docs: Vec<Doc> = Vec::new();
+    // `filterM interestingConstraint cs`.
+    let mut interesting: Vec<crate::monad::state::ConstraintId> = Vec::new();
     for c in cs {
         let pc = st.constraint(c).clone();
         // `interestingConstraint`.
@@ -1471,7 +1503,15 @@ pub fn render_unsolved_constraints(
                 _ => continue,
             }
         }
-        docs.push(constraint_doc(st, c, ConstraintStyle::Warning, None, opts, ps, &iis)?);
+        interesting.push(c);
+    }
+    // `mapM (prettyConstraint . stripPids) $ List.sortBy (compare `on`
+    // isBlocked) cs'`.
+    sort_by_is_blocked(st, &mut interesting);
+    let mut docs: Vec<Doc> = Vec::new();
+    for &c in &interesting {
+        let pids = strip_pids(st, &interesting, c);
+        docs.push(constraint_doc(st, c, ConstraintStyle::Warning, None, &pids, opts, ps, &iis)?);
     }
     if docs.is_empty() {
         let d = fsep(pwords("Unsolved constraints"));
@@ -1609,16 +1649,18 @@ fn unify_elims_meta_env(
     meta_env(st, m, ps, iis)
 }
 
-/// One live constraint `c`, printed in `style`, with its `(blocked on …)`
-/// suffix (the problem ids stripped: the caller refuses when `stripPids`
-/// would keep any).  `head_meta`: under `--cubical`, the goal of
-/// `getConstraintsMentioning`, whose `hasHeadMeta` / `unifyElimsMeta` may
-/// move the constraint into the goal's context.
+/// One live constraint `c`, printed in `style`, with its `(blocked on …,
+/// belongs to problem …)` suffix.  `pids`: the constraint's problems that
+/// `stripPids` keeps ([`strip_pids`]).  `head_meta`: under `--cubical`, the
+/// goal of `getConstraintsMentioning`, whose `hasHeadMeta` /
+/// `unifyElimsMeta` may move the constraint into the goal's context.
+#[allow(clippy::too_many_arguments)]
 pub fn constraint_doc(
     st: &mut TCState,
     c: crate::monad::state::ConstraintId,
     style: ConstraintStyle,
     head_meta: Option<MetaId>,
+    pids: &[ProblemId],
     opts: PrintOptions,
     ps: &mut PrintState,
     iis: &FxHashMap<MetaId, InteractionId>,
@@ -1628,8 +1670,8 @@ pub fn constraint_doc(
     use agda_syntax::common::pretty::{hang, parens_non_empty, vcat};
     let meta_doc = constraint_meta_doc;
     let pc = st.constraint(c).clone();
-    // `blockedOn unblock`, refusing what `stripPids` would print.
-    let blocked = blocker_doc(st, &pc.unblocker, &meta_doc)?;
+    // `sep [blockedOn unblock, prPids pids]`.
+    let blocked = blocker_doc(st, &pc.unblocker, &meta_doc, pids)?;
     let mut env = constraint_env(st, c, ps, iis)?;
     if let (Some(m), ConstraintStyle::OutputForm(norm)) = (head_meta, style) {
         if let Some(es) = has_head_meta(st, &env, &pc.constraint.value, m, norm)? {
@@ -1905,6 +1947,36 @@ pub fn constraint_doc(
             );
             a2c_in_meta(st, &env, opts, ps, &e)?.pretty()
         }
+        // `reify (UnBlock m)` (`BasicOps.hs:452`), for the goal buffer and
+        // `Cmd_constraints` (`prettyInterestingConstraints` drops every
+        // `UnBlock` but a postponed constructor disambiguation, refused by
+        // its caller):
+        //
+        // ```haskell
+        // mi <- lookupMetaInstantiation m
+        // m' <- reify (MetaV m [])
+        // case mi of
+        //   BlockedConst t -> do e <- reify t; return $ Assign m' e
+        //   PostponedTypeCheckingProblem cl -> …
+        // ```
+        //
+        // printed `Assign m e -> bin (pretty m) ":=" (pretty e)`, `toConcrete
+        // (Assign m e) = noTakenNames $ Assign <$> toConcrete m <*>
+        // toConcreteCtx TopCtx e`.  Only `BlockedConst` is ported.
+        Constraint::UnBlock(m) if output_form => {
+            let t = match &st.meta(*m).instantiation {
+                MetaInstantiation::BlockedConst(t) => t.get(),
+                MetaInstantiation::PostponedTypeCheckingProblem(_) => {
+                    return Err(ni("printing an unsolved constraint on a postponed type-checking problem"))
+                }
+                // `OpenMeta{} -> __IMPOSSIBLE__`, `InstV{} -> __IMPOSSIBLE__`
+                // (the UnBlock of a solved meta is gone upstream).
+                _ => return Err(ni("printing an UnBlock constraint on a meta that is not blocked")),
+            };
+            let name = constraint_meta_doc(st, *m)?;
+            let e = blocked_const_doc(st, &env, *m, t, opts, ps)?;
+            sep([name, nest(2, text(":=").beside_sp(e))])
+        }
         _ => return Err(ni("printing an unsolved constraint of this kind")),
     };
     if range.is_unknown() {
@@ -1919,12 +1991,12 @@ pub fn constraint_doc(
             agda_syntax::position::Range::None => agda_syntax::common::pretty::empty(),
             r => text(format!(" [ at {r} ]")),
         };
-        return Ok(hang(body, 2, sep([prange, parens_non_empty(sep([blocked]))])));
+        return Ok(hang(body, 2, sep([prange, parens_non_empty(blocked)])));
     }
     // `prettyRangeConstraint noRange pids unblock c`: `c <?> sep [prange
     // r, parensNonEmpty $ sep [blockedOn unblock, prPids pids]]`, the
-    // range and (stripped) pids empty.
-    let suffix = sep([agda_syntax::common::pretty::empty(), parens_non_empty(sep([blocked]))]);
+    // range empty.
+    let suffix = sep([agda_syntax::common::pretty::empty(), parens_non_empty(blocked)]);
     let mut d = hang(body, 2, suffix);
     // `prettyConstraint`: `d $$ nest 4 ("[ at" <+> prettyTCM r <+> "]")`
     // unless `getRange c` is empty.
@@ -1960,34 +2032,65 @@ fn qname_doc(
     Ok(c.pretty())
 }
 
-/// `blockedOn` (`Pretty/Constraint.hs:84`) with `prettyTCM Blocker`
-/// (`Pretty.hs:482`), the pids stripped: `empty` for `alwaysUnblock`,
-/// `"stuck"` for `neverUnblock`, `"blocked on" <+> u` otherwise.
+/// `sep [blockedOn unblock, prPids pids]` (`Pretty/Constraint.hs:66`, and
+/// `instance Pretty (OutputForm a b)`, `BasicOps.hs:520`, alike) with
+/// `prettyTCM Blocker` (`Pretty.hs:482`):
+///
+/// ```haskell
+/// prPids []    = empty
+/// prPids [pid] = "belongs to problem" <+> prettyTCM pid
+/// prPids pids  = "belongs to problems" <+> fsep (punctuate "," $ map prettyTCM pids)
+/// comma | null pids = empty
+///       | otherwise = ","
+/// blockedOn (UnblockOnAll bs) | Set.null bs = empty
+/// blockedOn (UnblockOnAny bs) | Set.null bs = "stuck" <> comma
+/// blockedOn u = "blocked on" <+> (prettyTCM u <> comma)
+/// ```
+///
+/// A problem prints by its number, as upstream numbers it
+/// ([`TCState::problem_number`]), or the constraint is refused.
 fn blocker_doc(
     st: &TCState,
     b: &crate::syntax_internal::Blocker,
     meta_doc: &dyn Fn(&TCState, MetaId) -> TCM<Doc>,
+    pids: &[ProblemId],
 ) -> TCM<Doc> {
     use crate::syntax_internal::Blocker as B;
-    use agda_syntax::common::pretty::{fsep, punctuate};
+    use agda_syntax::common::pretty::{empty, fsep, punctuate};
+    let pid_doc = |p: ProblemId| -> TCM<Doc> {
+        st.problem_number(p).map(|n| text(n.to_string())).ok_or_else(|| {
+            ni("printing a problem id of a module whose problem numbering is not known to be upstream's")
+        })
+    };
     fn go(
         st: &TCState,
         b: &B,
         meta_doc: &dyn Fn(&TCState, MetaId) -> TCM<Doc>,
+        pid_doc: &dyn Fn(ProblemId) -> TCM<Doc>,
     ) -> TCM<Doc> {
         let set = |name: &str, bs: &[B]| -> TCM<Doc> {
-            // `Set.toList`: by `MetaId`, i.e. by number.
+            // `Set.toList`, by the derived `Ord Blocker`: the constructors
+            // in declaration order (`UnblockOnAll`, `UnblockOnAny`,
+            // `UnblockOnMeta`, `UnblockOnProblem`, `UnblockOnDef`), a
+            // `MetaId` by number (one module's), a `ProblemId` by number.
             let mut ms: Vec<MetaId> = Vec::with_capacity(bs.len());
+            let mut ps: Vec<ProblemId> = Vec::new();
             for b in bs {
                 match b {
                     B::UnblockOnMeta(m) => ms.push(*m),
+                    B::UnblockOnProblem(p) => ps.push(*p),
                     _ => return Err(ni("printing a nested blocker")),
                 }
             }
             ms.sort_by_key(|m| m.id);
-            let mut ds = Vec::with_capacity(ms.len());
+            ps.sort();
+            ps.dedup();
+            let mut ds = Vec::with_capacity(ms.len() + ps.len());
             for m in ms {
                 ds.push(meta_doc(st, m)?);
+            }
+            for p in ps {
+                ds.push(text("problem").beside_sp(pid_doc(p)?));
             }
             Ok(text(name).beside(
                 text("(").beside(fsep(punctuate(text(","), ds))).beside(text(")")),
@@ -1997,17 +2100,143 @@ fn blocker_doc(
             B::UnblockOnMeta(m) => meta_doc(st, *m),
             B::UnblockOnAll(bs) => set("all", &bs.iter().cloned().collect::<Vec<_>>()),
             B::UnblockOnAny(bs) => set("any", &bs.iter().cloned().collect::<Vec<_>>()),
-            B::UnblockOnProblem(_) => Err(ni(
-                "printing a constraint blocked on a problem (its number is this port's)",
-            )),
+            // `prettyTCM (UnblockOnProblem p) = "problem" <+> pretty p`.
+            B::UnblockOnProblem(p) => Ok(text("problem").beside_sp(pid_doc(*p)?)),
             B::UnblockOnDef(_) => Err(ni("printing a constraint blocked on a definition")),
         }
     }
-    match b {
-        B::UnblockOnAll(bs) if bs.is_empty() => Ok(agda_syntax::common::pretty::empty()),
-        B::UnblockOnAny(bs) if bs.is_empty() => Ok(text("stuck")),
-        b => Ok(text("blocked on").beside_sp(go(st, b, meta_doc)?)),
+    let comma = |d: Doc| if pids.is_empty() { d } else { d.beside(text(",")) };
+    let blocked_on = match b {
+        B::UnblockOnAll(bs) if bs.is_empty() => empty(),
+        B::UnblockOnAny(bs) if bs.is_empty() => comma(text("stuck")),
+        b => text("blocked on").beside_sp(comma(go(st, b, meta_doc, &pid_doc)?)),
+    };
+    let pr_pids = match pids {
+        [] => empty(),
+        [p] => text("belongs to problem").beside_sp(pid_doc(*p)?),
+        ps => {
+            let mut ds = Vec::with_capacity(ps.len());
+            for p in ps {
+                ds.push(pid_doc(*p)?);
+            }
+            text("belongs to problems").beside_sp(fsep(punctuate(text(","), ds)))
+        }
+    };
+    Ok(sep([blocked_on, pr_pids]))
+}
+
+/// `stripPids` (`BasicOps.hs:732`, `Pretty/Constraint.hs:58`): the
+/// problems of `c` that some constraint of `cs` is blocked on
+/// (`interestingPids`, the `allBlockingProblems` of their unblockers), in
+/// `Set.toList` order.
+pub(crate) fn strip_pids(
+    st: &TCState,
+    cs: &[crate::monad::state::ConstraintId],
+    c: crate::monad::state::ConstraintId,
+) -> Vec<ProblemId> {
+    let mut interesting = Vec::new();
+    for c in cs {
+        blocking_problems(&st.constraint(*c).unblocker, &mut interesting);
     }
+    let mut out: Vec<ProblemId> =
+        st.constraint(c).problems.iter().copied().filter(|p| interesting.contains(p)).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `allBlockingProblems` (`Syntax/Internal/Blockers.hs:145`), appended to
+/// `out`.
+pub(crate) fn blocking_problems(b: &crate::syntax_internal::Blocker, out: &mut Vec<ProblemId>) {
+    use crate::syntax_internal::Blocker;
+    match b {
+        Blocker::UnblockOnAll(bs) | Blocker::UnblockOnAny(bs) => {
+            for b in bs.iter() {
+                blocking_problems(b, out)
+            }
+        }
+        Blocker::UnblockOnProblem(p) => out.push(*p),
+        Blocker::UnblockOnMeta(_) | Blocker::UnblockOnDef(_) => {}
+    }
+}
+
+/// `List.sortBy (compare `on` isBlocked)` (`stripConstraintPids`,
+/// `prettyInterestingConstraints`): a stable sort putting the constraints
+/// not blocked on a problem (`isBlocked = not . null . allBlockingProblems
+/// . constraintUnblocker`) first.
+pub(crate) fn sort_by_is_blocked(st: &TCState, cs: &mut [crate::monad::state::ConstraintId]) {
+    cs.sort_by_key(|c| {
+        let mut v = Vec::new();
+        blocking_problems(&st.constraint(*c).unblocker, &mut v);
+        !v.is_empty()
+    });
+}
+
+/// `reify t` for `UnBlock m`'s `BlockedConst t` (`blockTermOnProblem`,
+/// `MetaVars.hs:558`): upstream's `t` is `abstract tel v`, the blocked term
+/// `v` closed over the context `tel` the meta was made in, and the
+/// `UnBlock` constraint lives in the top context (`inTopContext $
+/// addConstraint …`), so it prints as a lambda over `tel`.  This port keeps
+/// `v` in the meta's context; it is closed over the meta's telescope here
+/// (`teleLam`, every binder an `Abs`) and printed under no context, with the
+/// constraint's scope, at the root checkpoint (`inTopContext`).
+fn blocked_const_doc(
+    st: &mut TCState,
+    env: &MetaEnv,
+    m: MetaId,
+    v: crate::syntax_internal::TermId,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<Doc> {
+    use crate::monad::base::MetaInstantiation;
+    use crate::syntax_internal::{Abs, AbsKind, Tier};
+    let tel = {
+        let ctx = st.meta(m).info.context;
+        let entries = st.contexts.entries(ctx);
+        let mut cx = crate::monad::context::Context::empty();
+        for en in entries.into_iter().rev() {
+            cx.push(en);
+        }
+        cx.to_telescope()
+    };
+    // `getContextTelescope` at the meta's making: its permutation is `idP
+    // (size tel)`.
+    if st
+        .meta_aux(st.meta(m).aux)
+        .and_then(|a| a.permutation.clone())
+        .is_some_and(|p| p.len() != tel.len() || !p.iter().enumerate().all(|(i, &q)| q as usize == i))
+    {
+        return Err(ni("printing a blocked term whose meta is not over its whole context"));
+    }
+    let mut t = v;
+    for e in tel.entries.iter().rev() {
+        let info = st.terms.dom(e.dom).info;
+        t = st.terms.lam(Tier::Scratch, info, Abs { name: e.name, kind: AbsKind::Abs, body: t });
+    }
+    let s = st.terms.inf_sort(Tier::Scratch, crate::syntax_internal::Univ::UType, 0);
+    let ty = crate::syntax_internal::Type { sort: s, term: st.terms.sort_term(Tier::Scratch, s) };
+    let top = MetaEnv {
+        context: crate::monad::context::ContextId::EMPTY,
+        checkpoint: crate::monad::context::CheckpointId::ROOT,
+        ctx: Vec::new(),
+        aligned: true,
+        teletype: crate::telescope::Teletype { tel: crate::syntax_internal::Telescope::default(), ty },
+        lets: Vec::new(),
+        fold_upto: 0,
+        site: crate::monad::state::MetaSite { vars: None, ..env.site.clone() },
+        ..env.clone()
+    };
+    let mut tc = Tc::new(st);
+    let t = with_meta_info(&mut tc, &top, |tc| crate::meta_vars::instantiate_full::instantiate_full(tc, t))?;
+    let mut ms = Vec::new();
+    crate::meta_vars::all_metas_in(&mut tc, t, &mut ms);
+    if ms.iter().any(|m| {
+        !matches!(tc.st.meta(*m).instantiation, MetaInstantiation::OpenMeta(_) | MetaInstantiation::InstV(_))
+    }) {
+        return Err(ni("printing a constraint that mentions a blocked meta (stInstantiateBlocking)"));
+    }
+    let e = reify_term_in_meta(&mut tc, &top, opts, ps, t)?;
+    Ok(a2c_in_meta(st, &top, opts, ps, &e)?.pretty())
 }
 
 /// `enterClosure` for a constraint, as far as printing goes: the closure's

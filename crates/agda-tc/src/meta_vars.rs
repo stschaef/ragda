@@ -1178,13 +1178,18 @@ fn eta_expand_meta_in_context(
     // overwrite there is unconditional, but its `Records` callers are reached
     // only for metas still open in practice), so it is refused by keeping
     // the first solution, which is the sound reading.
+    //
+    // `inTopContext $ noConstraints $ assignTerm' …`: a problem of its own,
+    // drawn from upstream's supply (its id is what a later problem's number
+    // counts from, `TCState::problem_number`), whose leftover blocking
+    // constraints are an error ("should never produce any constraints").
     if !tc.st.is_open_meta(m) {
         if records || !matches!(tc.st.meta(m).instantiation, MetaInstantiation::InstV(_)) {
             return Ok(());
         }
-        return reassign_singleton(tc, m, &names, u);
+        return crate::constraints::no_constraints(tc, |tc| reassign_singleton(tc, m, &names, u));
     }
-    assign_term(tc, m, &names, u)
+    crate::constraints::no_constraints(tc, |tc| assign_term(tc, m, &names, u))
 }
 
 /// `newRecordMetaCtx` (`MetaVars.hs:394`): `con` applied to one fresh meta per

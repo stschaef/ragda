@@ -675,12 +675,24 @@ pub fn add_unblock(tc: &mut Tc<'_>, m: MetaId) -> TCM<()> {
 /* -------------------------------------------------------------------------- */
 
 /// `fresh :: ProblemId`.
+#[track_caller]
 pub fn fresh_problem(tc: &mut Tc<'_>) -> ProblemId {
-    ProblemId(tc.st.fresh(crate::monad::state::Counter::Problem) as u64)
+    let p = ProblemId(tc.st.fresh(crate::monad::state::Counter::Problem) as u64);
+    // `solvingProblem`'s `verboseBracket "tc.constr.solve" 50 ("working on
+    // problem " ++ show pid)`, numbered as `agda` prints it: for comparing
+    // the two supplies draw for draw (`PrintSites::problem_numbers_base`).
+    static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *DEBUG.get_or_init(|| std::env::var_os("RAGDA_PROBLEM_DEBUG").is_some()) {
+        if let Some(base) = tc.st.printing.problem_numbers_base {
+            eprintln!("working on problem {} {}", p.0 + 1 - u64::from(base), std::panic::Location::caller());
+        }
+    }
+    p
 }
 
 /// `newProblem_`: run `k` with a fresh problem id active, then solve the awake
 /// queue.
+#[track_caller]
 pub fn new_problem(
     tc: &mut Tc<'_>,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<()>,
@@ -717,6 +729,7 @@ pub fn wake_if_problem_solved(tc: &mut Tc<'_>, pid: ProblemId) {
 }
 
 /// `newProblemDontWake_`.
+#[track_caller]
 pub fn new_problem_dont_wake(
     tc: &mut Tc<'_>,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<()>,
@@ -823,6 +836,7 @@ pub fn steal_constraints(tc: &mut Tc<'_>, pid: ProblemId) {
 /// `test/Fail/Issue4135`).  Nothing can make progress on such a constraint
 /// while assignment is off. Any constraint the problem still has after `k`
 /// would survive that solve, so `k` fails here as soon as it leaves one.
+#[track_caller]
 pub fn non_constraining<T>(
     tc: &mut Tc<'_>,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
@@ -862,6 +876,7 @@ pub fn non_constraining<T>(
 }
 
 /// `noConstraints`: run `k` and fail if it leaves constraints behind.
+#[track_caller]
 pub fn no_constraints<T>(
     tc: &mut Tc<'_>,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
@@ -871,6 +886,7 @@ pub fn no_constraints<T>(
 
 /// `reallyNoConstraints = noConstraints' True` (`Constraints.hs:164`): "As
 /// 'noConstraints' but also fail for non-blocking constraints."
+#[track_caller]
 pub fn really_no_constraints<T>(
     tc: &mut Tc<'_>,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
@@ -879,6 +895,7 @@ pub fn really_no_constraints<T>(
 }
 
 /// `noConstraints' includingNonBlocking problem` (`Constraints.hs:171`).
+#[track_caller]
 fn no_constraints_<T>(
     tc: &mut Tc<'_>,
     including_non_blocking: bool,
@@ -957,6 +974,7 @@ fn no_constraints_<T>(
 
 /// `guardConstraint c blocker`: run `blocker`; solve `c` if it left nothing
 /// behind, otherwise park `c` on the problem.
+#[track_caller]
 pub fn guard_constraint(
     tc: &mut Tc<'_>,
     c: Constraint,

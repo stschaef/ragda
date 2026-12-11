@@ -471,8 +471,13 @@ fn in_declaration_<T>(
     let inside_mutual = tc.env.cold.mutual_block.is_some();
 
     // `newProblem_`: so that constraints this declaration leaves behind are
-    // attributed to it and can be found again by `check_solved`.
-    let pid = crate::constraints::fresh_problem(tc);
+    // attributed to it and can be found again by `check_solved`.  Upstream
+    // has no such problem: its id comes from a supply of its own
+    // (`Counter::DeclProblem`), not upstream's `ProblemId` supply.
+    let pid = agda_syntax::common::ProblemId(
+        crate::monad::state::DECL_PROBLEM_BASE
+            + u64::from(tc.st.fresh(crate::monad::state::Counter::DeclProblem)),
+    );
     tc.st.note_declaration_problem(pid);
     let mut ps: Vec<agda_syntax::common::ProblemId> = match &tc.env.active_problems {
         Some(v) => v.to_vec(),
@@ -792,6 +797,73 @@ fn check_pragma(tc: &mut Tc<'_>, r: &agda_syntax::position::Range, p: &a::Pragma
     })
 }
 
+/// `DuplicateBuiltinBinding b x y` raised by `bindBuiltinName` under
+/// `traceCall (CheckPragma r (BuiltinPragma b x))`, rendered as `agda`
+/// prints it (`Errors.hs:673`, `Pretty/Call.hs:155`):
+///
+/// ```haskell
+/// DuplicateBuiltinBinding b x y -> fsep $
+///   pwords "Duplicate binding for built-in thing" ++ [pretty b <> comma] ++
+///   pwords "previous binding to" ++ [prettyTCM x]
+/// ```
+///
+/// over `when checking the pragma BUILTIN b x`, `x` the previous binding
+/// (`bindBuiltinName b x = … Just (Builtin y) -> typeError $
+/// DuplicateBuiltinBinding b y x`).  Ported for a previous binding that is
+/// a definition or constructor alone (`prettyTCM` of `Def q []` is `q` as
+/// the scope spells it) and a pragma name the scope spells; anything else
+/// keeps the tag-only `GenericError`.  Any other error passes through.
+fn duplicate_builtin_binding(
+    tc: &mut Tc<'_>,
+    e: TCErr,
+    b: BuiltinId,
+    old: Option<crate::syntax_internal::TermId>,
+    x: &agda_syntax::scope::base::ResolvedName,
+) -> TCErr {
+    use agda_syntax::common::pretty::{fsep, pwords, render, text, vcat};
+    use agda_syntax::scope::base::ResolvedName;
+    let TCErr::TypeError(d) = &e else { return e };
+    if !matches!(&d.kind, TypeError::GenericError(m) if m.starts_with("DuplicateBuiltinBinding: ")) {
+        return e;
+    }
+    let Some(old) = old else { return e };
+    let old_name = match tc.st.terms.view(old) {
+        crate::syntax_internal::Term::Def(q, _) if tc.st.terms.spine(old).is_empty() => q,
+        crate::syntax_internal::Term::Con(c, _, _) if tc.st.terms.spine(old).is_empty() => {
+            tc.st.terms.con_head(c).name
+        }
+        _ => return e,
+    };
+    let new_name = match x {
+        ResolvedName::DefinedName(_, d, a::Suffix::NoSuffix) => Some(&d.name),
+        ResolvedName::FieldName(xs) => xs.iter().next().map(|d| &d.name),
+        ResolvedName::ConstructorName(_, xs) => xs.iter().next().map(|d| &d.name),
+        _ => None,
+    };
+    let Some(new_name) = new_name else { return e };
+    let new_name = tc.st.terms.intern_qname(new_name.clone());
+    // `printing_scope`'s `enabled` gate is `-W`'s, for warnings; an error is
+    // printed whatever the warning flags say, so the gate is lifted here.
+    let enabled = tc.st.printing.enabled.take();
+    let docs = crate::warning_pretty::printing_scope(tc, "DuplicateBuiltinBinding").and_then(|scope| {
+        let old_doc = crate::warning_pretty::qname_in_scope(tc, &scope, old_name)?;
+        let frame = crate::warning_pretty::pragma_frame(tc, "DuplicateBuiltinBinding", new_name, |n| {
+            format!("BUILTIN {} {n}", b.as_str())
+        })?;
+        Some((old_doc, frame))
+    });
+    tc.st.printing.enabled = enabled;
+    let Some((old_doc, frame)) = docs else { return e };
+    let mut ws = pwords("Duplicate binding for built-in thing");
+    ws.push(text(format!("{},", b.as_str())));
+    ws.extend(pwords("previous binding to"));
+    ws.push(text(old_doc));
+    let body = render(&vcat([fsep(ws), text(frame)]));
+    let mut d = d.clone();
+    d.kind = TypeError::Rendered { name: "DuplicateBuiltinBinding", body: body.into() };
+    TCErr::TypeError(d)
+}
+
 fn check_pragma_(tc: &mut Tc<'_>, r: &agda_syntax::position::Range, p: &a::Pragma) -> TCM<()> {
     match p {
         // ```haskell
@@ -805,13 +877,15 @@ fn check_pragma_(tc: &mut Tc<'_>, r: &agda_syntax::position::Range, p: &a::Pragm
             let Some(b) = BuiltinId::by_id(rb.thing.as_str()) else {
                 return Err(no_such_builtin_name(rb.thing.as_str()));
             };
+            let old = crate::monad::builtin::get_builtin(tc.st, b);
             if crate::rules::builtin::is_untyped_builtin(b) {
                 // Upstream `bindUntypedBuiltin`s these in the *scope* checker
                 // and `checkPragma` then does nothing.  This port's scope
                 // checker does not reach the builtin table, so the binding
                 // happens here instead; the observable effect is the same, and
                 // the duplicate check `bindBuiltinName` performs is not lost.
-                return crate::rules::builtin::bind_untyped_builtin(tc, b, x);
+                return crate::rules::builtin::bind_untyped_builtin(tc, b, x)
+                    .map_err(|e| duplicate_builtin_binding(tc, e, b, old, x));
             }
             // `bindBuiltin`'s first arms (`Rules/Builtin.hs:905-909`), in the
             // top context:
@@ -837,6 +911,7 @@ fn check_pragma_(tc: &mut Tc<'_>, r: &agda_syntax::position::Range, p: &a::Pragm
                 return old_builtin(tc, r, b, new, x);
             }
             crate::rules::builtin::bind_builtin(tc, b, x)
+                .map_err(|e| duplicate_builtin_binding(tc, e, b, old, x))
         }
         // ```haskell
         // A.BuiltinNoDefPragma rb _kind x
@@ -1491,6 +1566,7 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
             let debug = std::env::var_os("RAGDA_UNDO_DEBUG").is_some();
             let before = mark.metas();
             let first_metas = tc.st.meta_count();
+            let first_problems = tc.st.problem_supply();
             tc.st.rollback_keeping_error_warnings(mark);
             if debug {
                 eprintln!("UNDODEBUG arm metas-at-start={before} metas-after-rollback={}", tc.st.meta_count());
@@ -1499,7 +1575,7 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl Fn(&mut Tc<'_>) -> TCM<T>) -> TCM<T
             // again to render the error's body, if it is one that has one.
             if crate::error_pretty::renders_in_place(tc, &e, false) {
                 crate::rules::term::restore_scope(tc, scope);
-                crate::error_pretty::render_in_place(tc, &e, false, first_metas, &k);
+                crate::error_pretty::render_in_place(tc, &e, false, (first_metas, first_problems), &k);
             }
             Err(e)
         }
@@ -1524,9 +1600,10 @@ fn render_on_error<T>(tc: &mut Tc<'_>, wider: bool, keep: bool, k: impl Fn(&mut 
             // check's failing state is kept, as the first's is for an error
             // with no body (below).
             let first_metas = tc.st.meta_count();
+            let first_problems = tc.st.problem_supply();
             tc.st.rollback_keeping_error_warnings(mark);
             crate::rules::term::restore_scope(tc, scope);
-            crate::error_pretty::render_in_place(tc, &e, keep, first_metas, &k);
+            crate::error_pretty::render_in_place(tc, &e, keep, (first_metas, first_problems), &k);
             Err(e)
         }
         r => {
