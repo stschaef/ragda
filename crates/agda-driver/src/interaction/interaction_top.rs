@@ -307,6 +307,13 @@ pub trait FileLoader {
     /// over every message.  A loader that cannot stream ignores this.
     fn set_running_info_sink(&mut self, _sink: Option<RunningInfoSink>) {}
 
+    /// Where the next [`FileLoader::load`]'s highlighting log goes after
+    /// each event, for the events whose place is final to be printed as they
+    /// happen ([`agda_tc::interaction::highlighting::HighlightSink`]), once
+    /// every running-info message reported so far has gone out.  `None` for
+    /// none; a loader that cannot ignores this.
+    fn set_highlight_sink(&mut self, _sink: Option<agda_tc::interaction::highlighting::HighlightSink>) {}
+
     /// `Cmd_load_highlighting_info`'s lookup for `file`, a file that exists:
     /// `getVisitedModule` of the module the file holds, then the
     /// `iSourceHash` comparison against the file as it is now.
@@ -941,6 +948,24 @@ pub struct Session {
     /// How many of the current command's responses, from the first, went
     /// out through [`Session::stream`] already.
     streamed: std::rc::Rc<std::cell::Cell<usize>>,
+    /// The responses of the current load that went out through
+    /// [`Session::stream`], in order ([`Session::reconcile_streamed`]).
+    sent: std::rc::Rc<std::cell::RefCell<Vec<(Sent, Response)>>>,
+    /// How many highlighting responses [`Session::load_highlighting`] gave
+    /// the current load's answer, if it answered with its highlighting.
+    hl_answered: std::cell::Cell<Option<usize>>,
+}
+
+/// What a response that went out ahead of a load's answer is
+/// ([`Session::reconcile_streamed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sent {
+    /// The load's prologue.
+    Prologue,
+    /// A `Resp_RunningInfo`.
+    Running,
+    /// One of the load's highlighting chunks ([`HighlightStreamer`]).
+    Chunk,
 }
 
 /// [`FileLoader::set_running_info_sink`]'s sink: `(level, message, report)`.
@@ -985,6 +1010,8 @@ impl Session {
             json: false,
             stream: None,
             streamed: std::rc::Rc::new(std::cell::Cell::new(0)),
+            sent: Default::default(),
+            hl_answered: std::cell::Cell::new(None),
         }
     }
 
@@ -1009,6 +1036,7 @@ impl Session {
         if let Some(s) = &self.stream {
             (s.borrow_mut().0)(r, self.buffer_highlighting_map().as_ref());
             self.streamed.set(self.streamed.get() + 1);
+            self.sent.borrow_mut().push((Sent::Prologue, r.clone()));
         }
     }
 
@@ -1024,6 +1052,7 @@ impl Session {
         self.json = old.json;
         self.stream = old.stream;
         self.streamed = old.streamed;
+        self.sent = old.sent;
         self.raised.set(Some(Raised::Unimplemented));
     }
 
@@ -1268,23 +1297,52 @@ pub fn replay_highlight_log(
     file_tokens: HighlightingInfo,
     leftover: bool,
 ) -> (Vec<HighlightingInfo>, HighlightingInfo) {
-    use crate::interaction::highlighting::range::{r_to_r, range_to_range};
-    use agda_tc::interaction::highlighting::HlLevel;
-    let mut out = Vec::new();
-    let mut syntax = HighlightingInfo::new();
-    // `highlightWarning`, as each scope-checker warning was raised:
-    // before `createInterface` prints the tokens.
-    for w in scope_warnings {
-        let info = HighlightingInfo::mconcat_singletons(w.iter().map(|(r, m)| (r_to_r(r), m)));
-        syntax = info.merge(&syntax);
-        out.push(info);
-    }
-    out.push(file_tokens.clone());
-    let mut tokens = file_tokens.into_token_map();
+    let (mut replay, mut out) = Replay::start(scope_warnings, file_tokens);
     for ev in events {
+        out.push(replay.step(ev));
+    }
+    let (toks, syntax) = replay.finish();
+    if leftover {
+        out.push(toks);
+    }
+    (out, syntax)
+}
+
+/// [`replay_highlight_log`] one event at a time: what each event prints
+/// depends only on the events before it, so a prefix of the log can be
+/// printed before the rest exists ([`HighlightStreamer`]).
+pub struct Replay {
+    syntax: HighlightingInfo,
+    tokens: crate::interaction::highlighting::precise::TokenMap,
+}
+
+impl Replay {
+    /// The scope checker's warnings' highlighting (`highlightWarning`, as
+    /// each was raised, before `createInterface` prints the tokens), then
+    /// the file's tokens.
+    pub fn start(
+        scope_warnings: &[Vec<(agda_syntax::position::Range, agda_syntax::common::aspect::Aspects)>],
+        file_tokens: HighlightingInfo,
+    ) -> (Replay, Vec<HighlightingInfo>) {
+        use crate::interaction::highlighting::range::r_to_r;
+        let mut out = Vec::new();
+        let mut syntax = HighlightingInfo::new();
+        for w in scope_warnings {
+            let info = HighlightingInfo::mconcat_singletons(w.iter().map(|(r, m)| (r_to_r(r), m)));
+            syntax = info.merge(&syntax);
+            out.push(info);
+        }
+        out.push(file_tokens.clone());
+        let tokens = file_tokens.into_token_map();
+        (Replay { syntax, tokens }, out)
+    }
+
+    /// What the event prints.
+    pub fn step(&mut self, ev: &agda_tc::interaction::highlighting::HlEvent) -> HighlightingInfo {
+        use crate::interaction::highlighting::range::{r_to_r, range_to_range};
+        use agda_tc::interaction::highlighting::HlLevel;
         if let Some(t) = &ev.typechecks {
-            out.push(type_checks_chunk(t));
-            continue;
+            return type_checks_chunk(t);
         }
         // `convert (constructorInfo <> nameInfo)`: `mconcat` of the
         // singletons, i.e. a right fold.
@@ -1293,26 +1351,150 @@ pub fn replay_highlight_log(
         // as raised; `stTokens` is not touched (only a parse warning's
         // goes there, and those are not logged here).
         if ev.warning.is_some() {
-            syntax = info.merge(&syntax);
-            out.push(info);
-            continue;
+            self.syntax = info.merge(&self.syntax);
+            return info;
         }
         let r = range_to_range(&ev.range);
-        let chunk = info.merge(&tokens.inside(r));
+        let chunk = info.merge(&self.tokens.inside(r));
         if ev.level == HlLevel::Full {
-            tokens.remove_inside(r);
-            syntax = chunk.merge(&syntax);
+            self.tokens.remove_inside(r);
+            self.syntax = chunk.merge(&self.syntax);
         }
-        out.push(chunk);
+        chunk
     }
-    // `toks <- useTC stTokens; printHighlightingInfo KeepHighlighting toks`,
-    // after the last declaration; a rejected load never gets there.
-    let toks = tokens.into_info();
-    syntax = syntax.merge(&toks);
-    if leftover {
-        out.push(toks);
+
+    /// `toks <- useTC stTokens; printHighlightingInfo KeepHighlighting
+    /// toks`, after the last declaration (a rejected load never gets
+    /// there), and the whole syntax highlighting.
+    pub fn finish(self) -> (HighlightingInfo, HighlightingInfo) {
+        let toks = self.tokens.into_info();
+        let syntax = self.syntax.merge(&toks);
+        (toks, syntax)
     }
-    (out, syntax)
+}
+
+/// Prints a load's highlighting while the load runs: given the log after
+/// each event, it replays the events whose place is final
+/// ([`agda_tc::interaction::highlighting::HighlightLog::final_prefix`]) as
+/// [`Session::load_highlighting`] will ([`Replay`]) and sends each chunk
+/// through the session's stream.  What it sent is the start of the load's
+/// highlighting in the answer ([`Session::reconcile_streamed`]).
+///
+/// It stops at what refuses the load's highlighting when the load ends, as
+/// [`Session::load_highlighting`] checks it: the log refused, a call's range
+/// in a second file, a definition site with no source file; and it waits
+/// while a postponed problem is open.
+struct HighlightStreamer {
+    file: String,
+    md_only_agda_blocks: bool,
+    method: HighlightingMethod,
+    module_to_source: ModuleToSource,
+    stream: std::rc::Rc<std::cell::RefCell<ResponseStream>>,
+    streamed: std::rc::Rc<std::cell::Cell<usize>>,
+    sent: std::rc::Rc<std::cell::RefCell<Vec<(Sent, Response)>>>,
+    state: std::cell::RefCell<StreamerState>,
+    /// The load is running: the log outlives it (later commands log into
+    /// it), and nothing goes out after the load's answer.
+    live: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+#[derive(Default)]
+struct StreamerState {
+    replay: Option<Replay>,
+    /// The next event of the log to replay.
+    next: usize,
+    stopped: bool,
+    /// The file of the first `typechecks` range.
+    file: Option<agda_utils::AbsolutePath>,
+}
+
+impl HighlightStreamer {
+    fn notify(&self, log: &agda_tc::interaction::highlighting::HighlightLog) {
+        if !self.live.get() {
+            return;
+        }
+        let mut st = self.state.borrow_mut();
+        if st.stopped {
+            return;
+        }
+        if log.refused.is_some() {
+            st.stopped = true;
+            return;
+        }
+        if !log.interactive || !log.pending_problems.is_empty() {
+            return;
+        }
+        let limit = log.final_prefix();
+        if limit <= st.next {
+            return;
+        }
+        if st.replay.is_none() {
+            let Ok(source) = std::fs::read_to_string(&self.file) else {
+                st.stopped = true;
+                return;
+            };
+            let Some(tokens) = generate_token_info_from_source(self.md_only_agda_blocks, &self.file, &source)
+            else {
+                st.stopped = true;
+                return;
+            };
+            let (replay, first) = Replay::start(&log.scope_warnings, tokens);
+            st.replay = Some(replay);
+            for info in first {
+                self.send(info, log);
+            }
+        }
+        while st.next < limit {
+            let ev = &log.events[st.next];
+            if let Some(t) = ev.typechecks.as_deref() {
+                for f in [t.pre.file(), t.r.file()].into_iter().filter_map(|f| f.path()) {
+                    match &st.file {
+                        None => st.file = Some(f),
+                        Some(f0) if *f0 == f => {}
+                        Some(_) => {
+                            st.stopped = true;
+                            return;
+                        }
+                    }
+                }
+            }
+            let mut mod_src = self.module_to_source.clone();
+            for (m, p) in &log.module_paths {
+                mod_src.insert(m.clone(), *p);
+            }
+            let known = ev.builder.iter().all(|(_, m)| {
+                m.definition_site
+                    .iter()
+                    .all(|d| mod_src.top_level_module_file_path(&d.module).is_some())
+            });
+            if !known {
+                st.stopped = true;
+                return;
+            }
+            let info = st.replay.as_mut().expect("started").step(ev);
+            st.next += 1;
+            self.send(info, log);
+        }
+    }
+
+    fn send(&self, info: HighlightingInfo, log: &agda_tc::interaction::highlighting::HighlightLog) {
+        if info.is_empty() {
+            return;
+        }
+        let mut mod_src = self.module_to_source.clone();
+        for (m, p) in &log.module_paths {
+            mod_src.insert(m.clone(), *p);
+        }
+        let r = Response::Resp_HighlightingInfo(
+            info,
+            RemoveTokenBasedHighlighting::KeepHighlighting,
+            self.method,
+            mod_src,
+        );
+        (self.stream.borrow_mut().0)(&r, None);
+        self.streamed.set(self.streamed.get() + 1);
+        self.sent.borrow_mut().push((Sent::Chunk, r));
+    }
 }
 
 impl Session {
@@ -1436,7 +1618,8 @@ impl Session {
                     mod_src.clone(),
                 )
             })
-            .collect();
+            .collect::<Vec<_>>();
+        self.hl_answered.set(Some(out.len()));
         Ok((out, unsolved, error_range))
     }
 
@@ -1495,6 +1678,81 @@ impl Session {
         loader: &mut dyn FileLoader,
         stream: bool,
     ) -> Vec<Response> {
+        self.sent.borrow_mut().clear();
+        self.hl_answered.set(None);
+        let out = self.cmd_load_(file, argv, after, loader, stream);
+        self.reconcile_streamed(out)
+    }
+
+    /// The answer to a load some of whose highlighting chunks went out while
+    /// it ran ([`HighlightStreamer`]): what went out, in the order it went
+    /// out, then the rest of `out`, the answer as computed afterwards.
+    ///
+    /// When the answer carries the load's highlighting, the chunks that went
+    /// out are its first ones and the running info that went out is all of
+    /// the answer's that comes before them, so this is `out` itself.  When
+    /// it does not (the load's highlighting was refused when it ended), the
+    /// chunks that went out are cleared (`Resp_ClearHighlighting
+    /// NotOnlyTokenBased`) before the rest of the answer: nothing of a
+    /// refused load's highlighting stays in the buffer.
+    fn reconcile_streamed(&self, out: Vec<Response>) -> Vec<Response> {
+        let sent = std::mem::take(&mut *self.sent.borrow_mut());
+        let chunks: Vec<&HighlightingInfo> = sent
+            .iter()
+            .filter(|(k, _)| *k == Sent::Chunk)
+            .filter_map(|(_, r)| match r {
+                Response::Resp_HighlightingInfo(info, ..) => Some(info),
+                _ => None,
+            })
+            .collect();
+        if chunks.is_empty() {
+            return out;
+        }
+        let n_prologue = sent.iter().filter(|(k, _)| *k == Sent::Prologue).count();
+        let mut n_running = sent.iter().filter(|(k, _)| *k == Sent::Running).count();
+        // The answer's highlighting responses, after its prologue: the load's
+        // own come first (a load that streams has no parser-warning chunks).
+        let answered: Vec<&HighlightingInfo> = out
+            .iter()
+            .skip(n_prologue)
+            .filter_map(|r| match r {
+                Response::Resp_HighlightingInfo(info, ..) => Some(info),
+                _ => None,
+            })
+            .collect();
+        let matches = self.hl_answered.get().is_some_and(|n| n >= chunks.len())
+            && answered.len() >= chunks.len()
+            && answered.iter().zip(&chunks).all(|(a, b)| a == b);
+        if !matches && std::env::var_os("RAGDA_STREAM_DEBUG").is_some() {
+            eprintln!(
+                "ragda: streamed highlighting not answered ({} chunks streamed, {:?} answered)",
+                chunks.len(),
+                self.hl_answered.get()
+            );
+        }
+        let mut n_chunks = if matches { chunks.len() } else { 0 };
+        let mut result: Vec<Response> = sent.into_iter().map(|(_, r)| r).collect();
+        if !matches {
+            result.push(Response::Resp_ClearHighlighting(TokenBased::NotOnlyTokenBased));
+        }
+        for r in out.into_iter().skip(n_prologue) {
+            match &r {
+                Response::Resp_RunningInfo(..) if n_running > 0 => n_running -= 1,
+                Response::Resp_HighlightingInfo(..) if n_chunks > 0 => n_chunks -= 1,
+                _ => result.push(r),
+            }
+        }
+        result
+    }
+
+    fn cmd_load_(
+        &mut self,
+        file: &str,
+        argv: &[String],
+        after: AfterLoad,
+        loader: &mut dyn FileLoader,
+        stream: bool,
+    ) -> Vec<Response> {
         self.state.interaction_points.clear();
         self.state.interaction_points_are_complete = false;
         self.state.current_file = None;
@@ -1524,22 +1782,51 @@ impl Session {
         // loader finds its place final, go out now ([`Session::set_stream`]);
         // all of them stay in `out`, in the same places.
         let streaming = stream && self.stream.is_some();
+        let hl_live = std::rc::Rc::new(std::cell::Cell::new(false));
         if streaming {
             for r in &out {
                 self.stream_now(r);
             }
             if let Some(s) = self.stream.clone() {
                 let streamed = self.streamed.clone();
+                let sent = self.sent.clone();
                 let hl = self.buffer_highlighting_map();
+                let s2 = s.clone();
                 loader.set_running_info_sink(Some(Box::new(move |level, msg: &str, report| {
-                    (s.borrow_mut().0)(&running_info_response(level, msg.to_owned(), report), hl.as_ref());
+                    let s = &s2;
+                    let r = running_info_response(level, msg.to_owned(), report);
+                    (s.borrow_mut().0)(&r, hl.as_ref());
                     streamed.set(streamed.get() + 1);
+                    sent.borrow_mut().push((Sent::Running, r));
                 })));
+                // At `Interactive`, the highlighting too, as the type checker
+                // computes it: upstream's `highlightAsTypeChecked` prints
+                // each chunk at once, so the editor colours the file while it
+                // is checked.
+                if self.highlighting_level == HighlightingLevel::Interactive {
+                    hl_live.set(true);
+                    let streamer = HighlightStreamer {
+                        live: hl_live.clone(),
+                        file: file.to_owned(),
+                        md_only_agda_blocks: self.md_only_agda_blocks,
+                        method: self.highlighting_method,
+                        module_to_source: self.module_to_source.clone(),
+                        stream: s.clone(),
+                        streamed: self.streamed.clone(),
+                        sent: self.sent.clone(),
+                        state: std::cell::RefCell::new(StreamerState::default()),
+                    };
+                    loader.set_highlight_sink(Some(agda_tc::interaction::highlighting::HighlightSink(
+                        std::rc::Rc::new(move |log| streamer.notify(log)),
+                    )));
+                }
             }
         }
         let mut result = loader.load(file, argv);
+        hl_live.set(false);
         if streaming {
             loader.set_running_info_sink(None);
+            loader.set_highlight_sink(None);
         }
         // A load that stopped on a parse or scope error: `highlightWarning`
         // printed the parser's warnings as `parseSource` raised them, before
@@ -3400,6 +3687,53 @@ mod tests {
         s3.run_interaction(&iotcm(r#"IOTCM "F.agda" None Direct (Cmd_load "F.agda" [])"#), &mut Streaming(None))
             .unwrap();
         assert_eq!(s3.take_streamed(), 0);
+    }
+
+    /// A load's answer after highlighting chunks went out while it ran
+    /// ([`Session::reconcile_streamed`]): the answer itself when it carries
+    /// them first, and otherwise what went out, a `Resp_ClearHighlighting
+    /// NotOnlyTokenBased`, and the rest of the answer.
+    #[test]
+    fn streamed_highlighting_is_the_answer_or_is_cleared() {
+        use agda_utils::range::{Range as R, Ranges};
+        let chunk = |f: i64| {
+            Response::Resp_HighlightingInfo(
+                HighlightingInfo::singleton(
+                    &Ranges::from_vec(vec![R { from: f, to: f + 1 }]).unwrap(),
+                    agda_syntax::common::aspect::Aspects::default(),
+                ),
+                RemoveTokenBasedHighlighting::KeepHighlighting,
+                HighlightingMethod::Direct,
+                ModuleToSource::default(),
+            )
+        };
+        let status = Response::Resp_ClearRunningInfo;
+        let ri = running_info_response(1, "Checking F (F.agda).".to_owned(), false);
+        let show = |rs: &[Response]| rs.iter().map(|r| format!("{r:?}")).collect::<Vec<_>>();
+
+        // Answered: the streamed chunks are the answer's first ones.
+        let s = session();
+        let answer = vec![status.clone(), ri.clone(), chunk(1), chunk(2), chunk(3), Response::Resp_ClearRunningInfo];
+        *s.sent.borrow_mut() =
+            vec![(Sent::Prologue, status.clone()), (Sent::Running, ri.clone()), (Sent::Chunk, chunk(1)), (Sent::Chunk, chunk(2))];
+        s.hl_answered.set(Some(3));
+        assert_eq!(show(&s.reconcile_streamed(answer.clone())), show(&answer));
+
+        // Refused when the load ended: what went out is cleared first.
+        let s = session();
+        let err = Response::Resp_ClearRunningInfo;
+        *s.sent.borrow_mut() =
+            vec![(Sent::Prologue, status.clone()), (Sent::Running, ri.clone()), (Sent::Chunk, chunk(1))];
+        s.hl_answered.set(None);
+        let got = s.reconcile_streamed(vec![status.clone(), ri.clone(), err.clone()]);
+        let want = vec![
+            status.clone(),
+            ri.clone(),
+            chunk(1),
+            Response::Resp_ClearHighlighting(TokenBased::NotOnlyTokenBased),
+            err,
+        ];
+        assert_eq!(show(&got), show(&want));
     }
 
     /// The `DisplayInfo`s of a transcript, in order.

@@ -2216,7 +2216,40 @@ fn strip(
                     // which `rules/def.rs` refuses (see `check_clause`), so
                     // they are carried through faithfully and rejected there
                     // rather than silently accepted here.
-                    a::Pattern::DotP(_) | a::Pattern::VarP(_) => {
+                    a::Pattern::DotP(dp) => {
+                        let v = crate::rules::lhs::unify::pattern_to_term(tc, &q.thing.thing)?;
+                        stripped.push(problem_eq(tc, p.thing.thing.clone(), v, dom));
+                        // "If dot-pattern is an application of the
+                        // constructor, try to preserve the arguments":
+                        //
+                        //     case appView e of
+                        //       Application (A.Con cs') es -> do
+                        //         unlessM (liftTCM $ c `elemConForms` cs') mismatch
+                        //         return $ (map . fmap . fmap) (A.DotP r) es
+                        //       _  -> return $ map (unnamed (A.WildP empty) <$) qs'
+                        //
+                        // (`TypeChecking/With.hs:533-538`).  Each argument is a
+                        // dot pattern of its own, so a `ProblemEq` of its own
+                        // further down (`test/Succeed/Issue4079`).
+                        let view = agda_syntax::abstract_syntax::views::app_view(dp.expr.clone());
+                        match &view.head {
+                            a::Expr::Con(cs) => {
+                                if !elem_con_forms(tc, c, cs) {
+                                    return mismatch(tc);
+                                }
+                                view.args
+                                    .into_iter()
+                                    .map(|arg| {
+                                        let e = arg.thing.thing;
+                                        let dot = a::Pattern::DotP(Box::new(a::pat::DotP { info: dp.info.clone(), expr: e }));
+                                        Arg::new(arg.info, agda_syntax::common::Named::new(arg.thing.name, dot))
+                                    })
+                                    .collect()
+                            }
+                            _ => wildcards_like(&qs_sub),
+                        }
+                    }
+                    a::Pattern::VarP(_) => {
                         let v = crate::rules::lhs::unify::pattern_to_term(tc, &q.thing.thing)?;
                         stripped.push(problem_eq(tc, p.thing.thing.clone(), v, dom));
                         wildcards_like(&qs_sub)

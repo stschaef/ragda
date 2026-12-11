@@ -2665,10 +2665,36 @@ fn check_lambda_binders(
         let pid = crate::constraints::new_problem(tc, |tc| {
             crate::conversion::leq_type(tc, target0, target)
         })?;
-        crate::meta_vars::block_term_on_problem(tc, target, lam, pid)
+        let r = crate::meta_vars::block_term_on_problem(tc, target, lam, pid)?;
+        refuse_if_speculated_target_open(tc, target)?;
+        Ok(r)
     } else {
-        crate::conversion::coerce(tc, cmp, lam, target0, target)
+        let r = crate::conversion::coerce(tc, cmp, lam, target0, target)?;
+        refuse_if_speculated_target_open(tc, target)?;
+        Ok(r)
     }
+}
+
+/// `dontUseTargetType`'s speculated function type was compared with a
+/// target that does not reduce to a function type (a meta's application, as
+/// a rule), and the target is still blocked afterwards.  Whether the
+/// comparison solves the meta now or leaves it for later decides whether
+/// the next lambda against the same meta is checked `useTargetType` or
+/// `dontUseTargetType`, and only the latter prints `isType_`'s
+/// `highlightAsTypeChecked` at each binder.  This port leaves such metas
+/// open where upstream solves them (pruning the speculated type's metas;
+/// `test/Succeed/Issue3960i`), so the `Interactive` level refuses.
+fn refuse_if_speculated_target_open(tc: &mut Tc<'_>, target: Type) -> TCM<()> {
+    if crate::interaction::highlighting::interactive(tc) {
+        let t = crate::reduce::whnf(tc, target.term)?;
+        if matches!(t, crate::syntax_internal::Blocked::Blocked(..)) {
+            crate::interaction::highlighting::refuse_interactive(
+                tc,
+                "a lambda's speculated function type against a target left blocked (Rules/Term.hs dontUseTargetType)",
+            );
+        }
+    }
+    Ok(())
 }
 
 /// `checkLambda'`'s `dontUseTargetType` (`Rules/Term.hs`), which is what a
@@ -2821,9 +2847,13 @@ fn check_lambda_dont_use_target(
         let pid = crate::constraints::new_problem(tc, |tc| {
             crate::conversion::leq_type(tc, pi, target)
         })?;
-        crate::meta_vars::block_term_on_problem(tc, target, lam, pid)
+        let r = crate::meta_vars::block_term_on_problem(tc, target, lam, pid)?;
+        refuse_if_speculated_target_open(tc, target)?;
+        Ok(r)
     } else {
-        crate::conversion::coerce(tc, cmp, lam, pi, target)
+        let r = crate::conversion::coerce(tc, cmp, lam, pi, target)?;
+        refuse_if_speculated_target_open(tc, target)?;
+        Ok(r)
     }
 }
 
