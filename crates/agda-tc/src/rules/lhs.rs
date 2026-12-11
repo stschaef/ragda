@@ -5510,9 +5510,15 @@ pub fn bind_as_patterns<R>(
 /// `checkDotPattern`.
 ///
 /// The `equalTerm` is the whole point: it is what stops a dot pattern from
-/// being an unchecked assertion.  Upstream skips it for an irrelevant domain,
-/// and so do we.  All of it runs under `traceCall (CheckDotPattern e v)`
-/// (`Rules/LHS.hs:397`), whose range is the expression's.
+/// being an unchecked assertion.  Agda 2.9.0 runs it under `applyDomToContext
+/// dom` together with the `checkExpr`, for an irrelevant domain as well (the
+/// `unless (isIrrelevant dom)` in today's `Rules/LHS.hs:406` is newer than
+/// 2.9.0, which rejects `f : .(n : Nat) → Nat → Nat; f .(suc zero) zero = …`
+/// with `[UnequalTerms]`, and needs the newer termination checker's #8699 fix
+/// to stay sound: test/Fail/Issue8699IrrelevantIndex).  The domain's modality
+/// is what lets the expression use the irrelevant pattern variables of an
+/// irrelevant position.  All of it runs under `traceCall (CheckDotPattern e
+/// v)` (`Rules/LHS.hs:397`), whose range is the expression's.
 fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
     let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&d.expr));
     crate::rules::term::hl_call(tc, &d.expr, |tc| {
@@ -5522,12 +5528,11 @@ fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
 
 fn check_dot_pattern_(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
     let ty = crate::rules::term::dom_type(tc, d.dom);
-    let info = tc.st.terms.arg_info(tc.st.terms.dom(d.dom).info).clone();
-    let u = crate::rules::term::check_expr(tc, &d.expr, ty)?;
-    if agda_syntax::common::is_irrelevant(&info) {
-        return Ok(());
-    }
-    crate::conversion::equal_term(tc, ty, u, d.term)
+    // `applyDomToContext dom $ do u <- checkExpr e a; equalTerm a u v`
+    crate::rules::modality::apply_dom_to_context(tc, d.dom, |tc| {
+        let u = crate::rules::term::check_expr(tc, &d.expr, ty)?;
+        crate::conversion::equal_term(tc, ty, u, d.term)
+    })
 }
 
 /// `checkAbsurdPattern (Absurd r a) = ensureEmptyType r a`
