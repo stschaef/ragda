@@ -190,9 +190,14 @@ pub struct TermCallRecord {
     /// The clause telescope the call's variables live in, its domains
     /// promoted (upstream's `addContext tel` in `termClause`).
     pub tel: Telescope,
-    /// Binders gone under since: the call is printed only at 0, where its
-    /// context is the clause telescope.
+    /// Binders gone under since (`terRaise`).
     pub raise: u32,
+    /// Those binders, outermost first: the names `addContext x` adds
+    /// (`ExtractCalls (Abs a)`), each with its domain (promoted) where
+    /// upstream adds one (`Pi`, a telescope entry) and `None` where it adds
+    /// a dummy (a lambda).  The call is printed under the clause telescope
+    /// and these, when there are `raise` of them.
+    pub binders: Vec<(agda_utils::Symbol, Option<crate::syntax_internal::DomId>)>,
     /// The clause's range: where the call was written.
     pub clause_range: agda_syntax::position::Range,
 }
@@ -2043,7 +2048,10 @@ fn size_depth_of(tc: &mut Tc<'_>, tel: &Telescope) -> i32 {
 ///     body' = raise n body `apply` teleArgs tel
 /// ```
 ///
-/// (The lambda-name harvesting, `useNames`, only renames.)  This is what makes
+/// with `useNames (peekLambdas body)` ([`use_names`]): the new variables
+/// take the names of the body's leading lambdas, and those not matched by
+/// one are `Inserted`, which `callInfoCall`'s `dropWhileEnd` drops when the
+/// call is printed (the verdict does not read either).  This is what makes
 /// `f = g 0` at type `Nat → T` the clause `f x = g 0 x`, so that a call `g … x`
 /// can be compared with `f`'s pattern `x` (`Succeed/Issue2376`).  A clause
 /// with no body or no recorded type is unchanged, as upstream; so is any
@@ -2064,6 +2072,7 @@ fn eta_expand_clause(tc: &mut Tc<'_>, cl: &Clause) -> Clause {
     if n == 0 {
         return cl.clone();
     }
+    let tel0 = use_names(tc, body, tel0);
     let mut ps = Vec::with_capacity(cl.named_pats.len() + tel0.len());
     for p in cl.named_pats.iter() {
         let mut q = p.clone();
@@ -2085,6 +2094,50 @@ fn eta_expand_clause(tc: &mut Tc<'_>, cl: &Clause) -> Clause {
     out.body = Some(body2);
     if let Some(ty) = out.ty.as_mut() {
         ty.thing = t2;
+    }
+    out
+}
+
+/// `etaExpandClause`'s `useNames xs $! telToList tel0` with `xs =
+/// peekLambdas body` (`TypeChecking/Functions.hs:50, 72-91`):
+///
+/// ```haskell
+/// peekLambdas v = case v of
+///   Lam info b -> (Arg info (absName b) :) $! peekLambdas (unAbs b)
+///   _ -> []
+///
+/// useNames []     tel       = map (setOrigin Inserted) tel
+/// useNames (_:_)  []        = []
+/// useNames (x:xs) (dom:tel)
+///   | sameHiding x dom = fmap (first $ const $ unArg x) dom : useNames xs tel
+///   | otherwise        = setOrigin Inserted dom : useNames (x:xs) tel
+/// ```
+fn use_names(tc: &mut Tc<'_>, body: TermId, tel0: Telescope) -> Telescope {
+    use agda_syntax::common::same_hiding;
+    let mut xs = Vec::new();
+    let mut v = body;
+    while let Term::Lam(info, b) = tc.st.terms.view(v) {
+        xs.push((tc.st.terms.arg_info(info).clone(), b.name));
+        v = b.body;
+    }
+    let mut out = Telescope::empty();
+    let mut xs = xs.into_iter().peekable();
+    for e in tel0.entries.iter() {
+        let dom = tc.st.terms.dom(e.dom).clone();
+        let info = tc.st.terms.arg_info(dom.info).clone();
+        match xs.peek() {
+            Some((xi, name)) if same_hiding(&xi.hiding, &info.hiding) => {
+                out.entries.push(crate::syntax_internal::TeleEntry { name: *name, dom: e.dom });
+                xs.next();
+            }
+            _ => {
+                let mut info2 = info;
+                info2.origin = agda_syntax::common::Origin::Inserted;
+                let id = tc.st.terms.intern_arg_info(info2);
+                let d = tc.st.terms.alloc_dom(Tier::Scratch, crate::syntax_internal::Dom { info: id, ..dom });
+                out.entries.push(crate::syntax_internal::TeleEntry { name: e.name, dom: d });
+            }
+        }
     }
     out
 }
@@ -2470,6 +2523,34 @@ struct Item {
     guarded: Order,
     /// `terPatternsRaise`.
     raise: u32,
+    /// The binders the `raise` counts, while the calls are recorded to be
+    /// printed ([`TermCallRecord::binders`]); `None` on every other run.
+    binders: Binders,
+}
+
+/// The binders [`Item::raise`] counts, innermost first: upstream's
+/// `addContext x` around `terRaise` (`ExtractCalls (Abs a)`, the `Pi` case),
+/// which a recorded call is printed under.
+type Binders = Option<Rc<Binder>>;
+
+struct Binder {
+    name: agda_utils::Symbol,
+    /// The `Pi`'s or telescope entry's domain; `None` for a lambda's
+    /// (`addContext x`, a dummy domain).
+    dom: Option<crate::syntax_internal::DomId>,
+    outer: Binders,
+}
+
+/// `addContext x` on the binders, only while calls are recorded to be
+/// printed.
+fn under_binder(
+    m: &TerM<'_, '_>,
+    binders: &Binders,
+    name: agda_utils::Symbol,
+    dom: Option<crate::syntax_internal::DomId>,
+) -> Binders {
+    m.tc.st.printing.term_calls.as_ref()?;
+    Some(Rc::new(Binder { name, dom, outer: binders.clone() }))
 }
 
 #[derive(Clone, Copy)]
@@ -2500,12 +2581,15 @@ fn extract_tele(m: &mut TerM<'_, '_>, nodes: &NodeMap, tel: &Telescope) -> Calls
     let mut stack: Vec<Item> = Vec::new();
     let guarded = m.guarded();
     let base = m.env.patterns_raise;
+    let mut binders: Binders = None;
     for (k, e) in tel.entries.iter().enumerate() {
         stack.push(Item {
             what: What::Dom(e.dom),
             guarded: guarded.clone(),
             raise: base + k as u32,
+            binders: binders.clone(),
         });
+        binders = under_binder(m, &binders, e.name, Some(e.dom));
     }
     run(m, nodes, stack)
 }
@@ -2516,6 +2600,7 @@ fn extract_term(m: &mut TerM<'_, '_>, nodes: &NodeMap, t: TermId) -> Calls {
         what: What::Term(t),
         guarded: m.guarded(),
         raise: m.env.patterns_raise,
+        binders: None,
     }];
     run(m, nodes, stack)
 }
@@ -2530,7 +2615,7 @@ fn run(m: &mut TerM<'_, '_>, nodes: &NodeMap, mut stack: Vec<Item>) -> Calls {
     let mut seen: BTreeSet<(u32, Order, u32)> = BTreeSet::new();
 
     while let Some(item) = stack.pop() {
-        let Item { what, guarded, raise } = item;
+        let Item { what, guarded, raise, binders } = item;
         match what {
             What::Type(t) => {
                 // `extract (El s t) = extract (s, t)`.
@@ -2538,11 +2623,13 @@ fn run(m: &mut TerM<'_, '_>, nodes: &NodeMap, mut stack: Vec<Item>) -> Calls {
                     what: What::Sort(t.sort),
                     guarded: guarded.clone(),
                     raise,
+                    binders: binders.clone(),
                 });
                 stack.push(Item {
                     what: What::Term(t.term),
                     guarded: guarded.clone(),
                     raise,
+                    binders: binders.clone(),
                 });
             }
             What::Dom(d) => {
@@ -2551,6 +2638,7 @@ fn run(m: &mut TerM<'_, '_>, nodes: &NodeMap, mut stack: Vec<Item>) -> Calls {
                     what: What::Type(dom.as_type()),
                     guarded: guarded.clone(),
                     raise,
+                    binders: binders.clone(),
                 });
             }
             What::Elim(e) => match e {
@@ -2560,6 +2648,7 @@ fn run(m: &mut TerM<'_, '_>, nodes: &NodeMap, mut stack: Vec<Item>) -> Calls {
                     what: What::Term(t),
                     guarded: guarded.clone(),
                     raise,
+                    binders: binders.clone(),
                 }),
                 // "TODO Andrea: conservative" — all three subterms.
                 Elim::IApply(x, y, a) => {
@@ -2568,6 +2657,7 @@ fn run(m: &mut TerM<'_, '_>, nodes: &NodeMap, mut stack: Vec<Item>) -> Calls {
                             what: What::Term(t),
                             guarded: guarded.clone(),
                             raise,
+                            binders: binders.clone(),
                         });
                     }
                 }
@@ -2589,15 +2679,16 @@ fn run(m: &mut TerM<'_, '_>, nodes: &NodeMap, mut stack: Vec<Item>) -> Calls {
                         what: What::Term(a),
                         guarded: guarded.clone(),
                         raise,
+                        binders: binders.clone(),
                     });
                 }
             }
-            What::Sort(s) => extract_sort(m, s, &guarded, raise, &mut stack),
+            What::Sort(s) => extract_sort(m, s, &guarded, raise, &binders, &mut stack),
             What::Term(t) => {
                 if !seen.insert((t.raw(), guarded.clone(), raise)) {
                     continue;
                 }
-                extract_one_term(m, nodes, t, &guarded, raise, &mut stack, &mut calls);
+                extract_one_term(m, nodes, t, &guarded, raise, &binders, &mut stack, &mut calls);
             }
         }
     }
@@ -2610,6 +2701,7 @@ fn extract_sort(
     s: SortId,
     guarded: &Order,
     raise: u32,
+    binders: &Binders,
     stack: &mut Vec<Item>,
 ) {
     // "Instantiate top-level MetaVar", for sorts.
@@ -2655,6 +2747,7 @@ fn extract_sort(
             what: What::Level(l),
             guarded: order::unknown(),
             raise,
+            binders: binders.clone(),
         }),
         // `PiSort a s1 s2 -> extract (a, s1, s2)`.  `s2` is an `Abs Sort`, so
         // it goes through `ExtractCalls (Abs a)` and raises; `a` and `s1` do
@@ -2664,16 +2757,19 @@ fn extract_sort(
                 what: What::Dom(d),
                 guarded: guarded.clone(),
                 raise,
+                binders: binders.clone(),
             });
             stack.push(Item {
                 what: What::Sort(s1),
                 guarded: guarded.clone(),
                 raise,
+                binders: binders.clone(),
             });
             stack.push(Item {
                 what: What::Sort(s2.body),
                 guarded: guarded.clone(),
                 raise: raise + u32::from(!s2.is_no_abs()),
+                binders: if s2.is_no_abs() { binders.clone() } else { under_binder(m, binders, s2.name, Some(d)) },
             });
         }
         Sort::FunSort(a, b) => {
@@ -2682,6 +2778,7 @@ fn extract_sort(
                     what: What::Sort(x),
                     guarded: guarded.clone(),
                     raise,
+                    binders: binders.clone(),
                 });
             }
         }
@@ -2689,6 +2786,7 @@ fn extract_sort(
             what: What::Sort(a),
             guarded: guarded.clone(),
             raise,
+            binders: binders.clone(),
         }),
         // `MetaS x es -> return empty` and `DefS d es -> return empty`
         // (`Termination/TermCheck.hs:834-835`).
@@ -2719,6 +2817,7 @@ fn extract_one_term(
     t: TermId,
     guarded: &Order,
     raise: u32,
+    binders: &Binders,
     stack: &mut Vec<Item>,
     calls: &mut Calls,
 ) {
@@ -2736,7 +2835,7 @@ fn extract_one_term(
     match m.tc.st.terms.view(t) {
         Term::Con(c, _, es) => {
             let es_v: Vec<Elim> = m.tc.st.terms.elims(tier, es).to_vec();
-            constructor(m, c, &es_v, guarded, raise, stack);
+            constructor(m, c, &es_v, guarded, raise, binders, stack);
         }
         // `Def g es -> tryReduceNonRecursiveClause g es extract $ function g es`.
         //
@@ -2808,8 +2907,9 @@ fn extract_one_term(
                     what: What::Term(v),
                     guarded: guarded.clone(),
                     raise,
+                    binders: binders.clone(),
                 }),
-                None => function(m, nodes, g, &es_v, guarded, raise, stack, calls),
+                None => function(m, nodes, g, &es_v, guarded, raise, binders, stack, calls),
             }
         }
         // "Abstraction. Preserves guardedness."
@@ -2819,6 +2919,7 @@ fn extract_one_term(
             // `extract (Abs x a) = addContext x $ terRaise $ extract a`;
             // `NoAbs` binds nothing and does not raise.
             raise: raise + u32::from(!b.is_no_abs()),
+            binders: if b.is_no_abs() { binders.clone() } else { under_binder(m, binders, b.name, None) },
         }),
         // "Neutral term. Destroys guardedness."
         Term::Var(_, es) => {
@@ -2828,6 +2929,7 @@ fn extract_one_term(
                     what: What::Elim(e),
                     guarded: order::unknown(),
                     raise,
+                    binders: binders.clone(),
                 });
             }
         }
@@ -2836,14 +2938,17 @@ fn extract_one_term(
                 what: What::Dom(d),
                 guarded: guarded.clone(),
                 raise,
+                binders: binders.clone(),
             });
             // `maskSizeLt` rewrites `Size< u` to `Size` before adding the
             // domain to the context; with sized types closed off at the policy
             // there is nothing for it to rewrite.
+            // `addContext (x, a) $ terRaise $ extract b`.
             stack.push(Item {
                 what: What::Type(b.body),
                 guarded: guarded.clone(),
                 raise: raise + u32::from(!b.is_no_abs()),
+                binders: if b.is_no_abs() { binders.clone() } else { under_binder(m, binders, b.name, Some(d)) },
             });
         }
         Term::Lit(_) => {}
@@ -2851,6 +2956,7 @@ fn extract_one_term(
             what: What::Sort(s),
             guarded: guarded.clone(),
             raise,
+            binders: binders.clone(),
         }),
         // "Unsolved metas are not considered termination problems, there will
         // be a warning for them anyway."  `MetaV x args -> return empty`
@@ -2861,11 +2967,13 @@ fn extract_one_term(
             what: What::Term(v),
             guarded: guarded.clone(),
             raise,
+            binders: binders.clone(),
         }),
         Term::Level(l) => stack.push(Item {
             what: What::Level(l),
             guarded: guarded.clone(),
             raise,
+            binders: binders.clone(),
         }),
         Term::Dummy(..) => {}
     }
@@ -2878,6 +2986,7 @@ fn constructor(
     es: &[Elim],
     guarded: &Order,
     raise: u32,
+    binders: &Binders,
     stack: &mut Vec<Item>,
 ) {
     let cutoff = m.cut_off();
@@ -2935,6 +3044,7 @@ fn constructor(
             what: What::Term(t),
             guarded: g2,
             raise,
+            binders: binders.clone(),
         });
     }
 }
@@ -2952,6 +3062,7 @@ fn function(
     es: &[Elim],
     guarded: &Order,
     raise: u32,
+    binders: &Binders,
     stack: &mut Vec<Item>,
     calls: &mut Calls,
 ) {
@@ -2976,6 +3087,7 @@ fn function(
             what: What::Term(t),
             guarded: g2,
             raise,
+            binders: binders.clone(),
         });
     }
 
@@ -3084,11 +3196,19 @@ fn function(
         for e in tel.entries.iter_mut() {
             e.dom = m.tc.st.terms.promote_dom_pub(e.dom);
         }
+        let mut bs = Vec::new();
+        let mut b = binders.as_ref();
+        while let Some(x) = b {
+            bs.push((x.name, x.dom.map(|d| m.tc.st.terms.promote_dom_pub(d))));
+            b = x.outer.as_ref();
+        }
+        bs.reverse();
         let rec = TermCallRecord {
             target: g,
             term,
             tel,
             raise,
+            binders: bs,
             clause_range: m.env.clause_range.clone(),
         };
         let calls = m.tc.st.printing.term_calls.as_mut().expect("checked above");

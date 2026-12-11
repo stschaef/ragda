@@ -1829,7 +1829,11 @@ fn check_mutual_block_(
     // nested in the declaration (an extended lambda's), whose checks are not
     // the declaration's final ones (`test/Fail/Issue8161`).
     crate::interaction::highlighting::mark_final_checks(tc);
-    let r = mutual_checks(tc, pc, tcheck, block, Some(block_range));
+    // `termDecl`'s `getNames ds`: the names the user declared, for the
+    // `TerminationIssue`'s report only.
+    let mut user_names = Vec::new();
+    term_decl_names(tc, ds, &mut user_names);
+    let r = mutual_checks(tc, pc, tcheck, block, Some(block_range), Some(&user_names));
     if r.is_err() && std::env::var_os("RAGDA_DECL_DEBUG").is_some() { eprintln!("DECLDEBUG   (in mutual_checks)"); }
     r
 }
@@ -1925,15 +1929,61 @@ pub(crate) fn mutual_checks_late(tc: &mut Tc<'_>, block: MutualId) -> TCM<()> {
         TerminationCheckMode::default(),
         block,
         None,
+        None,
     )
 }
 
+/// `termDecl'`'s `getNames` (`Termination/TermCheck.hs:139`): "the mutual
+/// names mentioned in the abstract syntax for symbols that need to be
+/// termination-checked".
+///
+/// ```haskell
+/// getName (A.FunDef i x cs)   = [x]
+/// getName (A.RecDef _ x _ _ _ _ _ _ ds) = x : getNames ds
+/// getName (A.Mutual _ ds)             = getNames ds
+/// getName (A.Section _ _ _ _ ds)      = getNames ds
+/// getName (A.ScopedDecl _ ds)         = getNames ds
+/// getName (A.UnquoteDecl _ _ xs _)    = xs
+/// getName (A.UnquoteDef _ xs _)       = xs
+/// getName _                           = []
+/// ```
+///
+/// A name this state never interned (a definition whose check did not get
+/// as far as adding it) cannot be a member of the block, which is all
+/// `termMutual` intersects it with.
+fn term_decl_names(tc: &Tc<'_>, ds: &[a::Declaration], out: &mut Vec<QNameId>) {
+    let push = |q: &a::name::QName, out: &mut Vec<QNameId>| {
+        if let Some(id) = tc.st.terms.lookup_qname(q) {
+            out.push(id);
+        }
+    };
+    for d in ds {
+        match d {
+            a::Declaration::FunDef(f) => push(&f.name, out),
+            a::Declaration::RecDef(r) => {
+                push(&r.name, out);
+                term_decl_names(tc, &r.decls, out);
+            }
+            a::Declaration::Mutual(m) => term_decl_names(tc, &m.decls, out),
+            a::Declaration::Section(s) => term_decl_names(tc, &s.decls, out),
+            a::Declaration::ScopedDecl(s) => term_decl_names(tc, &s.decls, out),
+            a::Declaration::UnquoteDecl(u) => u.names.iter().for_each(|q| push(q, out)),
+            a::Declaration::UnquoteDef(u) => u.names.iter().for_each(|q| push(q, out)),
+            _ => {}
+        }
+    }
+}
+
+/// `user_names`: `termDecl`'s `getNames` of the block's declarations
+/// ([`term_decl_names`]); `None` where there is no declaration
+/// ([`mutual_checks_late`]).
 fn mutual_checks(
     tc: &mut Tc<'_>,
     pc: common::PositivityCheck,
     tcheck: TerminationCheckMode,
     block: MutualId,
     block_range: Option<agda_syntax::position::Range>,
+    user_names: Option<&[QNameId]>,
 ) -> TCM<()> {
     // `(blockId, ) . mutualNames <$> lookupMutualBlock blockId`.
     let mut names: Vec<QNameId> = tc.st.mutual_block(block).iter().copied().collect();
@@ -1986,7 +2036,7 @@ fn mutual_checks(
 
     // `localTC (set eMutualBlock (Just mid)) $ checkTermination_ d`.  The
     // block is already the environment's here, so there is nothing to set.
-    check_termination(tc, tcheck, block, block_range)?;
+    check_termination(tc, tcheck, block, block_range, user_names)?;
 
     // `mapM_ checkIApplyConfluence_ nameList` (`Rules/Decl.hs:293`).  Not an
     // optimisation: a clause matching an interval variable that disagrees
@@ -2032,13 +2082,11 @@ fn mutual_checks(
 ///
 /// Upstream's `termDecl` walks the *abstract* declaration to collect the names
 /// the user wrote, purely for error reporting, and then calls `termMutual`,
-/// which takes the real name set from the mutual block.  This port calls
-/// [`term_mutual`](crate::termination::term_mutual) with an empty `names0`, so
-/// it uses the block's own names — the same set, minus the cosmetic
-/// distinction between user-written and compiler-generated names in the
-/// message.  `checkDecl` no longer has the `A.Declaration` by the time
-/// `mutual_checks` runs, and re-deriving it to improve a message body that
-/// `agda-cli` prints as empty would be work for nothing.
+/// which takes the real name set from the mutual block.  This port computes
+/// the same user names (`term_decl_names`, `getNames`) in
+/// `check_mutual_block_` and passes them as `names0`; the late checks of a
+/// block, which no longer have the declaration, pass none, and their message
+/// body falls back to the block's own names.
 ///
 /// # The verdict ladder
 ///
@@ -2088,6 +2136,7 @@ fn check_termination(
     tcheck: TerminationCheckMode,
     block: MutualId,
     block_range: Option<agda_syntax::position::Range>,
+    user_names: Option<&[QNameId]>,
 ) -> TCM<()> {
     let range = match block_range {
         Some(r) if !matches!(r, agda_syntax::position::Range::None) => {
@@ -2096,7 +2145,9 @@ fn check_termination(
         _ => tc.closure_range(),
     };
     let policy = TerminationPolicy::from_options(tc.st.policy(), tc.st.pragma_options());
-    match term_mutual(tc, policy, tcheck, &[], block) {
+    // `termMutual (getNames ds)`.
+    let names0 = user_names.unwrap_or(&[]);
+    match term_mutual(tc, policy, tcheck, names0, block) {
         BlockVerdict::Terminates | BlockVerdict::NotChecked => Ok(()),
         // `List1.unlessNullM (termDecl d) \ termErrs -> warning $
         // TerminationIssue termErrs` (`Rules/Decl.hs:468`): recorded, and
@@ -2104,7 +2155,7 @@ fn check_termination(
         // non-terminating functions as such" (`term_mutual`'s
         // `set_terminates(.., Some(false))`).
         BlockVerdict::TerminatesNot(errs) => {
-            let (message, terms, sites) = match termination_issue_text(tc, policy, tcheck, block, &errs) {
+            let (message, terms, sites) = match termination_issue_text(tc, policy, tcheck, block, user_names, &errs) {
                 Some((m, sites)) => (m, crate::monad::state::PrintedTerms::Body, Some(sites)),
                 // An empty body: the driver refuses to list it.
                 None => (String::new(), crate::monad::state::PrintedTerms::No, None),
@@ -2177,6 +2228,7 @@ fn termination_issue_text(
     policy: TerminationPolicy,
     tcheck: TerminationCheckMode,
     block: MutualId,
+    user_names: Option<&[QNameId]>,
     errs: &[crate::termination::term_check::TerminationError],
 ) -> Option<(String, Vec<agda_syntax::position::Range>)> {
     use agda_syntax::common::pretty::{fsep, nest, pwords, render, text, vcat, Doc};
@@ -2219,17 +2271,13 @@ fn termination_issue_text(
         debug("errors guardedness helps in part");
         return None;
     };
-    if !tc.context_telescope().is_empty() {
-        debug("a non-empty context");
-        return None;
-    }
     let Some(scope) = crate::warning_pretty::printing_scope(tc, "TerminationIssue") else {
         debug("no printing scope");
         return None;
     };
     // The run that keeps the calls' closures.
     let saved = tc.st.printing.term_calls.replace(Vec::new());
-    let again = term_mutual(tc, policy, tcheck, &[], block);
+    let again = term_mutual(tc, policy, tcheck, user_names.unwrap_or(&[]), block);
     let Some(recs) = std::mem::replace(&mut tc.st.printing.term_calls, saved) else {
         debug("no call records");
         return None;
@@ -2258,24 +2306,36 @@ fn termination_issue_text(
     // A member in a submodule of the current module is a `where` block's
     // (this port does not keep `clauseWhereModule`), unless the block has a
     // record, whose module's functions `getName (A.RecDef …)` does name.
-    let here = tc.env.cold.current_module?;
-    let here_name = tc.st.side.module(here).clone();
-    let has_record = tc.st.mutual_block(block).iter().any(|&q| {
-        matches!(
-            tc.st.def_id(q).and_then(|d| tc.st.definition(d)).map(|d| &d.the_def),
-            Some(crate::monad::state::Defn::Record(_))
-        )
-    });
     let mut fs: Vec<QNameId> = Vec::new();
-    for q in errs2.iter().flat_map(|e| e.functions.iter().copied()) {
-        let m = tc.st.terms.qname(q).module_name.clone();
-        if m == here_name {
-            fs.push(q);
-        } else if m.is_lt_child_module_of(&here_name) && !has_record {
-            continue;
-        } else {
-            debug("a member outside the current module, or in a record's");
-            return None;
+    if user_names.is_some() {
+        // `termDecl`'s `getNames ds` reached `term_mutual` (`names0`), which
+        // kept those mentioned in the calls (`terminationError`'s `names'`),
+        // or every member where there were none (`names = allNames`).
+        fs.extend(errs2.iter().flat_map(|e| e.functions.iter().copied()));
+    } else {
+        // No declaration (`mutual_checks_late`): every member is named, and
+        // upstream's user names are approximated.  A member in a submodule
+        // of the current module is a `where` block's (this port does not
+        // keep `clauseWhereModule`), unless the block has a record, whose
+        // module's functions `getName (A.RecDef …)` does name.
+        let here = tc.env.cold.current_module?;
+        let here_name = tc.st.side.module(here).clone();
+        let has_record = tc.st.mutual_block(block).iter().any(|&q| {
+            matches!(
+                tc.st.def_id(q).and_then(|d| tc.st.definition(d)).map(|d| &d.the_def),
+                Some(crate::monad::state::Defn::Record(_))
+            )
+        });
+        for q in errs2.iter().flat_map(|e| e.functions.iter().copied()) {
+            let m = tc.st.terms.qname(q).module_name.clone();
+            if m == here_name {
+                fs.push(q);
+            } else if m.is_lt_child_module_of(&here_name) && !has_record {
+                continue;
+            } else {
+                debug("a member outside the current module, or in a record's");
+                return None;
+            }
         }
     }
     fs.sort_by_key(|q| tc.st.terms.qname(*q).name.id);
@@ -2294,42 +2354,120 @@ fn termination_issue_text(
         Some((r.file(), r.start()?.pos, r.end()?.pos))
     };
     let top = tc.st.printing.top_module;
-    let mut located: Vec<((u32, u32), Range, Doc)> = Vec::with_capacity(calls.len());
+    let mut located: Vec<(bool, Range, Doc)> = Vec::with_capacity(calls.len());
     for c in &calls {
         let Some(rec) = c.call.checked_sub(1).and_then(|i| recs.get(i as usize)) else {
             debug("a call with no record");
             return None;
         };
-        if rec.raise != 0 {
-            debug("a call under a binder");
+        if rec.raise as usize != rec.binders.len() {
+            debug("a call under binders not recorded");
             return None;
         }
-        let Some((cf, cs, ce)) = span(&rec.clause_range) else {
-            debug("a call outside a clause");
-            return None;
-        };
-        // Where the callee was written in the clause.
-        let mut at: Vec<(u32, u32, Range)> = Vec::new();
-        if let Some(rs) = tc.st.printing.def_occurrences.as_ref().and_then(|o| o.get(&rec.target)) {
-            for r in rs {
-                if let Some((f, s, e)) = span(r) {
-                    if f == cf && s >= cs && e <= ce && !at.iter().any(|(s2, e2, _)| (*s2, *e2) == (s, e)) {
-                        at.push((s, e, r.clone()));
+        // `getRange callInfoTarget`: the range the callee's name carries in
+        // the call.  A name the type checker made (a with-function, an
+        // extended lambda, a `♯-i`) is never written, and carries the range
+        // it was made with: none for a with-function (`withFunctionName`'s
+        // `freshName_`), the lambda's for an extended lambda, the `♯`'s for
+        // a `♯-i`.  Any other is where the callee was written as
+        // the head of an application, which this port's names do not carry
+        // (`PrintSites::def_occurrences`): the one place in the clause.
+        let generated = tc.st.printing.generated_defs.contains_key(&rec.target)
+            || matches!(
+                tc.st.def_id(rec.target).and_then(|d| tc.st.definition(d)).map(|d| &d.the_def),
+                Some(crate::monad::state::Defn::Function(fd)) if fd.ext_lam.is_some()
+            );
+        let r: Range = if generated {
+            agda_syntax::position::HasRange::range(tc.st.terms.qname(rec.target))
+        } else {
+            let Some((cf, cs, ce)) = span(&rec.clause_range) else {
+                debug("a call outside a clause");
+                return None;
+            };
+            // Where the callee was written in the clause.
+            let mut at: Vec<(u32, u32, Range)> = Vec::new();
+            if let Some(rs) = tc.st.printing.def_occurrences.as_ref().and_then(|o| o.get(&rec.target)) {
+                for r in rs {
+                    if let Some((f, s, e)) = span(r) {
+                        if f == cf && s >= cs && e <= ce && !at.iter().any(|(s2, e2, _)| (*s2, *e2) == (s, e)) {
+                            at.push((s, e, r.clone()));
+                        }
                     }
                 }
             }
-        }
-        let [(s, e, r)] = &at[..] else {
-            debug("a callee written at none or several places of the clause");
-            return None;
+            let [(s, e, r)] = &at[..] else {
+                if std::env::var_os("RAGDA_WARNING_DEBUG").is_some() {
+                    let q = tc.st.terms.qname(rec.target);
+                    eprintln!(
+                        "termination_issue_text: callee {} (defined at {:?}) written at {} places of clause {:?}; all occurrences {:?}",
+                        q,
+                        agda_syntax::position::HasRange::range(q),
+                        at.len(),
+                        rec.clause_range,
+                        tc.st.printing.def_occurrences.as_ref().and_then(|o| o.get(&rec.target)).map(|v| v.iter().map(|r| format!("{r:?}")).collect::<Vec<_>>())
+                    );
+                }
+                debug("a callee written at none or several places of the clause");
+                return None;
+            };
+            let _ = (s, e);
+            r.clone()
         };
         // `withCurrentModule (qnameModule g)`, in the clause telescope's
         // context (`addContext tel`: fresh, not-in-scope names).
+        // Under the binders gone under since (`addContext x`, with
+        // `__DUMMY_DOM__` for a lambda's).
         let gm = tc.st.side.intern_module(tc.st.terms.qname(rec.target).module_name.clone());
-        let mut site = tc.add_context_tele(&rec.tel, |tc| crate::error_pretty::current_site(tc));
+        let mut tel = rec.tel.clone();
+        for &(name, dom) in &rec.binders {
+            let dom = match dom {
+                Some(d) => d,
+                None => {
+                    let s = tc.st.terms.dummy_s(crate::syntax_internal::Tier::Scratch, agda_utils::Symbol::from("termination"));
+                    let v = tc.st.terms.dummy(crate::syntax_internal::Tier::Scratch, agda_utils::Symbol::from("termination"), &[]);
+                    let info = tc.st.terms.intern_arg_info(agda_syntax::common::default_arg_info());
+                    let d = tc.st.terms.alloc_dom(
+                        crate::syntax_internal::Tier::Scratch,
+                        crate::syntax_internal::Dom {
+                            info,
+                            name: crate::syntax_internal::NamedNameId::NONE,
+                            is_finite: false,
+                            tactic: None,
+                            sort: Some(s),
+                            value: v,
+                        },
+                    );
+                    tc.st.terms.promote_dom_pub(d)
+                }
+            };
+            tel.entries.push(crate::syntax_internal::TeleEntry { name, dom });
+        }
+        // `termMutual`'s `inTopContext`: the clause telescope is closed, the
+        // section's parameters included.
+        let mut site = tc.in_top_context(|tc| tc.add_context_tele(&tel, |tc| crate::error_pretty::current_site(tc)));
         site.module = Some(gm);
-        let n = rec.tel.len() as u32;
-        let printed = match crate::error_pretty::terms_at_docs(tc.st, top, &site, n, &[rec.term], opts) {
+        let n = tel.len() as u32;
+        // A `♯-i` lifted over `k` variables, defined upstream in a fresh
+        // module whose `k` parameters `getDefFreeVars` drops when the call
+        // is printed: printed with none of its arguments when it has just
+        // those.
+        let mut term = rec.term;
+        if let Some(&Some(k)) = tc.st.printing.generated_defs.get(&rec.target) {
+            let es = match tc.st.terms.view(term) {
+                crate::syntax_internal::Term::Def(_, es) => tc.st.terms.elims(crate::syntax_internal::Tier::of(term.raw()), es).to_vec(),
+                _ => {
+                    debug("a call to a ♯ function that is not a Def");
+                    return None;
+                }
+            };
+            if es.len() != k as usize || !es.iter().all(|e| matches!(e, crate::syntax_internal::Elim::Apply(..))) {
+                debug("a call to a ♯ function with other than its context arguments");
+                return None;
+            }
+            let v = tc.st.terms.def(crate::syntax_internal::Tier::Scratch, rec.target, &[]);
+            term = tc.st.terms.promote(v).get();
+        }
+        let printed = match crate::error_pretty::terms_at_docs(tc.st, top, &site, n, &[term], opts) {
             Ok(mut v) if v.len() == 1 => v.pop().expect("one term"),
             Ok(_) => {
                 debug("not one printed term");
@@ -2344,25 +2482,31 @@ fn termination_issue_text(
             debug("a call printed on several lines");
             return None;
         }
-        located.push(((*s, *e), r.clone(), printed));
+        located.push((generated, r, printed));
     }
     // The same call written twice in one clause at one place, but recorded
     // for two different terms (a call this port inserted that upstream
     // ranges elsewhere): not printed.
-    for (i, (p, _, s)) in located.iter().enumerate() {
-        if located[..i].iter().any(|(p2, _, s2)| p2 == p && render(s2) != render(s)) {
+    for (i, (g, p, s)) in located.iter().enumerate() {
+        if !g && located[..i].iter().any(|(g2, p2, s2)| !g2 && p2 == p && render(s2) != render(s)) {
             debug("two different calls at one place");
             return None;
         }
     }
     // `List.sortOn getRange calls`, stable.
-    located.sort_by_key(|(p, _, _)| *p);
+    located.sort_by(|(_, p, _), (_, p2, _)| p.cmp(p2));
     // `prettyTCM (CallInfo _ call)`: `prettyTCM call $$ nest 2 ("(at" <+>
     // prettyTCM r <> ")")`.
     let mut docs: Vec<(String, Doc)> = Vec::with_capacity(located.len());
     for (_, r, s) in &located {
-        let at = text("(at").beside_sp(agda_syntax::common::pretty::Pretty::pretty(r)).beside(text(")"));
-        let d: Doc = vcat([s.clone(), nest(2, at)]);
+        let pr = agda_syntax::common::pretty::Pretty::pretty(r);
+        // `if null $ P.pretty r then call else …`.
+        let d: Doc = if render(&pr).is_empty() {
+            s.clone()
+        } else {
+            let at = text("(at").beside_sp(pr).beside(text(")"));
+            vcat([s.clone(), nest(2, at)])
+        };
         let k = render(&d);
         // `List.nub`.
         if !docs.iter().any(|(k2, _)| *k2 == k) {

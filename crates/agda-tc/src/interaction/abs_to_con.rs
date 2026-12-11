@@ -826,7 +826,26 @@ impl<'n> AbsToCon<'n> {
                 Ok(known_ident_(asp, q))
             }
             a::Expr::Macro(_) => Err(ni("printing a macro name")),
-            a::Expr::WithApp(_) => Err(ni("printing a with-application")),
+            // ```haskell
+            // toConcrete (A.WithApp i e es) =
+            //   bracket withAppBrackets $ do
+            //     e <- toConcreteCtx WithFunCtx e
+            //     es <- mapM (toConcreteCtx WithArgCtx) es
+            //     return $ C.WithApp (getRange i) e es
+            // ```
+            a::Expr::WithApp(w) => {
+                let head = self.expr_ctx(Precedence::WithFunCtx, &w.fun)?;
+                let mut alts = Vec::with_capacity(w.args.len());
+                for e in w.args.iter() {
+                    alts.push(self.expr_ctx(Precedence::WithArgCtx, e)?);
+                }
+                let alternatives = agda_utils::list1::List1::from_vec(alts).expect("List1 maps to List1");
+                let r = c::Expr::WithApp(
+                    agda_syntax::position::HasRange::range(&w.info),
+                    Box::new(c::WithApp { head, alternatives }),
+                );
+                Ok(self.bracket(fx::with_app_brackets, r))
+            }
             a::Expr::ExtendedLam(el) => self.ext_lam(el),
             a::Expr::Generalized(_) => Err(ni("printing a generalized expression")),
             a::Expr::Let(_) => Err(ni("printing a let")),

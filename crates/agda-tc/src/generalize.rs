@@ -632,7 +632,14 @@ fn context_inst_tel(tc: &mut Tc<'_>) -> Vec<common::Arg<Symbol>> {
 /// `qualify current <$> freshName_ s`: a fresh name in the module being
 /// checked, spelled `s`.
 pub(crate) fn fresh_qname(tc: &mut Tc<'_>, s: &str) -> QNameId {
+    fresh_qname_at(tc, s, agda_syntax::position::Range::None)
+}
+
+/// [`fresh_qname`] with `setRange r`, which sets the ranges of the module
+/// part (`killRange`d first) and of the name alike.
+pub(crate) fn fresh_qname_at(tc: &mut Tc<'_>, s: &str, r: agda_syntax::position::Range) -> QNameId {
     use agda_syntax::abstract_syntax::name::{Name, QName};
+    use agda_syntax::position::SetRange as _;
     let c = agda_syntax::concrete::name::simple_name(s);
     let proto = Name::make(
         agda_syntax::common::NameId::new(0, agda_syntax::top_level_module_name::ModuleNameHash::NONE),
@@ -646,7 +653,9 @@ pub(crate) fn fresh_qname(tc: &mut Tc<'_>, s: &str) -> QNameId {
         Some(m) => tc.st.side.module(m).clone(),
         None => agda_syntax::abstract_syntax::name::ModuleName::from_list(Vec::new()),
     };
-    tc.st.terms.intern_qname(QName::new(m, n))
+    let q = QName::new(m, n);
+    let q = if matches!(r, agda_syntax::position::Range::None) { q } else { q.set_range(r) };
+    tc.st.terms.intern_qname(q)
 }
 
 /* -------------------------------------------------------------------------- */
