@@ -423,9 +423,10 @@ fn record_constraint_site(tc: &mut Tc<'_>, id: crate::monad::state::ConstraintId
     // `buildClosure`'s `envCall` and names, for error rendering only.
     crate::error_pretty::record_constraint(tc, id);
     // `buildClosure`'s scope and names, for printing the constraint in the
-    // goal buffer (`Pretty/Constraint.hs` `prettyConstraint`); an
-    // interaction load only, as `newMeta` records `DisplaySites::meta_sites`.
-    if tc.st.display.as_deref().is_some_and(|d| d.record_sites) {
+    // goal buffer (`Pretty/Constraint.hs` `prettyConstraint`) or a batch
+    // run's `NonFatalErrors` (`DisplaySites::print_sites`), as `newMeta`
+    // records `DisplaySites::meta_sites`.
+    if tc.st.display.as_deref().is_some_and(|d| d.print_sites) {
         let here = (
             tc.st.display.as_deref().map_or(crate::monad::base::ScopeId(0), |d| d.current),
             crate::monad::state::MetaSite {
@@ -1143,7 +1144,7 @@ fn with_constraint_once(tc: &mut Tc<'_>, c: ConstraintId) -> TCM<Retry> {
         .st
         .display
         .as_deref()
-        .filter(|d| d.record_sites)
+        .filter(|d| d.print_sites)
         .map(|d| d.constraint_sites.get(&c).cloned());
     let saved_site = match site {
         Some(s) => tc

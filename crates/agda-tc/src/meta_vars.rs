@@ -644,7 +644,7 @@ pub fn new_meta_with(
     let m = tc
         .st
         .new_meta(agda_syntax::top_level_module_name::ModuleNameHash::NONE, mv);
-    if tc.st.display.as_deref().is_some_and(|d| d.record_sites) {
+    if tc.st.display.as_deref().is_some_and(|d| d.print_sites) {
         let site = crate::monad::state::MetaSite {
             vars: tc.env.vars.clone(),
             module: tc.env.cold.current_module,

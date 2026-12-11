@@ -3950,7 +3950,7 @@ fn check_with_rhs_(
     // `qs <- transferOrigins (cps ++ ps) qs0`, for the with display form
     // only (printing): never fails the check.
     let display_pats = match aps {
-        Some(aps) if tc.st.display.is_some() && cc.cxt.is_empty() => {
+        Some(aps) if tc.st.display.as_deref().is_some_and(|d| !d.batch) && cc.cxt.is_empty() => {
             crate::rules::expand_pattern_synonyms(tc, aps.to_vec())
                 .ok()
                 .and_then(|aps| crate::rules::lhs::transfer_origins_for_display(tc, &aps, qs.clone(), cc.full_type).ok())
@@ -4303,7 +4303,9 @@ fn check_with_function(
     // with-function refuses).  Not made for a with-function in a
     // parameterised module, whose parent patterns hold the module's
     // parameters.
-    if let (true, Some(display_pats)) = (tc.st.display.is_some() && p.npars == 0, &p.display_pats) {
+    if let (true, Some(display_pats)) =
+        (tc.st.display.as_deref().is_some_and(|d| !d.batch) && p.npars == 0, &p.display_pats)
+    {
         let aux_q = tc.st.terms.intern_qname(p.aux.clone());
         let parent_q = tc.st.terms.intern_qname(p.parent.clone());
         let form = crate::interaction::display_form::with_display_form(

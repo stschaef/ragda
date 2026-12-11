@@ -485,7 +485,7 @@ fn records<'a>(tc: &'a mut Tc<'_>) -> Option<&'a mut ErrorRecords> {
 
 /// The current [`PrintSite`].
 pub fn current_site(tc: &Tc<'_>) -> PrintSite {
-    let d = tc.st.display.as_deref();
+    let d = tc.st.display.as_deref().filter(|d| !d.batch);
     let naming = tc.st.printing.errors.as_deref().and_then(|e| e.naming.clone());
     let (vars, scope, installed) = match naming {
         Some(n) => n,
@@ -1255,7 +1255,7 @@ pub fn renders_in_place(tc: &Tc<'_>, e: &crate::monad::base::TCErr, wider: bool)
     // not this error (upstream prints the state's warnings first,
     // `Main.hs:462`; the driver takes the first `error:` for the verdict), so
     // the body would not be printed.
-    if tc.st.display.is_none()
+    if tc.st.display.as_deref().is_none_or(|d| d.batch)
         && tc.st.warnings().iter().any(|w| crate::monad::state::NON_FATAL_ERROR_WARNINGS.contains(&w.name))
     {
         return false;
@@ -2103,6 +2103,7 @@ fn site_env_(
     let scope = st
         .display
         .as_deref()
+        .filter(|d| !d.batch)
         .and_then(|d| d.scope(site.scope))
         .cloned()
         .or_else(|| {

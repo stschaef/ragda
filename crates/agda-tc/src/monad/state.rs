@@ -2425,6 +2425,20 @@ pub struct DisplaySites {
     /// interaction load the driver can render that block for; a batch run
     /// keeps the per-declaration rejection.
     pub defer_unsolved_constraints: bool,
+    /// A batch run's table: kept so that the `NonFatalErrors` a batch run
+    /// rejects with can print its unsolved constraints as an interaction
+    /// load prints them (`raiseNonFatalErrors`, `Main.hs:349`), and for
+    /// nothing else.  It records what [`DisplaySites::print_sites`] says and
+    /// is read by that printer alone: the checks an interaction load alone
+    /// makes are not made, ranges are kept as a batch run keeps them
+    /// ([`DisplaySites::record_sites`] is off), and its scopes are the slim
+    /// annotations, which no other printer is to read.
+    pub batch: bool,
+    /// Record the scopes `setScope` installs, and the sites of metas and
+    /// constraints, for printing them?  [`DisplaySites::record_sites`] on an
+    /// interaction load; for the loaded module's own declarations on a batch
+    /// run too ([`DisplaySites::batch`]).
+    pub print_sites: bool,
     /// Set when a declaration ended with constraints left under
     /// [`DisplaySites::defer_unsolved_constraints`].  The driver refuses any
     /// verdict of such a load other than "goals and unsolved constraints".
@@ -2432,7 +2446,7 @@ pub struct DisplaySites {
     /// What `buildClosure` captured for each constraint
     /// (`ProblemConstraint`'s `Closure`): the scope handle and the naming
     /// site, as [`DisplaySites::meta_sites`] does for metas.  Recorded under
-    /// [`DisplaySites::record_sites`] only.
+    /// [`DisplaySites::print_sites`] only.
     pub constraint_sites: FxHashMap<ConstraintId, (ScopeId, MetaSite)>,
     /// While a woken constraint is re-solved, its own closure's site: a
     /// constraint it re-parks is made in that closure (`withConstraint`'s

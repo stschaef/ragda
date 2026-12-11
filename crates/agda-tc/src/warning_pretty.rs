@@ -53,7 +53,7 @@ use agda_syntax::abstract_syntax as a;
 /// [`TCState::whole_scope`](crate::monad::state::TCState::whole_scope)).
 pub fn printing_scope(tc: &Tc<'_>, name: &'static str) -> Option<Rc<ScopeInfo>> {
     let whole;
-    let scope = match tc.st.display.as_deref() {
+    let scope = match tc.st.display.as_deref().filter(|d| !d.batch) {
         // An interaction load, or a run that renders an error body: the
         // scopes it records, from the loaded module's own declarations on.
         Some(d) => d.scope(d.current)?,
