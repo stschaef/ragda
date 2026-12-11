@@ -302,6 +302,8 @@ pub enum Undo {
     /// (upstream's `__IMPOSSIBLE__`) and is a no-op when the content is
     /// identical, so the entry this undoes is always the one that created it.
     SectionAdded(ModuleId),
+    /// [`PrintSites::call_terms`] grew from this length.
+    CallTermAdded(u32),
 }
 
 /// A forward record: a mutation [`TCState::redo_since`] captured, to be made
@@ -402,6 +404,22 @@ pub enum Counter {
     /// `i` of the fresh `♯-i`.  Restarted with each module's check
     /// ([`TCState::enter_tc_name_space`]), as the post-scope state is.
     Int,
+}
+
+/// One entry of [`PrintSites::call_terms`].
+#[derive(Clone, Debug)]
+pub struct CallTerm {
+    /// The head, a member of the mutual block being checked.
+    pub target: QNameId,
+    /// Where the head was written (`getRange x` of `inferHeadDef`).
+    pub range: agda_syntax::position::Range,
+    /// The application it elaborated to, promoted; its metas are those of
+    /// the elaboration, instantiated where it is read.
+    pub term: crate::syntax_internal::TermId,
+    /// The length of the context it was elaborated in.
+    pub context: u32,
+    /// The clause it was elaborated in ([`PrintSites::current_clause`]).
+    pub clause: Option<agda_syntax::position::Range>,
 }
 
 /// The first id of a [`Counter::DeclProblem`] problem: far above any
@@ -2844,6 +2862,20 @@ pub struct PrintSites {
     /// with those as parameters (`inFreshModuleIfFreeParams`), which a call
     /// printed in that module (`withCurrentModule (qnameModule g)`) drops.
     pub generated_defs: rustc_hash::FxHashMap<crate::syntax_internal::QNameId, Option<u32>>,
+    /// The term each application of a member of the mutual block being
+    /// checked elaborated to, with where its head was written: upstream's
+    /// `Def f es` keeps `getRange f`, which tells apart the calls of a
+    /// clause that writes the callee at several places
+    /// (`loop (suc n) ⋆ loop n`), and this port's interned names do not.
+    /// Read by `rules::decl::termination_issue_text`, dropped by the block's
+    /// termination check; journaled ([`Undo::CallTermAdded`]), so a
+    /// speculative elaboration's entries, whose metas a rollback reuses, go
+    /// with it.  Kept beside [`Self::def_occurrences`].
+    pub call_terms: Vec<CallTerm>,
+    /// The range of the clause being checked (`checkClause`'s `getRange
+    /// c`, the internal clause's `clauseFullRange`), for
+    /// [`CallTerm::clause`]; `None` outside a clause.
+    pub current_clause: Option<agda_syntax::position::Range>,
     /// Error rendering (`crate::error_pretty`): the call payloads, error
     /// sites and constraint calls recorded while a failed declaration is
     /// checked again to render its type error
@@ -3477,7 +3509,7 @@ impl TCState {
             || self.signature.defs.len() as u32 != mark.defs
             || self.journal[mark.journal as usize..]
                 .iter()
-                .any(|u| !matches!(u, Undo::Fresh(..) | Undo::CheckpointAdded | Undo::Flag(..)))
+                .any(|u| !matches!(u, Undo::Fresh(..) | Undo::CheckpointAdded | Undo::Flag(..) | Undo::CallTermAdded(..)))
     }
 
     /// How many marks are live.  With [`TCState::unwind_journal_depth`], for
@@ -4002,6 +4034,9 @@ impl TCState {
             Undo::SectionAdded(m) => {
                 self.signature.sections.remove(&m);
             }
+            Undo::CallTermAdded(n) => {
+                self.printing.call_terms.truncate(n as usize);
+            }
         }
     }
 
@@ -4069,6 +4104,9 @@ impl TCState {
                     }
                 }
                 Undo::Flag(f, _) => out.push(Redo::Flag(*f, self.flag(*f))),
+                // A record for printing only: not re-done, so a re-done
+                // elaboration's calls are printed by none (a refusal).
+                Undo::CallTermAdded(_) => {}
                 Undo::Fresh(c, _) => out.push(Redo::Fresh(*c, self.fresh[counter_index(*c)])),
                 Undo::AlwaysSleeping(_) => {
                     out.push(Redo::AlwaysSleeping(self.constraints.always_sleeping.clone()));
@@ -4221,6 +4259,13 @@ impl TCState {
                 self.push_undo(Undo::AlwaysSleeping(old));
             }
         }
+    }
+
+    /// Record a [`PrintSites::call_terms`] entry, journaled.
+    pub fn record_call_term(&mut self, c: CallTerm) {
+        let n = self.printing.call_terms.len() as u32;
+        self.printing.call_terms.push(c);
+        self.push_undo(Undo::CallTermAdded(n));
     }
 
     #[inline]
