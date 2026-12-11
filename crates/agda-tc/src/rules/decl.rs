@@ -1933,6 +1933,91 @@ pub(crate) fn mutual_checks_late(tc: &mut Tc<'_>, block: MutualId) -> TCM<()> {
     )
 }
 
+/// Where a recorded call `rec` was written, when its callee was written at
+/// several places of its clause (`at`) or at none: upstream reads it off
+/// the call's `Def f` (`getRange f`), and this port off the terms the
+/// applications of the callee elaborated to ([`PrintSites::call_terms`]).
+/// An application is the call when it was elaborated in the call's context
+/// (the clause telescope and the binders gone under since, by length) and,
+/// instantiated, is the call (`Def g`, its trailing `Inserted` arguments
+/// dropped as `CallInfo`'s are).
+///
+/// - Several places in the clause: the one place whose application,
+///   elaborated in this clause (a with-clause's is the with-function's),
+///   is the call.  Refused when a place has no recorded application, or
+///   when two places elaborated to the same call (`f n ⋆ f n`, which
+///   upstream reports at one of them and this port extracts once).
+/// - No place in the clause (a call a module application's argument or a
+///   constructor's type made, `Issue7751`, `Issue3032-termination`): the
+///   one place anywhere whose application is the call.  Refused unless
+///   there is exactly one.
+///
+/// [`PrintSites::call_terms`]: crate::monad::state::PrintSites::call_terms
+fn call_place(
+    tc: &mut Tc<'_>,
+    rec: &crate::termination::term_check::TermCallRecord,
+    at: &[(u32, u32, agda_syntax::position::Range)],
+    span: impl Fn(&agda_syntax::position::Range) -> Option<(agda_syntax::position::SrcFile, u32, u32)>,
+) -> Result<agda_syntax::position::Range, &'static str> {
+    use crate::syntax_internal::{Elim, Term, Tier};
+    let context = rec.tel.len() as u32 + rec.raise;
+    let clause = span(&rec.clause_range);
+    let entries: Vec<crate::monad::state::CallTerm> =
+        tc.st.printing.call_terms.iter().filter(|c| c.target == rec.target).cloned().collect();
+    // The places with an application elaborated anywhere, and those with
+    // one elaborated in this clause rather than in a with-clause of it,
+    // whose calls are the with-function's.
+    let mut placed: Vec<(u32, u32)> = Vec::new();
+    let mut found: Vec<((agda_syntax::position::SrcFile, u32, u32), agda_syntax::position::Range)> = Vec::new();
+    for c in &entries {
+        let Some(p) = span(&c.range) else { continue };
+        if !at.is_empty() {
+            if clause.as_ref().map(|(f, _, _)| f) != Some(&p.0) || !at.iter().any(|(s, e, _)| (*s, *e) == (p.1, p.2)) {
+                continue;
+            }
+            placed.push((p.1, p.2));
+            if c.clause.as_ref().and_then(&span) != clause {
+                continue;
+            }
+        }
+        if c.context != context || found.iter().any(|(q, _)| *q == p) {
+            continue;
+        }
+        let Ok(v) = crate::meta_vars::instantiate_full::instantiate_full(tc, c.term) else {
+            continue;
+        };
+        let v = match tc.st.terms.view(v) {
+            Term::Def(g, es) if g == rec.target => {
+                let es = tc.st.terms.elims(Tier::of(v.raw()), es).to_vec();
+                let mut keep = es.len();
+                while keep > 0 {
+                    match es[keep - 1] {
+                        Elim::Apply(i, _)
+                            if tc.st.terms.arg_info(i).origin == agda_syntax::common::Origin::Inserted =>
+                        {
+                            keep -= 1
+                        }
+                        _ => break,
+                    }
+                }
+                tc.st.terms.def(Tier::Scratch, g, &es[..keep])
+            }
+            _ => continue,
+        };
+        if crate::conversion::syn_eq::syntactic_equal(tc, v, rec.term).unwrap_or(false) {
+            found.push((p, c.range.clone()));
+        }
+    }
+    if at.iter().any(|(s, e, _)| !placed.contains(&(*s, *e))) {
+        return Err("a place of the callee with no recorded application");
+    }
+    match &found[..] {
+        [(_, r)] => Ok(r.clone()),
+        [] => Err("a call no place of the callee elaborated to"),
+        _ => Err("a call several places of the callee elaborated to"),
+    }
+}
+
 /// `termDecl'`'s `getNames` (`Termination/TermCheck.hs:139`): "the mutual
 /// names mentioned in the abstract syntax for symbols that need to be
 /// termination-checked".
@@ -2392,6 +2477,20 @@ fn termination_issue_text(
                         if f == cf && s >= cs && e <= ce && !at.iter().any(|(s2, e2, _)| (*s2, *e2) == (s, e)) {
                             at.push((s, e, r.clone()));
                         }
+                    }
+                }
+            }
+            // Written at several places, or at none: the one whose
+            // application elaborated to this call (`call_place`).
+            if at.len() != 1 {
+                match call_place(tc, rec, &at, span) {
+                    Ok(r) => {
+                        let (_, s, e) = span(&r)?;
+                        at = vec![(s, e, r)];
+                    }
+                    Err(why) => {
+                        debug(why);
+                        return None;
                     }
                 }
             }

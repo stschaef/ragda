@@ -1604,6 +1604,7 @@ fn infer_application_(
         }
     }
     let (f, t0) = infer_head(tc, hd)?;
+    let site = call_term_site(tc, hd);
     let st = match check_arguments_e(tc, exh, hd, args, t0, None)? {
         Ok(st) => st,
         Err(blocked) => {
@@ -1619,6 +1620,7 @@ fn infer_application_(
                 t,
                 ArgsContinuation::ApplyHead(f),
             )?;
+            record_call_term(tc, site, v);
             return Ok((v, t));
         }
     };
@@ -1630,7 +1632,43 @@ fn infer_application_(
     // `unfoldInlined =<< checkHeadConstraints f =<< …`
     // (`Rules/Application.hs:272`).
     let v = term::unfold_inlined(tc, v)?;
+    record_call_term(tc, site, v);
     Ok((v, st.fun_type))
+}
+
+/// The head of an application whose term [`record_call_term`] keeps: a
+/// member of the mutual block being checked, where it was written.  Only
+/// while a `TerminationIssue` can be printed
+/// (`PrintSites::def_occurrences`).
+fn call_term_site(tc: &Tc<'_>, hd: &a::Expr) -> Option<(crate::syntax_internal::QNameId, agda_syntax::position::Range)> {
+    tc.st.printing.def_occurrences.as_ref()?;
+    let a::Expr::Def_(d) = scoped_expr(hd) else {
+        return None;
+    };
+    let block = tc.env.cold.mutual_block?;
+    let q = tc.st.terms.lookup_qname(&d.name)?;
+    if !tc.st.mutual_block(block).contains(&q) {
+        return None;
+    }
+    Some((q, agda_syntax::position::HasRange::range(&d.name)))
+}
+
+/// `Def x es` keeps `getRange x` upstream: the call the termination checker
+/// finds in a clause is printed at it (`CallInfo`).  This port's names do
+/// not carry a range, so the term an application of a block member
+/// elaborated to is kept with its head's range
+/// (`PrintSites::call_terms`), for `rules::decl::termination_issue_text`
+/// to tell apart the calls of a callee written at several places.
+fn record_call_term(
+    tc: &mut Tc<'_>,
+    site: Option<(crate::syntax_internal::QNameId, agda_syntax::position::Range)>,
+    v: TermId,
+) {
+    let Some((target, range)) = site else { return };
+    let term = tc.st.terms.promote(v).get();
+    let context = tc.env.context.len();
+    let clause = tc.st.printing.current_clause.clone();
+    tc.st.record_call_term(crate::monad::state::CallTerm { target, range, term, context, clause });
 }
 
 /// `cubicalPrimitiveArgsCheck hd` and `checkCubicalPrimitiveArgs`: when the
@@ -1685,12 +1723,13 @@ pub(crate) fn check_head_application(
         }
     }
     let (f, t0) = infer_head(tc, hd)?;
+    let site = call_term_site(tc, hd);
     let exph = if tc.env.flags.expand_last() {
         ExpandHidden::ExpandLast
     } else {
         ExpandHidden::DontExpandLast
     };
-    check_arguments(
+    let v = check_arguments(
         tc,
         cmp,
         exph,
@@ -1700,7 +1739,9 @@ pub(crate) fn check_head_application(
         t0,
         t,
         ArgsContinuation::CoerceHead(f),
-    )
+    )?;
+    record_call_term(tc, site, v);
+    Ok(v)
 }
 
 /// The sort a universe name denotes, given its suffix and its arguments.

@@ -2339,7 +2339,17 @@ fn check_clause(
     // `traceCall (CheckClause t c)` (`Rules/Def.hs:776`), for the frame of
     // the warnings raised under it (`crate::warning_pretty`).
     let saved = crate::warning_pretty::enter_clause(tc, t, c);
+    // The clause the applications elaborated in it were written in
+    // (`PrintSites::call_terms`).
+    let saved_clause = if tc.st.printing.def_occurrences.is_some() {
+        Some(tc.st.printing.current_clause.replace(c.range()))
+    } else {
+        None
+    };
     let r = check_clause_(tc, cc, t, c, is_alias);
+    if let Some(prev) = saved_clause {
+        tc.st.printing.current_clause = prev;
+    }
     crate::warning_pretty::leave_clause(tc, saved);
     r
 }
