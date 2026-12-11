@@ -778,6 +778,15 @@ impl FileLoader for PipelineLoader {
                 );
                 #[cfg(not(all(feature = "scope", feature = "typecheck")))]
                 let (error_range, warnings, pragma_status) = (None, Vec::new(), None);
+                // `-Werror`'s `NonFatalErrors`: `getRange e` is where the
+                // warning was raised, not what its header prints.
+                let jump_to = if agda_driver::interaction::interaction_top::werror_rejection(&text) {
+                    error_range.as_ref().and_then(|r| {
+                        Some((r.file().path()?.as_str().to_owned(), r.start()?.pos))
+                    })
+                } else {
+                    jump_to
+                };
                 LoadResult::Rejected {
                     message: text,
                     jump_to,

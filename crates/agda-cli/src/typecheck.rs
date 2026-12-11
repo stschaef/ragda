@@ -4065,7 +4065,13 @@ mod audit {
     /// as declared (`Positivity.hs:187` only warns), as `check_positivity`
     /// does, and the positivity row reads such a type as one whose check did
     /// not decide (`positivity_checked = false`, which it does not fail on).
-    /// It must have such a type to be about.  Each recorded name must have
+    /// It must have such a type to be about.
+    ///
+    /// `ConstructorDoesNotFitInData` needs none either: `fitSort` catches the
+    /// failed comparison and goes on (`Rules/Data.hs:1823`), as
+    /// `rules::data`'s `fit_sort` does, and the data-universe row asks only
+    /// that `fitsIn` ran for each constructor, not that it passed.  Each
+    /// recorded name must have
     /// definitions to excuse and each kind of excuse a recorded warning, so
     /// an excuse is never made for a failure no warning reports.  The cone's
     /// warnings are refused before this ([`crate::pipeline`]), so every
@@ -4080,7 +4086,12 @@ mod audit {
             .collect();
         if let Some(n) = names
             .iter()
-            .find(|n| !matches!(**n, "TerminationIssue" | "CoverageIssue" | "NotStrictlyPositive"))
+            .find(|n| {
+                !matches!(
+                    **n,
+                    "TerminationIssue" | "CoverageIssue" | "NotStrictlyPositive" | "ConstructorDoesNotFitInData"
+                )
+            })
         {
             return Err(format!("{n} is not tied to the definitions it is about"));
         }

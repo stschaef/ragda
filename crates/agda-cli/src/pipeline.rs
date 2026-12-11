@@ -2673,9 +2673,19 @@ fn fatal_warnings(
     if fatal.is_empty() {
         return None;
     }
+    if let Some(o) = werror_scope_rejection(inv, parse, c) {
+        return Some(o);
+    }
     // `getRange` of the error a lone fatal warning is raised as: the
-    // warning's own range.
-    if let [w] = &fatal[..] {
+    // warning's own range.  Not under `-Werror`, whose error is at
+    // `envRange` ([`werror_scope_rejection`]), and not for a benign warning
+    // `--safe` raises (`niceDecls`' unsafe ones, `ConcreteToAbstract.hs:1643`),
+    // whose load also printed the highlighting of the batch's other warnings,
+    // which is not reconstructed: the interaction load refuses.
+    if let ([w], false) = (&fatal[..], inv.agda.pragma_options.warn_to_error) {
+        if crate::warnings::severity(w.name) == crate::warnings::Severity::Warning {
+            return Some(Outcome::Failed { text: crate::warnings::render(w), error: AgdaError::TCMError });
+        }
         note_raised_range(&w.range);
     }
     let text = fatal
@@ -2685,6 +2695,63 @@ fn fatal_warnings(
         .join("\n\n");
     Some(Outcome::Failed {
         text,
+        error: AgdaError::TCMError,
+    })
+}
+
+/// `warnings'` under `-Werror` (`TypeChecking/Warnings.hs:140-159`), for
+/// the scope checker's warnings: the first enabled warning raised is thrown
+/// on the spot as `NonFatalErrors`, so the scope check stops there and the
+/// error is that one warning, at `envRange` as it was when the warning was
+/// raised (`typeError'`'s closure; `niceDecls`' `setCurrentRange ds` for the
+/// nicifier's, `ConcreteToAbstract.hs:1615`), not at the warning's own range.
+///
+/// `None` leaves the old rendering (every fatal warning, at the first
+/// one's range), which the interaction loader refuses: for a parse warning
+/// first; under `--safe` with an unsafe nicifier warning, which `niceDecls`
+/// raises with its batch-mates (`:1637-1643`); or when the raise range is
+/// not known for every warning.
+#[cfg(feature = "scope")]
+fn werror_scope_rejection(
+    inv: &Invocation,
+    parse: &[agda_syntax::scope::monad::ScopeWarning],
+    c: &Checked,
+) -> Option<Outcome> {
+    let opts = &inv.agda.pragma_options;
+    if !opts.warn_to_error || c.warning_ranges.len() != c.warnings.len() {
+        return None;
+    }
+    let unsafe_nicifier = |w: &agda_syntax::scope::monad::ScopeWarning| match w.inner() {
+        agda_syntax::scope::monad::ScopeWarning::Nicifier(d) => d.is_unsafe(),
+        _ => false,
+    };
+    if opts.safe && parse.iter().chain(c.warnings.iter()).any(unsafe_nicifier) {
+        return None;
+    }
+    let first = |ws: &[agda_syntax::scope::monad::ScopeWarning]| {
+        ws.iter().position(|w| !crate::warnings::fatal(std::slice::from_ref(w), opts).is_empty())
+    };
+    let (w, range) = match first(parse) {
+        // An `OPTIONS` pragma's `WarningProblem`, raised as the options are
+        // set (`setOptionsFromPragma`, under the pragma's range).  A lexer
+        // warning is not: its highlighting is not ported.
+        Some(i) => {
+            let w = crate::warnings::fatal(std::slice::from_ref(&parse[i]), opts).into_iter().next()?;
+            if w.name != "WarningProblem" {
+                return None;
+            }
+            let r = w.range.clone();
+            (w, r)
+        }
+        None => {
+            let i = first(&c.warnings)?;
+            let range = c.warning_ranges[i].clone()?;
+            (crate::warnings::fatal(std::slice::from_ref(&c.warnings[i]), opts).into_iter().next()?, range)
+        }
+    };
+    note_raised_range(&range);
+    Some(Outcome::Failed {
+        text: crate::warnings::render(&w),
         error: AgdaError::TCMError,
     })
 }
@@ -2882,7 +2949,7 @@ fn whole_scopes(
 
 /// The tags whose body `agda_tc::error_pretty` renders.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply", "SplitError.UnificationStuck", "InstanceNoCandidate", "VariableIsIrrelevant", "VariableIsErased", "DefinitionIsIrrelevant", "DefinitionIsErased"];
+pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply", "SplitError.UnificationStuck", "InstanceNoCandidate", "VariableIsIrrelevant", "VariableIsErased", "DefinitionIsIrrelevant", "DefinitionIsErased", "NotLeqSort"];
 
 /// Fill in the body of a type error, if `agda_tc::error_pretty` can render
 /// it: `prettyError`'s `prettyTCM e` and `prettyTCM (envCall)` under the
@@ -4210,6 +4277,9 @@ pub struct Checked {
     /// corrupt a stdout comparison.  A build that advertises a suite has to
     /// deal with this — see `crate::conformance`, which advertises none.
     pub warnings: Vec<agda_syntax::scope::monad::ScopeWarning>,
+    /// `ScopeM::warning_ranges`: where each of `warnings` was raised, as
+    /// the scope check left them (aligned only while `warnings` is).
+    pub warning_ranges: Vec<Option<agda_syntax::position::Range>>,
     /// Modules an `import` named that the resolver could not find.  Non-empty
     /// means this scope check was done against an incomplete scope.
     pub unresolved_imports: Vec<agda_syntax::scope::monad::UnresolvedImport>,
@@ -4798,6 +4868,7 @@ fn scope_check(
     }
     let unresolved = std::mem::take(&mut sm.unresolved_imports);
     let warnings = std::mem::take(&mut sm.warnings);
+    let warning_ranges = std::mem::take(&mut sm.warning_ranges);
     let unused_imports_state = std::mem::take(&mut sm.unused_imports);
     #[cfg(feature = "typecheck")]
     let qualified_instances = importer_options.opt_qualified_instances();
@@ -4925,6 +4996,7 @@ fn scope_check(
             },
             info,
             warnings,
+            warning_ranges,
             unresolved_imports: unresolved,
             import_failures: failures,
             imported,

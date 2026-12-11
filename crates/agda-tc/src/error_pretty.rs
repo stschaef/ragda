@@ -1223,6 +1223,7 @@ fn renders(k: &TypeError) -> bool {
             | TypeError::VariableIsErased(_)
             | TypeError::DefinitionIsIrrelevant(_)
             | TypeError::DefinitionIsErased(_)
+            | TypeError::NotLeqSort(..)
     )
 }
 
@@ -1516,6 +1517,28 @@ fn render_with(
             ws.extend(pwords(&format!("is declared {what}, so it cannot be used here")));
             fsep(ws)
         }
+        // ```haskell
+        // NotLeqSort s1 s2 -> fsep $
+        //   [prettyTCM s1] ++ pwords "is not less or equal than" ++ [prettyTCM s2]
+        // ```
+        //
+        // (`Errors.hs:567`), the two sorts as of the throw.
+        TypeError::NotLeqSort(..) => {
+            let es = error_site(st, recs, d)?;
+            let term = |i: usize| -> R<TermId> {
+                match es.inst.get(i).copied().flatten() {
+                    Some((t, false)) => Ok(t),
+                    Some((_, true)) => Err("a metavariable in a sort"),
+                    None => Err("a sort that did not instantiate"),
+                }
+            };
+            let (a, b) = (term(0)?, term(1)?);
+            let env = site_env(st, recs.top_module, &es.site, 0, &mut ps)?;
+            let mut ws = vec![pretty_term_scope_prec(st, &env, opts, &mut ps, a)?];
+            ws.extend(pwords("is not less or equal than"));
+            ws.push(pretty_term_scope_prec(st, &env, opts, &mut ps, b)?);
+            fsep(ws)
+        }
         _ => return Err("not a constructor this module renders"),
     };
     let es = error_site(st, recs, d)?;
@@ -1525,7 +1548,7 @@ fn render_with(
     // `ConversionError_`.
     let conversion = matches!(d.kind, TypeError::UnequalTerms { .. } | TypeError::UnequalTypes { .. });
     let (frame, range) =
-        call_frame(st, recs, d.call.as_ref(), frame_ty, frame_terms.as_ref(), conversion, opts, &mut ps)?;
+        call_frame(st, recs, d.call.as_ref(), frame_ty, frame_terms.as_ref(), conversion, &es.site, opts, &mut ps)?;
     one_spelling(&ps)?;
     Ok((render_noted(&vcat([body, frame])), range))
 }
@@ -2877,6 +2900,7 @@ fn call_frame(
     frame_ty: Option<TermId>,
     frame_terms: Option<&(u32, Vec<Option<(TermId, bool)>>)>,
     conversion: bool,
+    err_site: &PrintSite,
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> R<(Doc, Option<agda_syntax::position::Range>)> {
@@ -3125,6 +3149,22 @@ fn call_frame(
                 }
                 None => return Err("the innermost call is not rendered"),
             },
+            // ```haskell
+            // CheckDataDef _ x ps cs -> fsep $ pwords "when checking the definition of" ++ [prettyTCM x]
+            // CheckRecDef _ x ps cs  -> fsep $ pwords "when checking the definition of" ++ [prettyTCM x]
+            // ```
+            //
+            // (`Pretty/Call.hs`), `x` printed in the call's closure: its
+            // scope is the error site's (neither call enters a scope, and an
+            // error under one is raised before any other interesting call
+            // only from the declaration itself), and the name is global.
+            Call::CheckDataDef(x) | Call::CheckRecDef(x) => {
+                decide(known_range(&n.range));
+                let env = site_env(st, recs.top_module, err_site, 0, ps)?;
+                let mut ws = pwords("when checking the definition of");
+                ws.push(qname_doc(st, &env, opts, ps, x)?);
+                return Ok((fsep(ws), range.flatten()));
+            }
             _ => return Err("the innermost call is not rendered"),
         }
         cur = n.parent.clone();

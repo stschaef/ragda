@@ -308,13 +308,13 @@ pub fn conv_error(tc: &mut Tc<'_>, what: &'static str) -> TCM<()> {
 /// The irrelevant *comparisons* upstream does skip are skipped where it
 /// skips them, in `compareIrrelevant` and `compareElims`' irrelevant
 /// arguments.
-fn raise_conv(tc: &mut Tc<'_>, kind: TypeError) -> TCM<()> {
+fn raise_conv(tc: &mut Tc<'_>, kind: TypeError, site: u32) -> TCM<()> {
     Err(TCErr::TypeError(Box::new(TypeErrorData {
         call: tc.env.call.clone(),
         range: tc.error_cold_range(),
         context: crate::monad::context::ContextId::EMPTY,
         checkpoint: tc.env.current_checkpoint,
-        site: 0,
+        site,
         kind,
     })))
 }
@@ -342,8 +342,10 @@ pub fn not_leq_sort(
     }
     let t1 = tc.st.terms.sort_term(crate::syntax_internal::Tier::Scratch, s1);
     let t2 = tc.st.terms.sort_term(crate::syntax_internal::Tier::Scratch, s2);
+    // The two sorts as of the throw, for the body (`error_pretty`).
+    let site = crate::error_pretty::record_error_site(tc, &[t1, t2]);
     let (lhs, rhs) = (tc.st.terms.promote(t1), tc.st.terms.promote(t2));
-    raise_conv(tc, TypeError::NotLeqSort(lhs, rhs))
+    raise_conv(tc, TypeError::NotLeqSort(lhs, rhs), site)
 }
 
 /// `failConversion`: the conversion-failure error, with the terms promoted so
