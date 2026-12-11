@@ -8030,6 +8030,12 @@ fn check_module_macro_(
     // problems already reported by the application below).
     let abs_module_dir =
         crate::scope::base::apply_import_directive_abstract(&module_dir, s.clone()).3;
+    // Copying names the directive then drops mints a `NameId` for each, which
+    // upstream's copy of the restricted scope does not: the numbers after
+    // this one are not upstream's.
+    if !module_dir.null() {
+        sm.supply.mark_unsure();
+    }
     let (s, copy_info) = sm.copy_scope(&old_c, aname.clone(), s);
     // The scope's name "only for error reporting": `C.QName x`, the *new*
     // module, for a `SectionApp` (`ConcreteToAbstract.hs:243`), and `recN`
@@ -8295,9 +8301,18 @@ fn scope_check_import(
     // `mkFresh i = C.Name (getRange m) C.NotInScope [Id (".#" ++ prettyShow m
     // ++ "-" ++ show i)]`.  Upstream's `i` is a hash of the declaration's
     // range; any number unique to this import serves, since the name is not
-    // in scope (it appears only in error messages).
+    // in scope (it appears only in error messages).  Not a `NameId`, which
+    // would shift every later name's number from upstream's.
     use crate::concrete::name::LensInScope as _;
-    let unique: u64 = sm.fresh_name_id().0;
+    let unique: u64 = {
+        let full = crate::position::fuse_ranges(
+            [imp.kw.range(), imp.name.range()]
+                .into_iter()
+                .chain(es.iter().map(HasRange::range))
+                .chain(std::iter::once(imp.directive.range())),
+        );
+        crate::top_level_module_name::hash_string(&format!("{full:?}")) >> 1
+    };
     let mk_fresh = |i: u64| {
         crate::concrete::name::simple_name(&format!(".#{}-{}", imp.name, i))
             .set_range(r.clone())

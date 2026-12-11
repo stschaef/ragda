@@ -161,8 +161,8 @@ fn make_case_raw(
     // from `withDisplayForm`'s record (see `check_with_function`).
     let wf: Option<std::rc::Rc<super::display_form::WithDisplay>> = if ipc.with_function {
         match st.display.as_deref().and_then(|d| d.with_forms.get(&ipc.f).cloned()) {
-            Some(w) => Some(w),
-            None => {
+            Some(w) if w.npars == 0 => Some(w),
+            _ => {
                 return Err(ni(
                     "Cmd_make_case in a with-function this port made no display form for \
                      (one in a parameterised module, or with a parent pattern it does not hold)",

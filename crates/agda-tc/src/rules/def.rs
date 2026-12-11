@@ -1117,6 +1117,37 @@ pub(crate) fn check_fun_def_flattened(
     })
 }
 
+/// `cps` (`checkLeftHandSide`, `Rules/LHS.hs:736`), in order, outermost
+/// first — which is the order `contextVars` produces and the order the
+/// leading `Pi`s of `telePi Γ t` are in:
+///
+/// ```haskell
+/// cxt <- fmap (mapOrigin \case{ RecordSelf -> RecordSelf ; _ -> Inserted }) <$> getContext
+/// cps = [ argFromDom dom $> unnamed (A.VarP $ A.mkBindName $ unDom dom)
+///       | (_,dom) <- contextVars cxt ]
+/// ```
+///
+/// A context entry with no source name becomes `A.WildP` (see
+/// [`flatten_gamma`]).
+fn context_patterns(tc: &mut Tc<'_>, cxt: &Telescope) -> Vec<NamedArg<a::Pattern>> {
+    let names = context_names(tc, cxt);
+    let mut prefix: Vec<NamedArg<a::Pattern>> = Vec::with_capacity(cxt.len());
+    for (j, e) in cxt.entries.iter().enumerate() {
+        let mut info: common::ArgInfo =
+            tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+        // `mapOrigin \case { RecordSelf -> RecordSelf ; _ -> Inserted }`.
+        if !matches!(info.origin, common::Origin::RecordSelf) {
+            info.origin = common::Origin::Inserted;
+        }
+        let p = match names.get(j).and_then(|n| n.clone()) {
+            Some(n) => a::Pattern::VarP(Box::new(a::mk_bind_name(n))),
+            None => a::Pattern::WildP(Box::new(agda_syntax::info::pat_no_range())),
+        };
+        prefix.push(Arg::new(info, agda_syntax::common::unnamed(p)));
+    }
+    prefix
+}
+
 /// Flatten the ambient context Γ into a pattern-matching lambda's clauses, the
 /// way upstream's `checkLeftHandSide` flattens it into *every* left-hand side.
 ///
@@ -1215,23 +1246,7 @@ fn flatten_gamma(
     // checkpoint Γ lives at reachable again from the right-hand side.
     let let_stack = open_lets_here(tc, false);
 
-    // `cps`, in order, outermost first — which is the order `contextVars`
-    // produces and the order the leading `Pi`s of `telePi Γ t` are in.
-    let names = context_names(tc, cxt);
-    let mut prefix: Vec<NamedArg<a::Pattern>> = Vec::with_capacity(cxt.len());
-    for (j, e) in cxt.entries.iter().enumerate() {
-        let mut info: common::ArgInfo =
-            tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
-        // `mapOrigin \case { RecordSelf -> RecordSelf ; _ -> Inserted }`.
-        if !matches!(info.origin, common::Origin::RecordSelf) {
-            info.origin = common::Origin::Inserted;
-        }
-        let p = match names.get(j).and_then(|n| n.clone()) {
-            Some(n) => a::Pattern::VarP(Box::new(a::mk_bind_name(n))),
-            None => a::Pattern::WildP(Box::new(agda_syntax::info::pat_no_range())),
-        };
-        prefix.push(Arg::new(info, agda_syntax::common::unnamed(p)));
-    }
+    let prefix = context_patterns(tc, cxt);
 
     let mut out: Vec<a::Clause> = Vec::with_capacity(cs.len());
     for c in cs {
@@ -3260,7 +3275,7 @@ fn invert_eqn_rhs(
         where_decls: outer_where,
         catchall: Catchall::NoCatchall,
     };
-    let p = check_with_rhs_(tc, cc, r, None, qname, vtys, vec![cl])?;
+    let p = check_with_rhs_(tc, cc, r, Some(aps), qname, vtys, vec![cl])?;
     Ok((None, Some(p)))
 }
 
@@ -3437,7 +3452,7 @@ fn rewrite_eqn_rhs(
 
     // `checkWithRHS x qname t lhsResult (singleton $ defaultArg (withExpr, withType)) $ singleton cl`
     let vtys = vec![Arg::new(common::default_arg_info(), (proof, with_type))];
-    let p = check_with_rhs_(tc, cc, r, None, qname, vtys, vec![cl])?;
+    let p = check_with_rhs_(tc, cc, r, Some(aps), qname, vtys, vec![cl])?;
     Ok((None, Some(p)))
 }
 
@@ -3960,8 +3975,13 @@ fn check_with_rhs_(
     // `qs <- transferOrigins (cps ++ ps) qs0`, for the with display form
     // only (printing): never fails the check.
     let display_pats = match aps {
-        Some(aps) if tc.st.display.is_some() && cc.cxt.is_empty() => {
-            crate::rules::expand_pattern_synonyms(tc, aps.to_vec())
+        Some(aps) if tc.st.display.is_some() => {
+            // `cps ++ ps`: the module parameters the clause is checked under
+            // (an ambient Γ; empty when they are already flattened into
+            // `aps`, [`flatten_gamma`]).
+            let mut cps = context_patterns(tc, cc.cxt);
+            cps.extend(aps.iter().cloned());
+            crate::rules::expand_pattern_synonyms(tc, cps)
                 .ok()
                 .and_then(|aps| crate::rules::lhs::transfer_origins_for_display(tc, &aps, qs.clone(), cc.full_type).ok())
         }
@@ -4152,10 +4172,25 @@ fn parent_tel_and_pats(
 ) -> TCM<(Telescope, Vec<NamedArg<DeBruijnPattern>>)> {
     let n_gamma = cxt.len();
     let mut tel = cxt.clone();
+    // `cxt <- fmap (mapOrigin \case{ RecordSelf -> RecordSelf ; _ -> Inserted })
+    // <$> getContext; let tel = contextToTel cxt` (`checkLeftHandSide`,
+    // `Rules/LHS.hs:733`): Γ's domains in the LHS telescope are `Inserted`,
+    // and so are the with-function's arguments made from them
+    // (`teleElims`), which a termination error's call drops when they are
+    // last (`TermCheck.hs`'s `dropWhileEnd ((Inserted ==) . getOrigin)`).
+    for e in tel.entries.iter_mut() {
+        let mut d = *tc.st.terms.dom(e.dom);
+        let mut info: ArgInfo = tc.st.terms.arg_info(d.info).clone();
+        if !matches!(info.origin, common::Origin::RecordSelf | common::Origin::Inserted) {
+            info.origin = common::Origin::Inserted;
+            d.info = tc.st.terms.intern_arg_info(info);
+            e.dom = tc.st.terms.alloc_dom(if e.dom.is_scratch() { Tier::Scratch } else { Tier::Persistent }, d);
+        }
+    }
     tel.entries.extend(r.tel.entries.iter().copied());
     let n = tel.len();
     let mut pats: Vec<NamedArg<DeBruijnPattern>> = Vec::with_capacity(n_gamma + r.pats.len());
-    for (j, e) in cxt.entries.iter().enumerate() {
+    for (j, e) in tel.entries[..n_gamma].iter().enumerate() {
         let info: ArgInfo = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
         let p = Pattern::VarP(
             crate::syntax_internal::PatternInfoId::DEFAULT,
@@ -4310,10 +4345,9 @@ fn check_with_function(
     // nwithargs qs perm' perm`.  Printing only, so it is made for an
     // interaction load alone and never fails the check: a form this port
     // cannot build is just not recorded (and `Cmd_make_case` in the
-    // with-function refuses).  Not made for a with-function in a
-    // parameterised module, whose parent patterns hold the module's
-    // parameters.
-    if let (true, Some(display_pats)) = (tc.st.display.is_some() && p.npars == 0, &p.display_pats) {
+    // with-function refuses).  The parent patterns start with the module's
+    // parameters (`cps`), as upstream's do.
+    if let (true, Some(display_pats)) = (tc.st.display.is_some(), &p.display_pats) {
         let aux_q = tc.st.terms.intern_qname(p.aux.clone());
         let parent_q = tc.st.terms.intern_qname(p.parent.clone());
         let form = crate::interaction::display_form::with_display_form(
@@ -4326,7 +4360,8 @@ fn check_with_function(
             &p.perm_split,
             nwith as u32,
         );
-        if let (Ok(Some(form)), Some(ds)) = (form, tc.st.display.as_deref_mut()) {
+        if let (Ok(Some(mut form)), Some(ds)) = (form, tc.st.display.as_deref_mut()) {
+            form.npars = p.npars as u32;
             ds.with_forms.insert(aux_q, std::rc::Rc::new(form));
         }
     }

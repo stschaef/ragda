@@ -1213,8 +1213,8 @@ impl<'r, 's> Reifier<'r, 's> {
     /// `displayForm x es` with a with-function's `withDisplayForm`
     /// (`DisplayForm.hs`): the form's left-hand side is `arity` distinct
     /// variables, so it matches the first `arity` eliminations when they are
-    /// all applications; kept only if `wellScoped`, every name of its
-    /// right-hand side in scope.  Then `reify (DWithApp u us es0)`
+    /// all applications; `wellScoped` keeps every with display form.  Then
+    /// `reify (DWithApp u us es0)`
     /// (`InternalToAbstract.hs:232`):
     ///
     /// ```haskell
@@ -1244,23 +1244,11 @@ impl<'r, 's> Reifier<'r, 's> {
                 _ => return Ok(None),
             }
         }
-        // `wellScoped`.
-        let mut names: Vec<QNameId> = vec![wf.parent];
-        for e in &wf.tqs {
-            match e {
-                DElim::Apply(_, t) => self.dterm_names(t, &mut names, 0)?,
-                DElim::Proj(..) => return Err(ni("reifying a with-function whose parent has a copattern")),
-            }
-        }
-        let scoped = names.iter().all(|q| {
-            let qn = self.tc.st.terms.qname(*q).clone();
-            !self
-                .scope
-                .inverse_scope_lookup_name_(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &qn)
-                .is_empty()
-        });
-        if !scoped {
-            return Ok(None);
+        // `wellScoped scope (Display _ _ d) | isWithDisplay d = True`
+        // (`DisplayForm.hs`): a with display form is used whether or not
+        // the names it mentions are in scope.
+        if wf.tqs.iter().any(|e| matches!(e, DElim::Proj(..))) {
+            return Err(ni("reifying a with-function whose parent has a copattern"));
         }
         let pq = self.tc.st.terms.qname(wf.parent).clone();
         let mut e = a::Expr::def(pq);
@@ -1282,50 +1270,6 @@ impl<'r, 's> Reifier<'r, 's> {
             None => e,
         };
         Ok(Some(self.elims(e, &es[arity..], d)?))
-    }
-
-    /// The names a `DisplayTerm` mentions (`namesIn`), for `wellScoped`.
-    fn dterm_names(&mut self, t: &super::display_form::DTerm, out: &mut Vec<QNameId>, k: u32) -> TCM<()> {
-        use super::display_form::DTerm;
-        if k > MAX_DEPTH {
-            return Err(ni("a with display form nested deeper than the printer's bound"));
-        }
-        match t {
-            DTerm::Var(_) | DTerm::Wild | DTerm::Lit(_) => {}
-            DTerm::Con(c, _, xs) => {
-                out.push(self.tc.st.terms.con_head(*c).name);
-                for (_, x) in xs {
-                    self.dterm_names(x, out, k + 1)?;
-                }
-            }
-            DTerm::Def(q, xs) => {
-                out.push(*q);
-                for (_, x) in xs {
-                    self.dterm_names(x, out, k + 1)?;
-                }
-            }
-            DTerm::Dot(v) => {
-                let mut work = vec![(*v, 0u32)];
-                while let Some((u, j)) = work.pop() {
-                    if j > MAX_DEPTH {
-                        return Err(ni("a with display form nested deeper than the printer's bound"));
-                    }
-                    match self.tc.st.terms.view(u) {
-                        Term::Def(q, _) => out.push(q),
-                        Term::Con(c, _, _) => out.push(self.tc.st.terms.con_head(c).name),
-                        Term::Var(..) | Term::Lit(_) => {}
-                        _ => return Err(ni("a with display form with a dot term this printer does not search")),
-                    }
-                    for e in self.tc.st.terms.spine(u).to_vec() {
-                        match e {
-                            Elim::Apply(_, w) => work.push((w, j + 1)),
-                            _ => return Err(ni("a with display form with a dot term this printer does not search")),
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 
     /// `reify (Arg info t)` for a `DisplayTerm` argument: `reifyWhen` its
@@ -1383,26 +1327,50 @@ impl<'r, 's> Reifier<'r, 's> {
                 Ok(lit(l))
             }
             DTerm::Con(c, ci, xs) => {
-                // `recOrCon`: a record constructor prints as a record
-                // expression when it has no name of its own or the user
-                // wrote one.
                 let x = self.tc.st.terms.con_head(*c).name;
                 let def = self.definition(x)?;
                 let data = match &def.the_def {
                     Defn::Constructor(cd) => cd.data_name,
                     _ => return Err(ni("reifying a constructor whose definition is not one")),
                 };
-                if let Defn::Record(ref r) = self.definition(data)?.the_def {
-                    if !r.named_con || *ci == agda_syntax::common::ConOrigin::ConORec {
-                        return Err(ni("reifying a record expression in a with display form"));
-                    }
-                }
-                let qx = self.tc.st.terms.qname(x).clone();
-                let h = a::Expr::Con(Box::new(a::AmbiguousQName::unambiguous(qx)));
                 let mut ys = Vec::with_capacity(xs.len());
                 for (i, x) in xs {
                     ys.push((i.clone(), self.reify_dterm_arg(wf, args, i, x, d)?));
                 }
+                // `recOrCon` (`InternalToAbstract.hs:1445`):
+                //
+                // ```haskell
+                // if _recNamedCon def && co /= ConORec then fallback else do
+                //   let fs = recordFieldNames def
+                //   unless (length fs == length es) __IMPOSSIBLE__
+                //   return $! A.Rec empty empty $ zipWith' mkFA fs es
+                // ```
+                //
+                // Every field is kept, a hidden one as the `_` its argument
+                // reified to (unlike `recordExpression`).
+                if let Defn::Record(ref r) = self.definition(data)?.the_def {
+                    if !r.named_con || *ci == agda_syntax::common::ConOrigin::ConORec {
+                        if r.fields.len() != ys.len() {
+                            return Err(ni("a record expression whose arguments are not its fields"));
+                        }
+                        let fields = r.fields.to_vec();
+                        let assigns = fields
+                            .iter()
+                            .zip(ys)
+                            .map(|(f, (_, e))| {
+                                let name = self.tc.st.terms.qname(f.thing).name.concrete.clone();
+                                a::RecordAssign::Field(agda_syntax::concrete::FieldAssignment { name, expr: e })
+                            })
+                            .collect::<Vec<_>>();
+                        return Ok(a::Expr::Rec(Box::new(expr::Rec {
+                            kw: Default::default(),
+                            info: expr_no_range(),
+                            assigns: assigns.into_boxed_slice(),
+                        })));
+                    }
+                }
+                let qx = self.tc.st.terms.qname(x).clone();
+                let h = a::Expr::Con(Box::new(a::AmbiguousQName::unambiguous(qx)));
                 Ok(self.apps_reified(h, ys))
             }
             DTerm::Def(q, xs) => {
@@ -1676,12 +1644,14 @@ impl<'r, 's> Reifier<'r, 's> {
         let qx = self.tc.st.terms.qname(x).clone();
         self.check_display_origin(&qx)?;
         // A with-function (`funWith`, which this port does not record; the
-        // scope checker names them `with-N`) displays through its
+        // scope checker names them `with-N`, and those of a `rewrite` or an
+        // inversion `-rewriteN` and `-invertN`) displays through its
         // `withDisplayForm` (`TypeChecking/With.hs`), where one was made
         // (`interaction::display_form::with_display_form`).  A form that
-        // does not match or is not `wellScoped` is not used, and the name
-        // prints as itself (`reifyDef`).
-        if qx.name.concrete.to_string().starts_with("with-") {
+        // does not match is not used, and the name prints as itself
+        // (`reifyDef`).
+        let s = qx.name.concrete.to_string();
+        if s.starts_with("with-") || s.starts_with("-rewrite") || s.starts_with("-invert") {
             let wf = self.tc.st.display.as_deref().and_then(|ds| ds.with_forms.get(&x).cloned());
             let Some(wf) = wf else {
                 return Err(ni("reifying a with-function (its display form is not ported)"));

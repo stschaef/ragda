@@ -483,10 +483,15 @@ impl<'n> AbsToCon<'n> {
         // anonymous module (`module _ … where`) is the exception: it prints
         // as nothing at all (`instance Pretty QName`: "don't print anonymous
         // modules", `isUnderscore m`), so `Cubical.Foo._.bar` is shown as
-        // `Cubical.Foo.bar` whatever its number.
+        // `Cubical.Foo.bar` whatever its number.  So is a with-function's
+        // name (`withFunctionName`: `with-N`, `-rewriteN`, `-invertN`, `N` a
+        // `NameId`'s number) whose number is known to be upstream's.
         if x.module_name.to_list().iter().any(|n| !n.concrete.is_underscore() && is_generated_name(&n.concrete))
-            || is_generated_name(&x.name.concrete)
+            || (is_generated_name(&x.name.concrete) && !is_faithful_with_function_name(&x.name))
         {
+            if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                eprintln!("lookup_qname: generated name not in scope: {x} ({:?})", x.name.id);
+            }
             return Err(ni("printing a generated name that is not in scope"));
         }
         match x.to_concrete() {
@@ -2052,6 +2057,20 @@ pub fn is_generated_name(n: &CName) -> bool {
                 || s == "hole"
         }
     }
+}
+
+/// `withFunctionName s = do NameId i _ <- fresh; qualifyName_ =<< freshName_
+/// (s ++ show i)` (`ConcreteToAbstract.hs:3532`): is `x` such a name, spelled
+/// with the number minted just before its own (`freshName_` mints the next),
+/// and is that number upstream's
+/// ([`agda_syntax::abstract_syntax::name::name_number_is_upstreams`])?
+fn is_faithful_with_function_name(x: &AName) -> bool {
+    let s = x.concrete.to_string();
+    let Some(i) = x.id.0.checked_sub(2) else { return false };
+    ["with-", "-rewrite", "-invert"]
+        .iter()
+        .any(|p| s.strip_prefix(p).is_some_and(|n| n == i.to_string()))
+        && agda_syntax::abstract_syntax::name::name_number_is_upstreams(agda_syntax::common::NameId(i, x.id.1))
 }
 
 fn set_not_in_scope_q(q: CQName) -> CQName {
