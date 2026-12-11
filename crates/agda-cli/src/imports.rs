@@ -503,14 +503,14 @@ pub fn normalise_dir(p: &Path) -> PathBuf {
 /// `prettyTCM (FileNotFound m dirs)` (`TypeChecking/Errors.hs:755`), with
 /// `prettyPossibleFilesForModule` (`:1803`).
 pub fn file_not_found_body(module: &str, dirs: &[PathBuf]) -> String {
-    use agda_syntax::common::pretty::{fsep, pwords, render, text, vcat};
+    use agda_syntax::common::pretty::{fsep, pwords, render_noted, text, vcat};
     let head = fsep(
         pwords("Failed to find source of module")
             .into_iter()
             .chain([text(module)])
             .chain(pwords("in any of the following locations:")),
     );
-    render(&vcat([head, possible_files_for_module(module, dirs)]))
+    render_noted(&vcat([head, possible_files_for_module(module, dirs)]))
 }
 
 /// `prettyPossibleFilesForModule m dirs` (`TypeChecking/Errors.hs:1803`).

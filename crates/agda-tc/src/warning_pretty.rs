@@ -479,11 +479,29 @@ pub(crate) fn pragma_frame(
     x: QNameId,
     pragma: impl FnOnce(&str) -> String,
 ) -> Option<String> {
+    pragma_frame_doc(tc, warning, x, |n| text(pragma(n))).map(|d| render(&d))
+}
+
+/// [`pragma_frame`]'s document, `pragma` the concrete pragma's.
+pub(crate) fn pragma_frame_doc(
+    tc: &Tc<'_>,
+    warning: &'static str,
+    x: QNameId,
+    pragma: impl FnOnce(&str) -> Doc,
+) -> Option<Doc> {
     let scope = printing_scope(tc, warning)?;
     let name = qname_in_scope(tc, &scope, x)?;
     let mut ws = pwords("when checking the pragma");
-    ws.push(text(pragma(&name)));
-    Some(render(&fsep(ws)))
+    ws.push(pragma(&name));
+    Some(fsep(ws))
+}
+
+/// `pretty (BuiltinPragma _ b x) = hsep [ hlKeyword "BUILTIN", hlPragma
+/// (text (rangedThing b)), pretty x ]` (`Concrete/Pretty.hs:560`), `x`
+/// spelled `n`.
+pub(crate) fn builtin_pragma_doc(b: &str, n: &str) -> Doc {
+    use agda_syntax::common::pretty::{hl_keyword, hl_pragma, hsep};
+    hsep([hl_keyword(text("BUILTIN")), hl_pragma(text(b)), text(n)])
 }
 
 /// `warning w` under `traceCall (CheckPragma r p)` (`Rules/Decl.hs:804`),
@@ -959,8 +977,8 @@ pub fn not_strictly_positive(
             Step::UnderInf => words("under", vec![name(inf?)?]),
             Step::VarArg(i, p) => {
                 let mut out = pwords("in an argument of a bound variable at position");
-                // `prettyTCM i`, a `Nat`.
-                out.push(agda_syntax::common::pretty::hl_number(text(i.to_string())));
+                // `prettyTCM i`, a `Nat`: `pretty = text . show`, no aspect.
+                out.push(text(i.to_string()));
                 out.extend(pwords("which uses its argument with polarity"));
                 out.push(p.pretty());
                 out

@@ -1328,6 +1328,9 @@ fn coverage_issue_text(
         return None;
     }
     let mut ps = crate::interaction::goals::PrintState::default();
+    // The cases' names carry `nameAspects`' regions, as upstream's info
+    // buffer shows them ([`crate::interaction::abs_to_con::message_def_site_files`]).
+    ps.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
     let mut cases = Vec::with_capacity(r.missing().len());
     for m in r.missing() {
         if m.unanalysed {

@@ -4982,7 +4982,7 @@ fn main_module_name_check(
             // `vcat [ fsep (…), prettyPossibleFilesForModule given dirs, hint ]`
             // (`TypeChecking/Errors.hs:878`), over `getIncludeDirs`, whose
             // entries are `mkAbsolute`-normalised and `nubOn id`.
-            use agda_syntax::common::pretty::{fsep, pwords, render, text, vcat};
+            use agda_syntax::common::pretty::{fsep, pwords, text, vcat};
             let mut seen = std::collections::HashSet::new();
             let dirs: Vec<std::path::PathBuf> = dirs
                 .iter()
@@ -5006,7 +5006,7 @@ fn main_module_name_check(
                     "(Hint: no module header was found in this file; adding one might fix this error.)",
                 )));
             }
-            ("ModuleNameDoesntMatchFileName", render(&vcat(doc)))
+            ("ModuleNameDoesntMatchFileName", agda_syntax::common::pretty::render_noted(&vcat(doc)))
         }
         E::Ambiguous(files) => (
             "AmbiguousTopLevelModuleName",

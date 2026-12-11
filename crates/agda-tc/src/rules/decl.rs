@@ -872,17 +872,21 @@ fn duplicate_builtin_binding(
     old: Option<crate::syntax_internal::TermId>,
     x: &agda_syntax::scope::base::ResolvedName,
 ) -> TCErr {
-    use agda_syntax::common::pretty::{fsep, pwords, render, text, vcat};
+    use agda_syntax::common::pretty::{fsep, pwords, text, vcat};
     use agda_syntax::scope::base::ResolvedName;
     let TCErr::TypeError(d) = &e else { return e };
     if !matches!(&d.kind, TypeError::GenericError(m) if m.starts_with("DuplicateBuiltinBinding: ")) {
         return e;
     }
     let Some(old) = old else { return e };
-    let old_name = match tc.st.terms.view(old) {
-        crate::syntax_internal::Term::Def(q, _) if tc.st.terms.spine(old).is_empty() => q,
+    // `toConcrete` of the reified `Def q []` / `Con c []`: `knownIdent
+    // Function` / `knownIdent (Constructor Inductive)`
+    // (`AbstractToConcrete.hs:831,839`).
+    use agda_syntax::common::aspect::{Induction as AspInduction, NameKind};
+    let (old_name, old_kind) = match tc.st.terms.view(old) {
+        crate::syntax_internal::Term::Def(q, _) if tc.st.terms.spine(old).is_empty() => (q, NameKind::Function),
         crate::syntax_internal::Term::Con(c, _, _) if tc.st.terms.spine(old).is_empty() => {
-            tc.st.terms.con_head(c).name
+            (tc.st.terms.con_head(c).name, NameKind::Constructor(AspInduction::Inductive))
         }
         _ => return e,
     };
@@ -898,19 +902,26 @@ fn duplicate_builtin_binding(
     // printed whatever the warning flags say, so the gate is lifted here.
     let enabled = tc.st.printing.enabled.take();
     let docs = crate::warning_pretty::printing_scope(tc, "DuplicateBuiltinBinding").and_then(|scope| {
-        let old_doc = crate::warning_pretty::qname_in_scope(tc, &scope, old_name)?;
-        let frame = crate::warning_pretty::pragma_frame(tc, "DuplicateBuiltinBinding", new_name, |n| {
-            format!("BUILTIN {} {n}", b.as_str())
+        // `prettyTCM x`, `x` the previous binding's term.
+        let old_doc = crate::interaction::abs_to_con::known_ident_doc(
+            tc.st,
+            old_name,
+            old_kind,
+            text(crate::warning_pretty::qname_in_scope(tc, &scope, old_name)?),
+        );
+        let frame = crate::warning_pretty::pragma_frame_doc(tc, "DuplicateBuiltinBinding", new_name, |n| {
+            crate::warning_pretty::builtin_pragma_doc(b.as_str(), n)
         })?;
         Some((old_doc, frame))
     });
     tc.st.printing.enabled = enabled;
     let Some((old_doc, frame)) = docs else { return e };
     let mut ws = pwords("Duplicate binding for built-in thing");
-    ws.push(text(format!("{},", b.as_str())));
+    // `pretty b <> comma`.
+    ws.push(text(b.as_str()).beside(agda_syntax::common::pretty::comma()));
     ws.extend(pwords("previous binding to"));
-    ws.push(text(old_doc));
-    let body = render(&vcat([fsep(ws), text(frame)]));
+    ws.push(old_doc);
+    let body = agda_syntax::common::pretty::render_noted(&vcat([fsep(ws), frame]));
     let mut d = d.clone();
     d.kind = TypeError::Rendered { name: "DuplicateBuiltinBinding", body: body.into() };
     TCErr::TypeError(d)

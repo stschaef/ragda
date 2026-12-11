@@ -2133,16 +2133,17 @@ fn conversion_error(
             let ecore: Vec<Doc> = match x {
                 WhyUnequal::Domain(a, b) => {
                     let mut v = pwords("one has");
-                    v.push(text(a));
+                    // `hlKeyword (text (verbalize a))`.
+                    v.push(agda_syntax::common::pretty::hl_keyword(text(a)));
                     v.extend(pwords("domain, while the other is"));
-                    v.push(text(format!("{b}.")));
+                    v.push(agda_syntax::common::pretty::hl_keyword(text(b)).beside(text(".")));
                     v
                 }
                 WhyUnequal::Hiding(a, b) => {
                     let mut v = pwords("one takes");
-                    v.push(text(a));
+                    v.push(agda_syntax::common::pretty::hl_keyword(text(a)));
                     v.extend(pwords("argument, while the other takes"));
-                    v.push(text(b));
+                    v.push(agda_syntax::common::pretty::hl_keyword(text(b)));
                     v.push(text("argument."));
                     v
                 }
@@ -2362,9 +2363,9 @@ fn call_frame(
                     ws.push(da);
                     ws.extend(pwords("of the generated with function is well-formed"));
                     // `parens $ url $ docsUrl "language/with-abstraction.html#…"`.
-                    ws.push(text(
-                        "(https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions)",
-                    ));
+                    ws.push(agda_syntax::common::pretty::parens(agda_syntax::common::pretty::url(
+                        "https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions",
+                    )));
                     return Ok((fsep(ws), range.flatten()));
                 }
                 Some(CallRecord::DotPattern { expr, range: r, site, .. }) => {

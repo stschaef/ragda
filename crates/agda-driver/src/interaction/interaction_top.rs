@@ -2107,6 +2107,7 @@ impl Session {
         // The diagnostics' regions are noted afresh by each load
         // (`agda_syntax::common::pretty::annotate_noted`).
         agda_syntax::common::pretty::clear_noted();
+        agda_syntax::scope::monad::clear_local_binding_sites();
         let mut result = loader.load(file, argv);
         hl_live.set(false);
         // The loaded-file cache this load leaves for the next (committed once
