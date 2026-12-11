@@ -1210,6 +1210,248 @@ impl<'r, 's> Reifier<'r, 's> {
         self.elims(h, es, d)
     }
 
+    /// `displayForm x es` with a with-function's `withDisplayForm`
+    /// (`DisplayForm.hs`): the form's left-hand side is `arity` distinct
+    /// variables, so it matches the first `arity` eliminations when they are
+    /// all applications; kept only if `wellScoped`, every name of its
+    /// right-hand side in scope.  Then `reify (DWithApp u us es0)`
+    /// (`InternalToAbstract.hs:232`):
+    ///
+    /// ```haskell
+    /// DWithApp u us es0 -> do
+    ///   (e, es) <- reify (u, us)
+    ///   elims (if null es then e else A.WithApp noExprInfo e es) =<< reify es0
+    /// ```
+    ///
+    /// with `u = DDef f tqs` (`elims (A.Def f) =<< reify es`) and `us` the
+    /// with-arguments, `DTerm`s (`reifyTerm False`).  `None`: the form is not
+    /// used.
+    fn reify_with_display(
+        &mut self,
+        wf: &super::display_form::WithDisplay,
+        es: &[Elim],
+        d: u32,
+    ) -> TCM<Option<a::Expr>> {
+        use super::display_form::DElim;
+        let arity = wf.arity as usize;
+        if es.len() < arity {
+            return Ok(None);
+        }
+        let mut args: Vec<TermId> = Vec::with_capacity(arity);
+        for e in &es[..arity] {
+            match e {
+                Elim::Apply(_, v) => args.push(*v),
+                _ => return Ok(None),
+            }
+        }
+        // `wellScoped`.
+        let mut names: Vec<QNameId> = vec![wf.parent];
+        for e in &wf.tqs {
+            match e {
+                DElim::Apply(_, t) => self.dterm_names(t, &mut names, 0)?,
+                DElim::Proj(..) => return Err(ni("reifying a with-function whose parent has a copattern")),
+            }
+        }
+        let scoped = names.iter().all(|q| {
+            let qn = self.tc.st.terms.qname(*q).clone();
+            !self
+                .scope
+                .inverse_scope_lookup_name_(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &qn)
+                .is_empty()
+        });
+        if !scoped {
+            return Ok(None);
+        }
+        let pq = self.tc.st.terms.qname(wf.parent).clone();
+        let mut e = a::Expr::def(pq);
+        let mut pargs: Vec<(ArgInfo, a::Expr)> = Vec::with_capacity(wf.tqs.len());
+        for el in &wf.tqs {
+            if let DElim::Apply(info, t) = el {
+                let x = self.reify_dterm_arg(wf, &args, info, t, d)?;
+                pargs.push((info.clone(), x));
+            }
+        }
+        e = self.apps_reified(e, pargs);
+        let mut ws: Vec<a::Expr> = Vec::with_capacity(wf.with_args.len());
+        for &k in &wf.with_args {
+            let v = args[arity - 1 - k as usize];
+            ws.push(self.reify_term(false, v, d + 1)?);
+        }
+        let e = match List1::from_vec(ws) {
+            Some(args) => a::Expr::WithApp(Box::new(expr::WithApp { info: expr_no_range(), fun: e, args })),
+            None => e,
+        };
+        Ok(Some(self.elims(e, &es[arity..], d)?))
+    }
+
+    /// The names a `DisplayTerm` mentions (`namesIn`), for `wellScoped`.
+    fn dterm_names(&mut self, t: &super::display_form::DTerm, out: &mut Vec<QNameId>, k: u32) -> TCM<()> {
+        use super::display_form::DTerm;
+        if k > MAX_DEPTH {
+            return Err(ni("a with display form nested deeper than the printer's bound"));
+        }
+        match t {
+            DTerm::Var(_) | DTerm::Wild | DTerm::Lit(_) => {}
+            DTerm::Con(c, _, xs) => {
+                out.push(self.tc.st.terms.con_head(*c).name);
+                for (_, x) in xs {
+                    self.dterm_names(x, out, k + 1)?;
+                }
+            }
+            DTerm::Def(q, xs) => {
+                out.push(*q);
+                for (_, x) in xs {
+                    self.dterm_names(x, out, k + 1)?;
+                }
+            }
+            DTerm::Dot(v) => {
+                let mut work = vec![(*v, 0u32)];
+                while let Some((u, j)) = work.pop() {
+                    if j > MAX_DEPTH {
+                        return Err(ni("a with display form nested deeper than the printer's bound"));
+                    }
+                    match self.tc.st.terms.view(u) {
+                        Term::Def(q, _) => out.push(q),
+                        Term::Con(c, _, _) => out.push(self.tc.st.terms.con_head(c).name),
+                        Term::Var(..) | Term::Lit(_) => {}
+                        _ => return Err(ni("a with display form with a dot term this printer does not search")),
+                    }
+                    for e in self.tc.st.terms.spine(u).to_vec() {
+                        match e {
+                            Elim::Apply(_, w) => work.push((w, j + 1)),
+                            _ => return Err(ni("a with display form with a dot term this printer does not search")),
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `reify (Arg info t)` for a `DisplayTerm` argument: `reifyWhen` its
+    /// visibility, as [`Self::reify_arg`].
+    fn reify_dterm_arg(
+        &mut self,
+        wf: &super::display_form::WithDisplay,
+        args: &[TermId],
+        info: &ArgInfo,
+        t: &super::display_form::DTerm,
+        d: u32,
+    ) -> TCM<a::Expr> {
+        let shown = info.origin == Origin::ConversionFail
+            || ((info.hiding != Hiding::Hidden || self.opts.show_implicit)
+                && (!agda_syntax::common::is_irrelevant(info) || self.opts.show_irrelevant));
+        if shown {
+            self.reify_dterm(wf, args, t, d + 1)
+        } else {
+            Ok(underscore())
+        }
+    }
+
+    /// `instance Reify DisplayTerm`, with the form's variables instantiated
+    /// by `args`:
+    ///
+    /// ```haskell
+    /// DTerm' v es  -> elims ==<< (reifyTerm False v, reify es)
+    /// DDot'  v es  -> elims ==<< (reify v, reify es)
+    /// DCon c ci vs -> recOrCon (conName c) ci =<< reify vs
+    /// DDef f es    -> elims (A.Def f) =<< reify es
+    /// ```
+    ///
+    /// The `wild` of a parent variable the with-function drops is a `Def`
+    /// of a fresh `NoName`, printed `_`.
+    fn reify_dterm(
+        &mut self,
+        wf: &super::display_form::WithDisplay,
+        args: &[TermId],
+        t: &super::display_form::DTerm,
+        d: u32,
+    ) -> TCM<a::Expr> {
+        use super::display_form::DTerm;
+        self.depth(d)?;
+        let arity = wf.arity as usize;
+        match t {
+            DTerm::Var(j) => {
+                let v = *args
+                    .get(arity.wrapping_sub(1).wrapping_sub(*j as usize))
+                    .ok_or_else(|| ni("a with display form variable out of range"))?;
+                self.reify_term(false, v, d + 1)
+            }
+            DTerm::Wild => Ok(underscore()),
+            DTerm::Lit(l) => {
+                let l = self.tc.st.terms.literal(*l).into_owned();
+                Ok(lit(l))
+            }
+            DTerm::Con(c, ci, xs) => {
+                // `recOrCon`: a record constructor prints as a record
+                // expression when it has no name of its own or the user
+                // wrote one.
+                let x = self.tc.st.terms.con_head(*c).name;
+                let def = self.definition(x)?;
+                let data = match &def.the_def {
+                    Defn::Constructor(cd) => cd.data_name,
+                    _ => return Err(ni("reifying a constructor whose definition is not one")),
+                };
+                if let Defn::Record(ref r) = self.definition(data)?.the_def {
+                    if !r.named_con || *ci == agda_syntax::common::ConOrigin::ConORec {
+                        return Err(ni("reifying a record expression in a with display form"));
+                    }
+                }
+                let qx = self.tc.st.terms.qname(x).clone();
+                let h = a::Expr::Con(Box::new(a::AmbiguousQName::unambiguous(qx)));
+                let mut ys = Vec::with_capacity(xs.len());
+                for (i, x) in xs {
+                    ys.push((i.clone(), self.reify_dterm_arg(wf, args, i, x, d)?));
+                }
+                Ok(self.apps_reified(h, ys))
+            }
+            DTerm::Def(q, xs) => {
+                let h = a::Expr::def(self.tc.st.terms.qname(*q).clone());
+                let mut ys = Vec::with_capacity(xs.len());
+                for (i, x) in xs {
+                    ys.push((i.clone(), self.reify_dterm_arg(wf, args, i, x, d)?));
+                }
+                Ok(self.apps_reified(h, ys))
+            }
+            DTerm::Dot(v) => {
+                // `v` is in the parent's context: its variables are the
+                // form's under `ren`, then the matched arguments.
+                let mut us: Vec<TermId> = Vec::with_capacity(wf.ren.len());
+                for r in &wf.ren {
+                    us.push(match r {
+                        Some(j) => *args
+                            .get(arity.wrapping_sub(1).wrapping_sub(*j as usize))
+                            .ok_or_else(|| ni("a with display form variable out of range"))?,
+                        // Not free in `v` (`dot_d`); any term will do.
+                        None => self.tc.st.terms.dummy(Tier::Scratch, agda_utils::Symbol::from("with-display"), &[]),
+                    });
+                }
+                let rho = crate::substitute::parallel_s(&mut self.tc.st.terms, &us);
+                let v2 = crate::substitute::apply_subst_term(&mut self.tc.st.terms, Tier::Scratch, rho, *v);
+                self.reify_term(true, v2, d + 1)
+            }
+        }
+    }
+
+    /// `apps e args` on arguments already reified: `nelims`'s rule, a
+    /// hidden argument is dropped unless --show-implicit (or it is a
+    /// `ConversionFail`'s).
+    fn apps_reified(&self, mut e: a::Expr, args: Vec<(ArgInfo, a::Expr)>) -> a::Expr {
+        for (info, x) in args {
+            let drop = info.origin != Origin::ConversionFail
+                && info.hiding != Hiding::NotHidden
+                && !self.opts.show_implicit;
+            if !drop {
+                e = a::Expr::App(Box::new(expr::App {
+                    info: default_app_info_(),
+                    fun: e,
+                    arg: Arg::new(info, agda_syntax::common::Named::new(None, x)),
+                }));
+            }
+        }
+        e
+    }
+
     fn definition(&self, x: QNameId) -> TCM<crate::monad::state::Definition> {
         let id = self
             .tc
@@ -1435,9 +1677,18 @@ impl<'r, 's> Reifier<'r, 's> {
         self.check_display_origin(&qx)?;
         // A with-function (`funWith`, which this port does not record; the
         // scope checker names them `with-N`) displays through its
-        // `withDisplayForm`, which is not made.
+        // `withDisplayForm` (`TypeChecking/With.hs`), where one was made
+        // (`interaction::display_form::with_display_form`).  A form that
+        // does not match or is not `wellScoped` is not used, and the name
+        // prints as itself (`reifyDef`).
         if qx.name.concrete.to_string().starts_with("with-") {
-            return Err(ni("reifying a with-function (its display form is not ported)"));
+            let wf = self.tc.st.display.as_deref().and_then(|ds| ds.with_forms.get(&x).cloned());
+            let Some(wf) = wf else {
+                return Err(ni("reifying a with-function (its display form is not ported)"));
+            };
+            if let Some(e) = self.reify_with_display(&wf, es, d)? {
+                return Ok(e);
+            }
         }
         // `reifyDef True x es` reduces a copy that is not in scope
         // (`reduceDefCopy`); copies refuse below, so the only remaining case

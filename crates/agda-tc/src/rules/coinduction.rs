@@ -350,11 +350,18 @@ pub fn check_sharp_application(
         Type { sort: s, term }
     };
 
-    // The fresh function: `filter (/= '_') (prettyShow c) ++ "-" ++ show i`.
-    // (The numeric suffix only makes the printed name unique; the fresh
-    // `NameId` already does that here.)
+    // The fresh function: `i <- fresh :: TCM Int; name = filter (/= '_')
+    // (prettyShow c) ++ "-" ++ show i`, and `c' <- setRange (getRange c) <$>
+    // liftM2 qualify (killRange <$> currentModule) (freshName_ name)`.  The
+    // number is printed where the name is (a `TerminationIssue`'s
+    // `Problematic calls`), and the range is the `(at r)` of a call to it.
+    let i = tc.st.fresh(crate::monad::state::Counter::Int);
     let base: String = c.name.to_string().chars().filter(|&ch| ch != '_').collect();
-    let qid = crate::generalize::fresh_qname(tc, &format!("{base}-"));
+    let qid = crate::generalize::fresh_qname_at(
+        tc,
+        &format!("{base}-{i}"),
+        agda_syntax::position::HasRange::range(c),
+    );
     let qn: a::name::QName = tc.st.terms.qname(qid).clone();
     let flat_qn: a::name::QName = tc.st.terms.qname(flat).clone();
     let abstr = match tc.env.cold.abstract_mode {
@@ -397,6 +404,9 @@ pub fn check_sharp_application(
     // and `checkFunDef info c' [clause]`, lambda-lifted over the context as
     // an extended lambda is.
     let cxt = tc.context_telescope();
+    if tc.st.printing.def_occurrences.is_some() {
+        tc.st.printing.generated_defs.insert(qid, Some(cxt.len() as u32));
+    }
     let args_v = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &cxt);
     let sig_ty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &cxt, forced);
     let sig_ty = tc.st.terms.promote_ty(sig_ty);

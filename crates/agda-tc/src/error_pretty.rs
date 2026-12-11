@@ -2122,7 +2122,10 @@ fn printable_(st: &TCState, v: TermId, names: &mut Vec<crate::syntax_internal::Q
         let s = qn.name.to_string();
         // A name starting with `.` is one the checker made up (an extended
         // lambda, a generalisation field), which upstream prints otherwise.
-        if s == "_" || s.starts_with('♯') || s.starts_with('.') || s.contains("generalizedField") || s.contains("GeneralizeTel") {
+        // A `♯-i` of `checkSharpApplication`'s is spelled as upstream's
+        // (`rules::coinduction`); a `♯` name otherwise is not.
+        let sharp_i = s.strip_prefix("♯-").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+        if s == "_" || (s.starts_with('♯') && !sharp_i) || s.starts_with('.') || s.contains("generalizedField") || s.contains("GeneralizeTel") {
             return Err("a name upstream prints differently");
         }
         if let Some(d) = st.def_id(q).and_then(|d| st.definition(d)) {

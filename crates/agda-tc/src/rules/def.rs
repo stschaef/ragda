@@ -1503,6 +1503,12 @@ pub(crate) fn check_fun_def_s(
     with_sub: Option<crate::syntax_internal::SubstId>,
     cs: &[a::Clause],
 ) -> TCM<()> {
+    // A with-function (`_funWith = fmap fst3 with`, which this port does
+    // not store): its name, made by `withFunctionName` at no range, is
+    // what a `TerminationIssue`'s call to it is printed at.
+    if with_sub.is_some() && tc.st.printing.def_occurrences.is_some() {
+        tc.st.printing.generated_defs.insert(qid, None);
+    }
     // `traceCall (CheckFunDefCall …)` (`Rules/Def.hs:256`), for error
     // rendering only.
     let r = agda_syntax::position::HasRange::range(i);

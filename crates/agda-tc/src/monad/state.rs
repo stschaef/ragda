@@ -397,6 +397,11 @@ pub enum Counter {
     /// prints with upstream's number ([`TCState::problem_number`]).  Their
     /// ids start at [`DECL_PROBLEM_BASE`].
     DeclProblem,
+    /// `stPostFreshInt` (`fresh :: TCM Int`), which only
+    /// `checkSharpApplication` draws from (`Rules/Application.hs:1664`): the
+    /// `i` of the fresh `♯-i`.  Restarted with each module's check
+    /// ([`TCState::enter_tc_name_space`]), as the post-scope state is.
+    Int,
 }
 
 /// The first id of a [`Counter::DeclProblem`] problem: far above any
@@ -2830,6 +2835,15 @@ pub struct PrintSites {
     /// print its `TerminationIssue` (`rules::decl::check_termination`);
     /// `None` on every other run.
     pub term_calls: Option<Vec<crate::termination::term_check::TermCallRecord>>,
+    /// The functions the type checker made whose name is never written:
+    /// `checkSharpApplication`'s `♯-i` and the with-functions.  A call to
+    /// one is at the range the name was made with (`setRange (getRange c)`
+    /// for a `♯-i`, none for a with-function).  Kept beside
+    /// [`Self::def_occurrences`].  A `♯-i`'s entry is the number of context
+    /// variables it is lifted over: upstream defines it in a fresh module
+    /// with those as parameters (`inFreshModuleIfFreeParams`), which a call
+    /// printed in that module (`withCurrentModule (qnameModule g)`) drops.
+    pub generated_defs: rustc_hash::FxHashMap<crate::syntax_internal::QNameId, Option<u32>>,
     /// Error rendering (`crate::error_pretty`): the call payloads, error
     /// sites and constraint calls recorded while a failed declaration is
     /// checked again to render its type error
@@ -3186,7 +3200,7 @@ pub struct TCState {
     /// `Rules/Display.hs:27`): see [`PragmaDisplayForms`].
     pub pragma_display: PragmaDisplayForms,
     flags: FxHashMap<StateFlagKey, bool>,
-    fresh: [u32; 8],
+    fresh: [u32; 9],
 
     /* -- the journal --------------------------------------------------- */
     journal: Vec<Undo>,
@@ -3403,7 +3417,7 @@ impl TCState {
             printing: PrintSites::default(),
             pragma_display: PragmaDisplayForms::default(),
             flags: FxHashMap::default(),
-            fresh: [0; 8],
+            fresh: [0; 9],
             journal: Vec::new(),
             journal_depth: 0,
             rollbacks: 0,
@@ -4691,6 +4705,7 @@ impl TCState {
         self.tc_name_space = space;
         self.terms.begin_module_qnames();
         self.fresh[counter_index(Counter::Name)] = 0;
+        self.fresh[counter_index(Counter::Int)] = 0;
     }
 
     /// `freshName_`: a fresh [`Name`] spelled like `x`.
@@ -6958,6 +6973,7 @@ const fn counter_index(c: Counter) -> usize {
         Counter::Name => 5,
         Counter::OpaqueBlock => 6,
         Counter::DeclProblem => 7,
+        Counter::Int => 8,
     }
 }
 
