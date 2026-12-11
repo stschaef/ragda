@@ -2375,6 +2375,9 @@ impl<'a> ScopeM<'a> {
     /// once, so that variables of one block do not shadow each other.
     pub fn bind_vars_to_bind(&mut self) {
         let vars = std::mem::take(&mut self.scope.vars_to_bind);
+        for (_, v) in vars.iter() {
+            note_local_binding_site(&v.var);
+        }
         self.scope.update_locals(|mut ls| {
             let mut vs = vars;
             vs.append(&mut ls);
@@ -2728,6 +2731,7 @@ impl<'a> ScopeM<'a> {
 
     /// `bindVariable`.
     pub fn bind_variable(&mut self, b: BindingSource, x: CName, y: Name) {
+        note_local_binding_site(&y);
         self.scope
             .update_locals(|vs| assoc_insert(vs, x, LocalVar::new(y, b)));
     }
@@ -3948,6 +3952,42 @@ fn did_you_mean_doc(ys: Vec<String>) -> Option<crate::common::pretty::Doc> {
 /// [`did_you_mean`] over already-rendered candidates, in the order given:
 /// each is `(prettyShow (C.unqualify y), prettyShow y)`, and `x` is
 /// `prettyShow (canon x)`.
+
+/* -------------------------------------------------------------------------- */
+/* Local variables' binding sites                                             */
+/* -------------------------------------------------------------------------- */
+
+// A local variable's `A.Name` carries its binding site (`nameBindingSite`),
+// and upstream's type checker keeps that very `Name` in the context
+// (`addContext (x, dom)`), so a printed context variable is annotated with
+// it (`nameAspects`, `AbstractToConcrete.hs:806`).  This port's context
+// keeps the name's id only (`VarEntry::Bound`), so the scope checker notes
+// each local's site here, by id, for the printers.
+
+fn local_binding_sites() -> std::sync::MutexGuard<'static, std::collections::HashMap<NameId, Range>> {
+    static SITES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<NameId, Range>>> =
+        std::sync::OnceLock::new();
+    SITES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Note `x`'s binding site, for [`local_binding_site`].
+pub fn note_local_binding_site(x: &Name) {
+    if !x.binding_site.is_none() {
+        local_binding_sites().insert(x.id, x.binding_site.clone());
+    }
+}
+
+/// The binding site of the local variable `id`, if the scope checker bound
+/// it ([`ScopeM::bind_variable`], [`ScopeM::bind_vars_to_bind`]).
+pub fn local_binding_site(id: NameId) -> Option<Range> {
+    local_binding_sites().get(&id).cloned()
+}
+
+/// Forget every noted site: a new load scope checks its modules afresh.
+pub fn clear_local_binding_sites() {
+    local_binding_sites().clear();
+}
+
 #[cfg(test)]
 fn did_you_mean_strs(
     inscope: impl Iterator<Item = (String, String)>,

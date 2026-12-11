@@ -140,12 +140,28 @@ pub fn message_def_site_files() -> Option<DefSiteFiles> {
 /// `definedAt doc r` (`Common/Pretty.hs:337`), the module of `r`'s file
 /// looked up in [`message_def_site_files`] when the range does not name it.
 pub fn message_defined_at(doc: agda_syntax::common::pretty::Doc, r: &Range) -> agda_syntax::common::pretty::Doc {
+    defined_at_in(doc, r, message_def_site_files().as_ref())
+}
+
+/// `definedAt doc r`, the module of `r`'s file looked up in `files` when the
+/// range does not name it.
+pub fn defined_at_in(
+    doc: agda_syntax::common::pretty::Doc,
+    r: &Range,
+    files: Option<&DefSiteFiles>,
+) -> agda_syntax::common::pretty::Doc {
+    let definition_site = definition_site_in(r, files);
+    agda_syntax::common::pretty::annotate(Aspects { definition_site, ..Aspects::default() }, doc)
+}
+
+/// `rangeDefinitionSite r`, the module of `r`'s file looked up in `files`
+/// when the range does not name it.
+fn definition_site_in(r: &Range, files: Option<&DefSiteFiles>) -> Option<agda_syntax::common::aspect::DefinitionSite> {
     let module = r.file().module_name().or_else(|| {
         let p = r.file().path()?;
-        let files = message_def_site_files()?;
-        files.iter().find(|(q, _)| *q == p).map(|(_, m)| m.clone())
+        files?.iter().find(|(q, _)| *q == p).map(|(_, m)| m.clone())
     });
-    let definition_site = match (module, r.start()) {
+    match (module, r.start()) {
         (Some(module), Some(start)) => Some(agda_syntax::common::aspect::DefinitionSite {
             module,
             pos: start.pos,
@@ -153,8 +169,34 @@ pub fn message_defined_at(doc: agda_syntax::common::pretty::Doc, r: &Range) -> a
             anchor: None,
         }),
         _ => None,
+    }
+}
+
+/// `knownIdent nk x c` (`AbstractToConcrete.hs:825`) of a defined name `q`
+/// printed as `printed`: `nameAspects False nk q`, the binding site's
+/// module looked up in [`message_def_site_files`].  A name whose binding
+/// site this port does not have (one read from an interface) is printed
+/// without aspects rather than without its site.
+pub fn known_ident_doc(
+    st: &crate::monad::state::TCState,
+    q: crate::syntax_internal::QNameId,
+    nk: NameKind,
+    printed: agda_syntax::common::pretty::Doc,
+) -> agda_syntax::common::pretty::Doc {
+    let files = message_def_site_files();
+    let r = &st.terms.qname(q).name.binding_site;
+    let Some(definition_site) = files.as_ref().and_then(|_| definition_site_in(r, files.as_ref())) else {
+        return printed;
     };
-    agda_syntax::common::pretty::annotate(Aspects { definition_site, ..Aspects::default() }, doc)
+    agda_syntax::common::pretty::annotate(
+        Aspects {
+            definition_site: Some(definition_site),
+            token_based: agda_syntax::common::aspect::TokenBased::NotOnlyTokenBased,
+            aspect: Some(agda_syntax::common::aspect::Aspect::Name(Some(nk), false)),
+            ..Aspects::default()
+        },
+        printed,
+    )
 }
 
 /// `prettyTCM x` for a defined name (`instance PrettyTCM QName`,
@@ -175,6 +217,17 @@ pub fn pretty_tcm_qname_st(
     q: crate::syntax_internal::QNameId,
     printed: agda_syntax::common::pretty::Doc,
 ) -> agda_syntax::common::pretty::Doc {
+    pretty_tcm_qname_in(st, q, printed, message_def_site_files().as_ref())
+}
+
+/// [`pretty_tcm_qname_st`], the definition site's module looked up in
+/// `files` ([`defined_at_in`]).
+pub fn pretty_tcm_qname_in(
+    st: &crate::monad::state::TCState,
+    q: crate::syntax_internal::QNameId,
+    printed: agda_syntax::common::pretty::Doc,
+    files: Option<&DefSiteFiles>,
+) -> agda_syntax::common::pretty::Doc {
     let d = match st.def_id(q).and_then(|d| st.definition(d)) {
         Some(def) => agda_syntax::common::pretty::hl_name_kind(
             crate::interaction::highlighting::defn_to_name_kind_st(st, &def.the_def),
@@ -182,7 +235,7 @@ pub fn pretty_tcm_qname_st(
         ),
         None => printed,
     };
-    message_defined_at(d, &st.terms.qname(q).name.binding_site)
+    defined_at_in(d, &st.terms.qname(q).name.binding_site, files)
 }
 
 impl<'n> AbsToCon<'n> {

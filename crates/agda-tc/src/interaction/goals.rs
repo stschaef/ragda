@@ -608,8 +608,16 @@ pub(crate) fn context_names(
                         // The elaborator's own name for this variable, which
                         // a scope local of the same id would also carry.
                         x.id = id;
-                        if let Some(r) = ps.binding_sites.get(&id) {
-                            x.binding_site = r.clone();
+                        // Its binding site, as the scope checker bound it
+                        // (upstream's context keeps the scope checker's
+                        // `Name`).
+                        if let Some(r) = ps
+                            .binding_sites
+                            .get(&id)
+                            .cloned()
+                            .or_else(|| agda_syntax::scope::monad::local_binding_site(id))
+                        {
+                            x.binding_site = r;
                         }
                     }
                     // `_` is a `NoName`, which is always in scope.
@@ -695,6 +703,10 @@ pub(crate) fn context_names_by_level(
                     None => {
                         let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
                         x.id = *id;
+                        // See [`context_names`].
+                        if let Some(r) = agda_syntax::scope::monad::local_binding_site(*id) {
+                            x.binding_site = r;
+                        }
                         x
                     }
                 };
@@ -2041,8 +2053,11 @@ pub fn constraint_doc(
     Ok(d)
 }
 
-/// `prettyTCM (q :: QName)` (`Pretty.hs`): `prettyA =<< abstractToConcrete_
-/// q`, i.e. `lookupQName AmbiguousConProjs q`, in `env`'s scope.
+/// `prettyTCM (q :: QName)` (`Pretty.hs:330`): `definedAt (nameBindingSite
+/// q) . hlNameKind nk . pretty <$> abstractToConcrete_ q`, the last
+/// `lookupQName AmbiguousConProjs q`, in `env`'s scope.  With no
+/// [`PrintState::def_site_files`] the name goes unannotated, as the terms'
+/// names do ([`AbsToCon::def_site_files`]).
 fn qname_doc(
     st: &TCState,
     env: &MetaEnv,
@@ -2061,7 +2076,10 @@ fn qname_doc(
     a2c.meta_base = env.meta_base;
     let x = st.terms.qname(q).clone();
     let c = a2c.lookup_qname(agda_syntax::scope::base::AllowAmbiguousNames::AmbiguousConProjs, &x)?;
-    Ok(c.pretty())
+    Ok(match &ps.def_site_files {
+        Some(files) => crate::interaction::abs_to_con::pretty_tcm_qname_in(st, q, c.pretty(), Some(files)),
+        None => c.pretty(),
+    })
 }
 
 /// `sep [blockedOn unblock, prPids pids]` (`Pretty/Constraint.hs:66`, and
@@ -2124,9 +2142,8 @@ fn blocker_doc(
             for p in ps {
                 ds.push(text("problem").beside_sp(pid_doc(p)?));
             }
-            Ok(text(name).beside(
-                text("(").beside(fsep(punctuate(text(","), ds))).beside(text(")")),
-            ))
+            // `"all" <> parens (...)`: `parens`' are symbols.
+            Ok(text(name).beside(agda_syntax::common::pretty::parens(fsep(punctuate(text(","), ds)))))
         };
         match b {
             B::UnblockOnMeta(m) => meta_doc(st, *m),

@@ -756,11 +756,11 @@ fn misplaced_argument_warning(
     name: &'static str,
     kind: &str,
 ) {
-    use crate::common::pretty::{fsep, pwords, render, Pretty};
+    use crate::common::pretty::{fsep, pwords, render_noted, Pretty};
     let mut ds = vec![whole.pretty()];
     ds.extend(pwords("cannot appear by itself. It needs to be the argument to"));
     ds.extend(pwords(&format!("a function expecting an {kind} argument.")));
-    let body = render(&fsep(ds));
+    let body = render_noted(&fsep(ds));
     with_expr_frame(sm, Some(whole), |sm| {
         sm.warn(ScopeWarning::Rendered(r, name, body.into()));
     });

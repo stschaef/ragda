@@ -288,6 +288,19 @@ pub fn render_no_parse_for_application(
         "Could not parse the application {}\nOperators used in the grammar:",
         crate::common::pretty::pretty_show(&raw)
     );
+    // `fsep (pwords "Could not parse the application" ++ [pretty $ C.RawApp
+    // noRange es])` (`Errors.hs:1048`) is a document: its regions are noted
+    // for the line it lays out to ([`crate::common::pretty::note_annotations`]).
+    // The table under it is `Boxes` text, which has none.
+    {
+        use crate::common::pretty::{fsep, pwords, AnnText, Pretty};
+        let mut ws = pwords("Could not parse the application");
+        ws.push(raw.pretty());
+        let t = AnnText::of_doc(&fsep(ws));
+        if out.split('\n').next() == Some(t.text.as_str()) {
+            crate::common::pretty::note_annotations(&t);
+        }
+    }
     // `properSects = filter (not . closedWithoutHoles) sects`.
     // `trimLeft = dropWhile isAHole`, `trimRight = dropWhileEnd isAHole`.
     fn trim(ps: &[NotationPart], left: bool, right: bool) -> &[NotationPart] {
