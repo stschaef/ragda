@@ -2910,6 +2910,7 @@ fn typecheck(
             let log = agda_tc::interaction::highlighting::HighlightLog {
                 top: Some(top),
                 file_modules,
+                interactive: inv.ragda.interaction_interactive,
                 ..Default::default()
             };
             crate::typecheck::request_highlighting(log);

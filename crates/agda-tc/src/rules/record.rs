@@ -202,10 +202,12 @@ pub fn check_rec_def(
     }
     // `CheckRecDef (getRange name) …` (`Rules/Record.hs:91`).
     let nr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(name));
-    tc.trace_call_ranged(Call::CheckRecDef(qid), nr, |tc| {
-        check_rec_def_go(
-            tc, qid, i, name, pc, uc, force_eta, directives, params, contel, decls, check_decl,
-        )
+    crate::rules::term::hl_call_at(tc, || agda_syntax::position::HasRange::range(name), |tc| {
+        tc.trace_call_ranged(Call::CheckRecDef(qid), nr, |tc| {
+            check_rec_def_go(
+                tc, qid, i, name, pc, uc, force_eta, directives, params, contel, decls, check_decl,
+            )
+        })
     })
 }
 
@@ -928,7 +930,15 @@ fn check_field_telescope(
             // `contel` ran out.  Any field left over would have no type, which
             // `recordConstructorType` cannot produce.
             return if fields.is_empty() {
-                Ok(())
+                // `isType_` of the dummy target, which has no range: at the
+                // `Interactive` level its `traceCall (IsType_ e)` clears and
+                // re-highlights the enclosing call's range.
+                crate::interaction::highlighting::highlight_as_type_checked(
+                    tc,
+                    || agda_syntax::position::Range::None,
+                    false,
+                    |_| Ok(()),
+                )
             } else {
                 crate::monad::base::impossible()
             };
@@ -1053,9 +1063,19 @@ fn check_field_telescope(
     // `isType_ contel`: `traceCall (IsType_ contel)`, at `getRange contel`.
     let r = agda_syntax::position::HasRange::range(contel);
     let cr = crate::monad::base::CallRange::of(r.clone());
-    tc.with_display_range_only(&r, |tc| {
-        tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| go(tc, &binders, fields, &mut tel, &mut names))
-    })?;
+    // With no field, `contel` is the dummy alone (`A.mkPi _ [] e = e`), whose
+    // `isType_` is the one `go` makes at the end.
+    let r2 = r.clone();
+    let run = |tc: &mut Tc<'_>| {
+        tc.with_display_range_only(&r, |tc| {
+            tc.trace_call_ranged(Call::IsTypeCall, cr, |tc| go(tc, &binders, fields, &mut tel, &mut names))
+        })
+    };
+    if binders.is_empty() {
+        run(tc)?;
+    } else {
+        term::hl_call_at(tc, || r2, run)?;
+    }
     Ok((tel, names))
 }
 

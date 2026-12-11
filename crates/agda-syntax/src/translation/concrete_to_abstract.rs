@@ -2208,16 +2208,26 @@ fn to_abstract_lam_ctx(
         let Some(abs) = List1::from_vec(abs) else {
             return Ok(body);
         };
-        let info = ExprInfo::new(r);
+        // `b:bs -> A.Lam (ExprRange r) b $ foldr mkLam e bs` where `mkLam b
+        // e = A.Lam (ExprRange $ fuseRange b e) b e`
+        // (`ConcreteToAbstract.hs:822-824`): only the outermost lambda has
+        // the whole range; each inner one runs from its binder to the end.
+        let mut bs = abs.into_vec();
+        let first = bs.remove(0);
         let mut e = body;
-        for b in abs.into_vec().into_iter().rev() {
+        for b in bs.into_iter().rev() {
+            let range = b.range().fuse(&e.range());
             e = a::Expr::Lam(Box::new(a::expr::Lam {
-                info: info.clone(),
+                info: ExprInfo::new(range),
                 binding: b,
                 body: e,
             }));
         }
-        Ok(e)
+        Ok(a::Expr::Lam(Box::new(a::expr::Lam {
+            info: ExprInfo::new(r),
+            binding: first,
+            body: e,
+        })))
     })
 }
 
@@ -3757,9 +3767,13 @@ fn to_abstract_clause_(
             cl.where_clause,
         )?;
 
+        // `A.LHS (LHSInfo (getRange lhs) ell)` (`ConcreteToAbstract.hs:3681`),
+        // where `lhs` is the `LeftHandSide`'s pattern: the `with` and
+        // `rewrite` parts are not in it.
+        let info_range = cl.lhs.original_pattern.range();
         Ok(a::Clause {
             lhs: a::LHS {
-                info: LHSInfo::new(lhs_range, ell),
+                info: LHSInfo::new(info_range, ell),
                 core,
             },
             stripped_pats: Box::new([]),
@@ -7563,13 +7577,17 @@ fn to_abstract_params(
         match p {
             c::LamBinding::DomainFull(t) => out.extend(to_abstract_typed_binding(sm, *t)?),
             c::LamBinding::DomainFree(x) => {
-                // `(x)` without a type in a parameter list: give it `_`.
+                // `(x)` without a type in a parameter list: give it `_`,
+                // at the binder's range (`makeDomainFull`'s `C.Underscore r
+                // Nothing`, `r = getRange x`, `ConcreteToAbstract.hs:1282`).
                 let r = x.range();
                 let b = to_abstract_binder(sm, *x, BindingSource::LambdaBound)?;
+                let mut mi = crate::info::MetaInfo::empty();
+                mi.range = r.clone();
                 out.push(a::mk_t_bind(
                     r,
                     List1::singleton(b),
-                    a::Expr::underscore(),
+                    a::Expr::Underscore(Box::new(mi)),
                 ));
             }
         }

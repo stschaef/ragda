@@ -920,13 +920,28 @@ pub(crate) fn infer_or_check_proj_app_known(
         return crate::monad::base::impossible();
     };
     check_known_arguments(tc, args0, &pars, tfull)?;
-    // `fun = A.App (…) (A.unAppView $ A.Application hd args0) princArg`.
-    let fun = agda_syntax::abstract_syntax::views::un_app_view(
-        agda_syntax::abstract_syntax::views::AppView_ {
-            head: hd.clone(),
-            args: args0.iter().chain(std::iter::once(princ)).map(|a| (*a).clone()).collect(),
-        },
-    );
+    // `fun = A.App (A.defaultAppInfo $ getRange (hd, args0, princArg))
+    //   (A.unAppView $ A.Application hd args0) princArg`: the outer
+    // application has the range of the three (the `CheckArguments fun …`
+    // call's, which the `Interactive` highlighting level prints).
+    let fun = {
+        use agda_syntax::position::HasRange;
+        let inner = agda_syntax::abstract_syntax::views::un_app_view(
+            agda_syntax::abstract_syntax::views::AppView_ {
+                head: hd.clone(),
+                args: args0.iter().map(|a| (*a).clone()).collect(),
+            },
+        );
+        let range = args0
+            .iter()
+            .fold(hd.range(), |r, a| r.fuse(&a.range()))
+            .fuse(&princ.range());
+        a::Expr::App(Box::new(a::expr::App {
+            info: agda_syntax::info::default_app_info(range),
+            fun: inner,
+            arg: (*princ).clone(),
+        }))
+    };
     let u = tc.st.terms.promote(u);
     let target = mt.map(|(c, t)| (c, t));
     match check_arguments_e(tc, ExpandHidden::ExpandLast, &fun, args1, tb, target)? {

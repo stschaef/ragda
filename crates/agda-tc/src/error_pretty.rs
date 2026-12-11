@@ -349,6 +349,16 @@ pub fn trace_check_expr<R>(
     range: crate::monad::base::CallRange,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
 ) -> TCM<R> {
+    crate::rules::term::hl_call(tc, e0, |tc| trace_check_expr_(tc, e0, t, range, k))
+}
+
+fn trace_check_expr_<R>(
+    tc: &mut Tc<'_>,
+    e0: &a::Expr,
+    t: Type,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
     if !recording(tc) {
         return tc.trace_call_ranged(Call::CheckExpr, range, k);
     }
@@ -410,6 +420,22 @@ pub fn opaque_call_ranged<R>(
     range: crate::monad::base::CallRange,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
 ) -> TCM<R> {
+    // `highlightCall` (`Monad/Trace.hs:188`) of the calls that reach here
+    // with no `highlightAsTypeChecked` of their own elsewhere: at the
+    // `Interactive` level they print around `k`.
+    if matches!(what, CHECK_PRAGMA | "CheckPrimitive" | "CheckSectionApplication")
+        && crate::interaction::highlighting::interactive(tc)
+    {
+        let r = match &range {
+            crate::monad::base::CallRange::Set(r) => r.clone(),
+            crate::monad::base::CallRange::Inherit => agda_syntax::position::Range::None,
+            _ => {
+                crate::interaction::highlighting::refuse_interactive(tc, "a highlighted call whose range is not known");
+                agda_syntax::position::Range::None
+            }
+        };
+        return crate::rules::term::hl_call_at(tc, || r, |tc| opaque_call(tc, what, |tc| tc.trace_range(range, k)));
+    }
     opaque_call(tc, what, |tc| tc.trace_range(range, k))
 }
 

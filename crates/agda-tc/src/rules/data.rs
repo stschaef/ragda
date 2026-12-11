@@ -473,8 +473,10 @@ pub fn check_data_def(
     }
     // `CheckDataDef (getRange name) …` (`Rules/Data.hs:72`).
     let nr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(name));
-    tc.trace_call_ranged(Call::CheckDataDef(qid), nr, |tc| {
-        check_data_def_go(tc, qid, i, name, pc, uc, params, cs)
+    crate::rules::term::hl_call_at(tc, || agda_syntax::position::HasRange::range(name), |tc| {
+        tc.trace_call_ranged(Call::CheckDataDef(qid), nr, |tc| {
+            check_data_def_go(tc, qid, i, name, pc, uc, params, cs)
+        })
     })
 }
 
@@ -1136,8 +1138,10 @@ pub fn check_constructor(
             if let Some(rs) = tc.st.printing.constructor_ranges.as_mut() {
                 rs.insert(cq, agda_syntax::position::HasRange::range(con));
             }
-            tc.trace_call_ranged(Call::CheckConstructor(cq), cr, |tc| {
-                check_constructor_go(tc, d, cq, uc, gamma, tel, s, ax)
+            crate::rules::term::hl_call_at(tc, || agda_syntax::position::HasRange::range(con), |tc| {
+                tc.trace_call_ranged(Call::CheckConstructor(cq), cr, |tc| {
+                    check_constructor_go(tc, d, cq, uc, gamma, tel, s, ax)
+                })
             })
         }
         // Upstream `__IMPOSSIBLE__`: constructors are axioms.

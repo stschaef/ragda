@@ -2210,7 +2210,10 @@ pub struct ColdEnv {
     pub termination_pragma: Option<bool>,
     /// `envRange` and `envHighlightingRange`.
     pub range: RangeId,
-    pub highlighting_range: RangeId,
+    /// `envHighlightingRange`, maintained only while an `Interactive` load
+    /// logs `highlightAsTypeChecked`
+    /// (`crate::interaction::highlighting::highlight_as_type_checked`).
+    pub highlighting_range: agda_syntax::position::Range,
     /// `envModality`.
     pub modality: Modality,
     /// `envAbstractMode`.

@@ -266,6 +266,13 @@ pub trait FileLoader {
     /// ignores this, and the load then refuses rather than print less.
     fn set_highlighting(&mut self, _on: bool) {}
 
+    /// The next load's highlighting level is `Interactive`: also log
+    /// `traceCall`'s `highlightAsTypeChecked` prints
+    /// ([`agda_tc::interaction::highlighting::TypeChecks`]).  A loader that
+    /// cannot ignores this; the log then says it is not interactive, and the
+    /// load refuses.
+    fn set_interactive_highlighting(&mut self, _on: bool) {}
+
     /// The `Resp_RunningInfo debugLevel message`s the last
     /// [`FileLoader::load`] reported (`displayDebugMessage`,
     /// TypeChecking/Monad/Debug.hs:174), in order: `chaseMsg`'s
@@ -1218,6 +1225,43 @@ pub fn generate_token_info_from_source(
 /// `createInterface` appends the left-over tokens and then `warningInfo`
 /// (`Imports.hs:1496`).  `warningInfo` is not part of this: the caller
 /// answers for it.
+/// What one `highlightAsTypeChecked rPre r m` print is
+/// (`TypeChecking/Monad/Trace.hs:267-285`):
+///
+/// ```haskell
+/// highlightAsTypeChecked rPre r m
+///   | r /= noRange && delta == rPre' = wrap r'    highlight clear
+///   | otherwise                      = wrap delta clear     highlight
+///   where
+///   rPre'     = rToR (P.continuousPerLine rPre)
+///   r'        = rToR (P.continuousPerLine r)
+///   delta     = rPre' `minus` r'
+///   clear     = mempty
+///   highlight = parserBased { otherAspects = Set.singleton TypeChecks }
+/// ```
+///
+/// `wrap rs x y` prints `singleton rs x` before `m` and `singleton rs y`
+/// after it.  Not stored in `stSyntaxInfo`.
+pub fn type_checks_chunk(t: &agda_tc::interaction::highlighting::TypeChecks) -> HighlightingInfo {
+    use crate::interaction::highlighting::range::r_to_r;
+    use agda_syntax::common::aspect::{Aspects, OtherAspect, TokenBased};
+    let pre = r_to_r(&t.pre.continuous_per_line());
+    let r = r_to_r(&t.r.continuous_per_line());
+    let delta = pre.minus(&r);
+    let clear = Aspects::default();
+    let highlight = Aspects {
+        other_aspects: [OtherAspect::TypeChecks].into_iter().collect(),
+        token_based: TokenBased::NotOnlyTokenBased,
+        ..Aspects::default()
+    };
+    let (rs, before, after) = if !matches!(t.r, agda_syntax::position::Range::None) && delta == pre {
+        (r, highlight, clear)
+    } else {
+        (delta, clear, highlight)
+    };
+    HighlightingInfo::singleton(&rs, if t.after { after } else { before })
+}
+
 pub fn replay_highlight_log(
     scope_warnings: &[Vec<(agda_syntax::position::Range, agda_syntax::common::aspect::Aspects)>],
     events: &[agda_tc::interaction::highlighting::HlEvent],
@@ -1238,6 +1282,10 @@ pub fn replay_highlight_log(
     out.push(file_tokens.clone());
     let mut tokens = file_tokens.into_token_map();
     for ev in events {
+        if let Some(t) = &ev.typechecks {
+            out.push(type_checks_chunk(t));
+            continue;
+        }
         // `convert (constructorInfo <> nameInfo)`: `mconcat` of the
         // singletons, i.e. a right fold.
         let info = HighlightingInfo::mconcat_singletons(ev.builder.iter().map(|(r, m)| (r_to_r(r), m)));
@@ -1317,11 +1365,40 @@ impl Session {
             return Err(why);
         }
         // At `Interactive`, `traceCall`'s `highlightAsTypeChecked` adds
-        // `typechecks` chunks while checking, which are not produced: answer
-        // only a load that makes no highlighted call.
-        if self.highlighting_level == HighlightingLevel::Interactive && !log.interactive_trivial {
+        // `typechecks` chunks while checking, which the loader logs among the
+        // events when it can (`set_interactive_highlighting`); a loader that
+        // did not is answered only for a load that makes no highlighted call.
+        if self.highlighting_level == HighlightingLevel::Interactive && !log.interactive && !log.interactive_trivial {
             return Err(
                 "highlighting at the Interactive level (highlightAsTypeChecked) is not ported".into(),
+            );
+        }
+        // `highlightAsTypeChecked` prints positions only, whatever file a
+        // call's range is in; this port has calls whose range is the
+        // definition site of an imported name where upstream's has none
+        // (the head of an overloaded literal, `test/interaction/Issue2565`).
+        if self.highlighting_level == HighlightingLevel::Interactive {
+            let mut files = log
+                .events
+                .iter()
+                .filter_map(|e| e.typechecks.as_deref())
+                .flat_map(|t| [t.pre.file(), t.r.file()])
+                .filter_map(|f| f.path());
+            if let Some(f0) = files.next() {
+                if files.any(|f| f != f0) {
+                    return Err(
+                        "highlighting at the Interactive level of a call whose range is in \
+                         another file"
+                            .into(),
+                    );
+                }
+            }
+        }
+        if self.highlighting_level == HighlightingLevel::Interactive && !log.pending_problems.is_empty() {
+            return Err(
+                "highlighting at the Interactive level of a load that leaves a postponed \
+                 type-checking problem unsolved (when agda tries it again is not matched)"
+                    .into(),
             );
         }
         let unsolved = log.unsolved.clone();
@@ -1442,6 +1519,7 @@ impl Session {
         // chunks, which are not logged, and is refused before this.
         let highlighting_on = self.highlighting_level != HighlightingLevel::None;
         loader.set_highlighting(highlighting_on);
+        loader.set_interactive_highlighting(self.highlighting_level == HighlightingLevel::Interactive);
         // `stream`: the prologue, and then each running-info message as the
         // loader finds its place final, go out now ([`Session::set_stream`]);
         // all of them stay in `out`, in the same places.

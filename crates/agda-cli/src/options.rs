@@ -428,6 +428,10 @@ pub struct RagdaOptions {
     /// `generateAndPrintSyntaxInfo`'s events for the driver to print.
     /// Not a command-line flag.
     pub interaction_highlighting: bool,
+    /// The interaction load's highlighting level is `Interactive`: the type
+    /// checker also logs `traceCall`'s `highlightAsTypeChecked` prints.  Not
+    /// a command-line flag.
+    pub interaction_interactive: bool,
     /// Set by the interaction loader to check the file even when its
     /// interface could answer the load: the state a command after a load
     /// answered from the interface needs is the check's.  Not a

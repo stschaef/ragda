@@ -94,6 +94,8 @@ pub struct PipelineLoader {
     base: Invocation,
     /// [`FileLoader::set_highlighting`]: log the next load's highlighting.
     highlighting: bool,
+    /// [`FileLoader::set_interactive_highlighting`].
+    interactive: bool,
     /// `stVisitedModules` after the last load, by file.
     visited: Visited,
     /// The `argv` of the last load, for checking one of its imports again
@@ -218,6 +220,7 @@ impl PipelineLoader {
             base_args,
             base,
             highlighting: false,
+            interactive: false,
             visited: Visited::NoLoad,
             last_argv: Vec::new(),
             import_info: std::collections::BTreeMap::new(),
@@ -369,6 +372,10 @@ impl FileLoader for PipelineLoader {
         self.highlighting = on;
     }
 
+    fn set_interactive_highlighting(&mut self, on: bool) {
+        self.interactive = on;
+    }
+
     fn take_running_info(&mut self) -> Vec<(i32, String)> {
         crate::take_running_info()
             .into_iter()
@@ -442,6 +449,7 @@ impl FileLoader for PipelineLoader {
         inv.agda.input_file = Some(std::path::PathBuf::from(file));
         inv.ragda.interaction_load = true;
         inv.ragda.interaction_highlighting = self.highlighting;
+        inv.ragda.interaction_interactive = self.highlighting && self.interactive;
         // `-j`: the load's options say whether (`wantsParallelChecking`),
         // the process's how many at once.
         inv.ragda.process_parallelism = Some(self.base.agda.parallel_checking);

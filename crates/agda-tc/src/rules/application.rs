@@ -121,7 +121,11 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             let Some(q) = c.get_unambiguous() else {
                 return Err(TCErr::NotImplemented("ambiguous constructor"));
             };
-            let Some((qid, ty, defn, _vs)) = term::const_info(tc, q)? else {
+            // `inferDef … c`: under `traceCall (InferDef c)`, highlighted at
+            // the `Interactive` level.
+            let Some((qid, ty, defn, _vs)) =
+                term::hl_call_at(tc, || agda_syntax::position::HasRange::range(q), |tc| term::const_info(tc, q))?
+            else {
                 return term::no_such_def(tc, q);
             };
             let Defn::Constructor(cd) = defn else {
@@ -275,7 +279,7 @@ pub fn infer_head_def(
     }
     // `traceCall (InferDef x)`: `getRange x` (`Rules/Application.hs:358`).
     let xr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(x));
-    tc.trace_call_ranged(Call::InferDef(qid), xr, |tc| {
+    term::hl_call_at(tc, || agda_syntax::position::HasRange::range(x), |tc| tc.trace_call_ranged(Call::InferDef(qid), xr, |tc| {
         let Some((qid, ty, defn, vs)) = term::const_info(tc, x)? else {
             return term::no_such_def(tc, x);
         };
@@ -359,7 +363,7 @@ pub fn infer_head_def(
                 Ok((HeadApp::Term(u), ty))
             }
         }
-    })
+    }))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2218,7 +2222,15 @@ pub fn check_arguments_e(
     // `traceCallE (CheckArguments r args t0 t1)`, with `r = getRange hd`
     // (`checkHeadApplication`'s `defaultResult`).
     let r = agda_syntax::position::HasRange::range(hd);
-    tc.with_display_range(&r, |tc| {
+    // `checkArgumentsE'` with no arguments under `DontExpandLast` returns at
+    // once, outside any call; every other step is `traceCallE
+    // (CheckArguments sFun …)`, highlighted at the `Interactive` level (the
+    // later steps' in [`check_arguments_e_go`]).
+    if args.is_empty() && exph.is_dont_expand_last() {
+        return tc.with_display_range(&r, |tc| check_arguments_e_go(tc, exph, hd, args, t0, result_type));
+    }
+    let r2 = r.clone();
+    term::hl_call_at(tc, || r2, |tc| tc.with_display_range(&r, |tc| {
         // Error rendering: `interestingCall (CheckArguments _ [] _ _)` is
         // `False`, but its range still becomes `envRange`.
         let n_args = args.len();
@@ -2233,7 +2245,7 @@ pub fn check_arguments_e(
             },
             |tc| check_arguments_e_go(tc, exph, hd, args, t0, result_type),
         )
-    })
+    }))
 }
 
 /// `expand`: may a trailing argument at hiding `h` be inserted, given the
@@ -2256,7 +2268,6 @@ fn expand_trailing(tc: &mut Tc<'_>, target: Option<TermId>, h: common::Hiding) -
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn check_arguments_e_go(
     tc: &mut Tc<'_>,
     exph: ExpandHidden,
@@ -2264,6 +2275,31 @@ fn check_arguments_e_go(
     args: &[&NamedArg<a::Expr>],
     t0: Type,
     result_type: Option<(Comparison, Type)>,
+) -> TCM<Result<ArgsState, BlockedArgs>> {
+    // The `Interactive`-level prints of the steps after the first: each
+    // step's `traceCallE` encloses the next, so their closing prints come
+    // last to first once the innermost is done (a `throwError`ed
+    // `ACState`, `Ok(Err(_))` here, counts as done).
+    let mut frames = Vec::new();
+    // `scoped`: the steps' `envHighlightingRange`s are theirs.
+    let res = tc.scoped(|_| {}, |tc| check_arguments_e_go_(tc, exph, hd, args, t0, result_type, &mut frames));
+    if res.is_ok() {
+        for f in frames.iter().rev() {
+            crate::interaction::highlighting::hl_post(tc, f);
+        }
+    }
+    res
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_arguments_e_go_(
+    tc: &mut Tc<'_>,
+    exph: ExpandHidden,
+    hd: &a::Expr,
+    args: &[&NamedArg<a::Expr>],
+    t0: Type,
+    result_type: Option<(Comparison, Type)>,
+    frames: &mut Vec<Option<crate::interaction::highlighting::HlFrame>>,
 ) -> TCM<Result<ArgsState, BlockedArgs>> {
     // `envRange` per step: each `checkArgumentsE'` step is
     // `traceCallE (CheckArguments sFun …)` (`Rules/Application.hs:609/629`),
@@ -2306,9 +2342,18 @@ fn check_arguments_e_go(
         }
     }
 
+    let hl = crate::interaction::highlighting::interactive(tc);
     'args: while i < args.len() {
         let arg = args[i];
         step_frame(tc, &sfun_range);
+        // The later steps' `traceCallE (CheckArguments sFun …)` at the
+        // `Interactive` level (the first is the caller's): `sFun` only grows,
+        // so `highlightAsTypeChecked` prints nothing for them (`delta` is
+        // empty) unless `sFun` has no range.  A ranged `sFun` is the
+        // `envHighlightingRange` of the step's checks.
+        if hl && i > 0 {
+            step_hl(tc, &sfun_range, frames);
+        }
         if ranged {
             sfun_range = sfun_range.fuse(&agda_syntax::position::HasRange::range(arg));
         }
@@ -2638,6 +2683,9 @@ fn check_arguments_e_go(
     if !exph.is_dont_expand_last() {
         // `traceCallE (CheckArguments sFun [] …)`: the whole application.
         step_frame(tc, &sfun_range);
+        if hl && !args.is_empty() {
+            step_hl(tc, &sfun_range, frames);
+        }
         // `traverse (unEl <.> reduce) sResultType`, computed once.
         let target = match result_type {
             None => None,
@@ -2691,6 +2739,19 @@ fn check_arguments_e_go(
     }
 
     Ok(Ok(ArgsState { elims, ranges, fun_type, checked, locks }))
+}
+
+/// A later `checkArgumentsE'` step's `highlightAsTypeChecked`, opened: see
+/// [`check_arguments_e_go`].
+fn step_hl(
+    tc: &mut Tc<'_>,
+    sfun_range: &agda_syntax::position::Range,
+    frames: &mut Vec<Option<crate::interaction::highlighting::HlFrame>>,
+) {
+    frames.push(crate::interaction::highlighting::hl_pre(tc, || sfun_range.clone()));
+    if !matches!(sfun_range, agda_syntax::position::Range::None) {
+        std::rc::Rc::make_mut(&mut tc.env.cold).highlighting_range = sfun_range.clone();
+    }
 }
 
 /// The meta that `implicitCheckedArgs` inserts for an omitted argument.

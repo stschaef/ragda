@@ -352,6 +352,25 @@ pub fn check_left_hand_side_mf<R>(
     with: Option<(crate::syntax_internal::SubstId, &[a::ProblemEq])>,
     k: impl FnOnce(&mut Tc<'_>, &LHSResult) -> TCM<R>,
 ) -> TCM<R> {
+    let (res, hl) = check_left_hand_side_mf_deferred(tc, call_range, mf, ps, a, with, k)?;
+    crate::interaction::highlighting::hl_post(tc, &hl);
+    Ok(res)
+}
+
+/// [`check_left_hand_side_mf`] without the call's closing `Interactive`
+/// highlighting print, which the caller makes once the rest of the
+/// continuation is done: a let pattern's continuation (the let body) runs
+/// after this returns ([`crate::rules::term`]'s `check_let_pat_bind`), where
+/// `traceCallCPS (CheckPattern p …)` prints after it.
+pub fn check_left_hand_side_mf_deferred<R>(
+    tc: &mut Tc<'_>,
+    call_range: crate::monad::base::CallRange,
+    mf: LetOrClause,
+    ps: &[NamedArg<a::Pattern>],
+    a: Type,
+    with: Option<(crate::syntax_internal::SubstId, &[a::ProblemEq])>,
+    k: impl FnOnce(&mut Tc<'_>, &LHSResult) -> TCM<R>,
+) -> TCM<(R, Option<crate::interaction::highlighting::HlFrame>)> {
     // `traceCallCPS (CheckLHS lhs)` (`Rules/LHS.hs:725`), for error rendering
     // only: a clause's is printed ([`crate::error_pretty::lhs_call`]), a let
     // pattern's `CheckPattern p` is not.
@@ -361,18 +380,39 @@ pub fn check_left_hand_side_mf<R>(
     // range as a closure frame.
     let outer = tc.closure_range();
     let outer_call = tc.env.call.clone();
+    // At the `Interactive` level the call (`CheckLHS` and `CheckPattern` are
+    // both highlighted) prints before the left-hand side is checked and after
+    // the continuation is done; the continuation runs under the
+    // `envHighlightingRange` from before the call (`traceCallCPS`).
+    let hl = crate::interaction::highlighting::hl_pre(tc, || match &call_range {
+        crate::monad::base::CallRange::Set(r) => r.clone(),
+        _ => agda_syntax::position::Range::None,
+    });
+    if hl.is_some() && !matches!(call_range, crate::monad::base::CallRange::Set(_) | crate::monad::base::CallRange::Inherit) {
+        crate::interaction::highlighting::refuse_interactive(tc, "a left-hand side whose range is not known");
+    }
+    let hl_outer = crate::interaction::highlighting::hl_outer_range(&hl);
+    let hl2 = hl.clone();
     let body = move |tc: &mut Tc<'_>| {
-        check_left_hand_side_mf_(tc, mf, ps, a, with, move |tc, r| {
-            tc.scoped(
-                |e| e.call = outer_call,
-                |tc| tc.trace_range(crate::monad::base::CallRange::Base(outer), |tc| k(tc, r)),
-            )
+        crate::interaction::highlighting::hl_with_range(tc, &hl2, |tc| {
+            check_left_hand_side_mf_(tc, mf, ps, a, with, move |tc, r| {
+                tc.scoped(
+                    |e| {
+                        e.call = outer_call;
+                        if let Some(o) = hl_outer {
+                            std::rc::Rc::make_mut(&mut e.cold).highlighting_range = o;
+                        }
+                    },
+                    |tc| tc.trace_range(crate::monad::base::CallRange::Base(outer), |tc| k(tc, r)),
+                )
+            })
         })
     };
-    match mf {
+    let res = match mf {
         LetOrClause::ClauseLHS(_) => crate::error_pretty::lhs_call(tc, call_range, body),
         LetOrClause::LetLHS => crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", call_range, body),
-    }
+    };
+    res.map(|r| (r, hl))
 }
 
 fn check_left_hand_side_mf_<R>(
@@ -2451,14 +2491,21 @@ fn check_lhs(
         // The frame the successful split ran under: its `updateLHSState`
         // runs under it too (`liftTCM $ updateLHSState …` inside `splitArg`
         // and `splitRest`).
-        let mut chosen: Option<Result<crate::monad::base::CallRange, NamedArg<a::Pattern>>> = None;
+        #[allow(clippy::type_complexity)]
+        let mut chosen: Option<
+            Result<(crate::monad::base::CallRange, Option<crate::interaction::highlighting::HlFrame>), NamedArg<a::Pattern>>,
+        > = None;
         for k in candidates {
             // `traceCall (CheckPattern p tel a)` (`Rules/LHS.hs:1048`): `getRange p`.
-            let pr = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&st.eqs[k].pat));
-            match try_soft(tc, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr.clone(), |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_arg(tc, mf, &st, k)))) {
+            let pr_range = agda_syntax::position::HasRange::range(&st.eqs[k].pat);
+            let pr = crate::monad::base::CallRange::of(pr_range.clone());
+            // Highlighted at the `Interactive` level; the call covers the
+            // split and its `updateLHSState` both, which run apart here.
+            let hl = crate::interaction::highlighting::hl_pre(tc, || pr_range);
+            match try_soft(tc, |tc| crate::interaction::highlighting::hl_with_range(tc, &hl, |tc| crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr.clone(), |tc| crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| split_arg(tc, mf, &st, k))))) {
                 Ok(s) => {
                     next = Some(s);
-                    chosen = Some(Ok(pr));
+                    chosen = Some(Ok((pr, hl)));
                     break;
                 }
                 Err(e) => {
@@ -2467,6 +2514,9 @@ fn check_lhs(
                     if matches!(e, TCErr::NotImplemented(_)) {
                         return Err(e);
                     }
+                    // A soft failure is a `Left` of `splitArg`'s `ExceptT`,
+                    // under the `traceCall`: the call returned.
+                    crate::interaction::highlighting::hl_post(tc, &hl);
                     if first_err.is_none() {
                         first_err = Some(e);
                     }
@@ -2518,7 +2568,13 @@ fn check_lhs(
                     crate::rules::modality::apply_modalities_to_context(tc, mods, |tc| update_lhs_state(tc, s))
                 };
                 st = match chosen.take() {
-                    Some(Ok(pr)) => crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr, update)?,
+                    Some(Ok((pr, hl))) => {
+                        let s = crate::interaction::highlighting::hl_with_range(tc, &hl, |tc| {
+                            crate::error_pretty::opaque_call_ranged(tc, "CheckPattern", pr, update)
+                        })?;
+                        crate::interaction::highlighting::hl_post(tc, &hl);
+                        s
+                    }
                     Some(Err(p)) => at_pattern(tc, Some(&p), update)?,
                     None => update(tc)?,
                 };
@@ -5392,7 +5448,9 @@ pub fn bind_as_patterns<R>(
 /// (`Rules/LHS.hs:397`), whose range is the expression's.
 fn check_dot_pattern(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {
     let r = crate::monad::base::CallRange::of(agda_syntax::position::HasRange::range(&d.expr));
-    crate::error_pretty::dot_pattern_call(tc, &d.expr, d.term, r, |tc| check_dot_pattern_(tc, d))
+    crate::rules::term::hl_call(tc, &d.expr, |tc| {
+        crate::error_pretty::dot_pattern_call(tc, &d.expr, d.term, r, |tc| check_dot_pattern_(tc, d))
+    })
 }
 
 fn check_dot_pattern_(tc: &mut Tc<'_>, d: &DotPattern) -> TCM<()> {

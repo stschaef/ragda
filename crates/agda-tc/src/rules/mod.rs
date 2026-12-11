@@ -697,6 +697,7 @@ pub fn postpone_type_checking_problem(
     // and the interned context does not carry it.  See `MetaStore::problems`.
     let vars = tc.env.vars.clone();
     let pcid = tc.st.push_problem_closure(cl, vars, tc.env.flags.solving_constraints());
+    crate::interaction::highlighting::remember_problem_range(tc, pcid.0);
 
     let m = crate::meta_vars::new_meta_with(
         tc,
@@ -886,10 +887,18 @@ pub fn solve_postponed(tc: &mut Tc<'_>, m: MetaId, pcid: crate::monad::state::Pr
     // `unify` postponed and then unblocked was still unsolved when it
     // looked (1lab's solver macros, `Cat.Functor.Hom.Displayed`).
     let solving = tc.st.problem_solving_constraints(pcid);
+    // ... and its `envHighlightingRange`, at the `Interactive` level.
+    let hl_range = match crate::interaction::highlighting::problem_highlighting_range(tc, pcid.0) {
+        Ok(r) => r,
+        Err(()) => None,
+    };
     let v = tc.scoped(
         |e| {
             e.vars = vars;
             e.flags.set_solving_constraints(solving);
+            if let Some(r) = hl_range {
+                std::rc::Rc::make_mut(&mut e.cold).highlighting_range = r;
+            }
         },
         |tc| {
             if display {
