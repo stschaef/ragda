@@ -2346,6 +2346,9 @@ fn check_arguments_e_go_(
     'args: while i < args.len() {
         let arg = args[i];
         step_frame(tc, &sfun_range);
+        // The step's own `CheckArguments sFun (map fst sArgs) sFunType _`,
+        // for an error raised under it to print (only while recording).
+        crate::error_pretty::push_check_args(tc, hd, &args[..i], &args[i..], fun_type.term, &sfun_range);
         // The later steps' `traceCallE (CheckArguments sFun …)` at the
         // `Interactive` level (the first is the caller's): `sFun` only grows,
         // so `highlightAsTypeChecked` prints nothing for them (`delta` is
@@ -2491,7 +2494,20 @@ fn check_arguments_e_go_(
                     //   c) implicit, and we did insert some        -> WrongNamedArgument
                     //      (we went looking for the name and ran out)
                     return if common::visible(&want_h) || inserted == 0 {
-                        type_error(tc, TypeError::CannotApply)
+                        // `CannotApply sFun sFunType`, `sFunType` as
+                        // `ifBlocked` hands it on (`reduceB`): the type as of
+                        // the throw, for the body (`crate::error_pretty`).
+                        let site = if crate::error_pretty::recording(tc) {
+                            let w = crate::reduce::whnf(tc, fun_type.term)?.ignore();
+                            crate::error_pretty::record_error_site(tc, &[w])
+                        } else {
+                            0
+                        };
+                        let mut e = type_error(tc, TypeError::CannotApply);
+                        if let Err(crate::monad::base::TCErr::TypeError(d)) = &mut e {
+                            d.site = site;
+                        }
+                        e
                     } else {
                         type_error(tc, TypeError::WrongNamedArgument)
                     };

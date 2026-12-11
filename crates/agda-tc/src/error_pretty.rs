@@ -195,6 +195,19 @@ pub enum CallRecord {
         call: Rc<crate::warning_pretty::ClauseCall>,
         range: Option<agda_syntax::position::Range>,
     },
+    /// `CheckArguments sFun es t0 t1` (`Rules/Application.hs:629`): one step
+    /// of `checkArgumentsE'`, `fun` the function applied to the arguments
+    /// checked so far (`sFun`), `args` the arguments left (`map fst sArgs`)
+    /// and `t0` the function's type at the step (`sFunType`), frozen as
+    /// [`CallRecord::MetaSolution`]'s terms are.  `range` is `getRange
+    /// sFun`.
+    CheckArgs {
+        fun: Box<a::Expr>,
+        args: Vec<agda_syntax::common::NamedArg<a::Expr>>,
+        t0: TermId,
+        range: agda_syntax::position::Range,
+        site: PrintSite,
+    },
     /// `InferExpr e` (`Rules/Term.hs`, `inferExpr'`).  `expr` is kept as
     /// [`CallRecord::CheckExpr`]'s is ([`trace_infer_expr`]).
     InferExpr {
@@ -321,6 +334,7 @@ fn innermost_recorded(e: &ErrorRecords, call: Option<&Rc<CallNode>>) -> Option<u
                     | CallRecord::DotPattern { .. }
                     | CallRecord::PatternLinearity { .. }
                     | CallRecord::Lhs { .. }
+                    | CallRecord::CheckArgs { .. }
                     | CallRecord::InferExpr { .. },
                 ) => return Some(i),
             },
@@ -479,6 +493,50 @@ pub fn target_type_call<R>(
     let r = known_range(&range);
     let c = push_call(tc, CallRecord::TargetType { inf, exp, range: r, site });
     tc.trace_call(c, |tc| tc.trace_range(range, k))
+}
+
+/// `traceCallE (CheckArguments sFun es t0 t1)` of one step of
+/// `checkArgumentsE'` (`Rules/Application.hs:629`), while recording: a
+/// [`CallRecord::CheckArgs`] frame pushed on the current call, with no range
+/// of its own (the step's range frame, under it, has `getRange sFun`).
+///
+/// `hd` and `done` make `sFun`: `sFun = A.App (defaultAppInfo $ getRange
+/// (sFun, arg)) sFun arg` for each argument checked (`:704`).
+pub fn push_check_args(
+    tc: &mut Tc<'_>,
+    hd: &a::Expr,
+    done: &[&agda_syntax::common::NamedArg<a::Expr>],
+    left: &[&agda_syntax::common::NamedArg<a::Expr>],
+    t0: TermId,
+    range: &agda_syntax::position::Range,
+) {
+    if !recording(tc) {
+        return;
+    }
+    use agda_syntax::position::HasRange;
+    let mut fun = hd.clone();
+    for arg in done {
+        let r = fun.range().fuse(&arg.range());
+        fun = a::Expr::App(Box::new(a::expr::App {
+            info: agda_syntax::info::default_app_info(r),
+            fun,
+            arg: (*arg).clone(),
+        }));
+    }
+    let site = current_site(tc);
+    let t0 = tc.st.terms.promote(t0).get();
+    let c = push_call(
+        tc,
+        CallRecord::CheckArgs {
+            fun: Box::new(fun),
+            args: left.iter().map(|a| (*a).clone()).collect(),
+            t0,
+            range: range.clone(),
+            site,
+        },
+    );
+    let parent = tc.env.call.take();
+    tc.env.call = Some(Rc::new(CallNode::new(c, crate::monad::base::CallRange::Inherit, parent)));
 }
 
 /// `setCurrentRange cs $ traceCall NoHighlighting $ traceCall
@@ -766,6 +824,7 @@ pub fn record_error_site(tc: &mut Tc<'_>, terms: &[TermId]) -> u32 {
                 Some(CallRecord::TargetType { inf, exp, .. }) => call_terms = Some((i, vec![*inf, *exp])),
                 Some(CallRecord::WithFunctionType { a, .. }) => call_terms = Some((i, vec![*a])),
                 Some(CallRecord::DotPattern { v, .. }) => call_terms = Some((i, vec![*v])),
+                Some(CallRecord::CheckArgs { t0, .. }) => call_terms = Some((i, vec![*t0])),
                 _ => {}
             }
         }
@@ -884,6 +943,7 @@ fn renders(k: &TypeError) -> bool {
             | TypeError::UnequalTypes { .. }
             | TypeError::MismatchedProjectionsError(..)
             | TypeError::ShouldBeRecordType(..)
+            | TypeError::CannotApply
     )
 }
 
@@ -1142,6 +1202,7 @@ fn render_with(
             mismatched_projections(st, recs, d, opts, &mut ps, *f, *g)?
         }
         TypeError::ShouldBeRecordType(_) => should_be_record_type(st, recs, d, opts, &mut ps)?,
+        TypeError::CannotApply => cannot_apply(st, recs, d, opts, &mut ps)?,
         _ => return Err("not a constructor this module renders"),
     };
     let es = error_site(st, recs, d)?;
@@ -1222,6 +1283,43 @@ fn should_be_record_type(
     let mut ws = pwords("Expected non-abstract record type, found");
     ws.push(dt);
     Ok(fsep(ws))
+}
+
+/// ```haskell
+/// CannotApply e t -> sep
+///   [ "Expression used as function but does not have function type:"
+///   , nest 2 $ "expr:" <+> prettyA e
+///   , nest 2 $ "type:" <+> prettyTCM t
+///   ]
+/// ```
+///
+/// (`Errors.hs:446`), raised by `checkArgumentsE'`'s `shouldBePi`
+/// (`Rules/Application.hs:678`) with the step's `sFun` and its type as
+/// `ifBlocked` reduced it: `e` is the [`CallRecord::CheckArgs`] frame's
+/// function, the error's innermost call, and `t` the type recorded at the
+/// throw.
+fn cannot_apply(
+    st: &mut TCState,
+    recs: &ErrorRecords,
+    d: &TypeErrorData,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> R<Doc> {
+    let es = error_site(st, recs, d)?;
+    let i = innermost_recorded(recs, d.call.as_ref()).ok_or("no call recorded")?;
+    let Some(CallRecord::CheckArgs { fun, .. }) = recs.calls.get(i as usize) else {
+        return Err("a CannotApply raised outside its CheckArguments step");
+    };
+    let env = site_env(st, recs.top_module, &es.site, 0, ps)?;
+    no_inserted_lambda(fun)?;
+    let de = a2c_at(st, &env, opts, ps, fun)?;
+    let t = es.inst.first().copied().flatten().map(|(t, _)| t).ok_or("a term that did not instantiate")?;
+    let dt = pretty_term_scope_prec(st, &env, opts, ps, t)?;
+    Ok(sep([
+        text("Expression used as function but does not have function type:"),
+        nest(2, text("expr:").beside_sp(de)),
+        nest(2, text("type:").beside_sp(dt)),
+    ]))
 }
 
 /// May a printed body name a non-interaction metavariable by its number?
@@ -1862,6 +1960,34 @@ fn a2c_at(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, 
     a2c_with(st, env, opts, ps, e, true)
 }
 
+/// `withContextPrecedence (ArgumentCtx PreferParen) $ pretty =<<
+/// abstractToConcreteHiding a a` (`Pretty/Call.hs:237`, `hPretty`): an
+/// argument with its hiding and name, at argument precedence.
+fn named_arg_doc(
+    st: &TCState,
+    env: &SiteEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    arg: &agda_syntax::common::NamedArg<a::Expr>,
+) -> R<Doc> {
+    let mut a2c = AbsToCon::make_env(
+        env.scope.clone(),
+        env.taken.clone(),
+        a2c_builtins_of(st),
+        opts.unicode,
+        &mut ps.concrete_names,
+    );
+    a2c.def_site_files = crate::interaction::abs_to_con::message_def_site_files();
+    if opts.print_pattern_synonyms {
+        a2c.set_pattern_syns(&st.pattern_syns);
+    }
+    a2c.hidden_argument_puns = opts.hidden_argument_puns;
+    a2c.refuse_metas = !metas_numbered(st);
+    a2c.meta_base = crate::interaction::goals::meta_number_base(st);
+    let c = ni(a2c.named_arg_in_argument_ctx(arg), "abstractToConcrete of an argument")?;
+    Ok(c.pretty())
+}
+
 fn a2c_with(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr, top: bool) -> R<Doc> {
     let mut a2c = AbsToCon::make_env(
         env.scope.clone(),
@@ -2265,6 +2391,44 @@ fn call_frame(
                     decide(r.clone());
                     let d = lhs_frame_doc(st, recs.top_module, &call.site, &call.clause.lhs, opts, ps)?;
                     return Ok((d, range.flatten()));
+                }
+                // ```haskell
+                // CheckArguments r es t0 t1 -> do
+                //   TelV tel cod <- telView t0
+                //   let prefix = pwords "when checking that" ++ map hPretty es ++
+                //         pwords (P.singPlural es "is a valid argument" "are valid arguments")
+                //   case unEl cod of
+                //     Dummy{} -> fsep $ prefix ++
+                //       pwords "to a function accepting arguments of type" ++ [prettyTCM tel]
+                //     _ -> fsep $ prefix ++ pwords "to a function of type" ++ [prettyTCM t0]
+                // ```
+                //
+                // (`Pretty/Call.hs:97`), `hPretty a = withContextPrecedence
+                // (ArgumentCtx PreferParen) $ pretty =<< abstractToConcreteHiding a a`.
+                // The `Dummy` codomain is refused.
+                Some(CallRecord::CheckArgs { args, range: r, site, .. }) => {
+                    decide((!matches!(r, agda_syntax::position::Range::None)).then(|| r.clone()));
+                    let ts = terms_of(i)?;
+                    let mut cod = ts[0];
+                    loop {
+                        match st.terms.term(cod) {
+                            crate::syntax_internal::Term::Pi(_, b) => cod = b.body.term,
+                            crate::syntax_internal::Term::Dummy(..) => {
+                                return Err("a CheckArguments frame whose type ends in a dummy")
+                            }
+                            _ => break,
+                        }
+                    }
+                    let env = site_env(st, recs.top_module, site, 0, ps)?;
+                    let mut ws = pwords("when checking that");
+                    for a in args {
+                        no_inserted_lambda(&a.thing.thing)?;
+                        ws.push(named_arg_doc(st, &env, opts, ps, a)?);
+                    }
+                    ws.extend(pwords(if args.len() == 1 { "is a valid argument" } else { "are valid arguments" }));
+                    ws.extend(pwords("to a function of type"));
+                    ws.push(pretty_term(st, &env, opts, ps, ts[0])?);
+                    return Ok((fsep(ws), range.flatten()));
                 }
                 Some(CallRecord::InferExpr { expr, range: r, site }) => {
                     let expr = expr.as_deref().ok_or("the frame's expression was not kept")?;

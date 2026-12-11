@@ -120,6 +120,13 @@ pub struct FileOptions {
     pub crash_when: [bool; 2],
 }
 
+/// The body of `typeError $ OptionError s`, which a pragma's options raise:
+/// `OptionError s -> fwords s` (`Errors.hs:267`), the message's words
+/// filled into lines.
+fn option_error(s: &str) -> String {
+    agda_syntax::common::pretty::render(&agda_syntax::common::pretty::fwords(s))
+}
+
 /// `checkAttributes` (`Syntax/Translation/ConcreteToAbstract.hs:4177-4211`),
 /// run as `Imports.hs:1401` runs it: over every attribute the parser recorded
 /// for the file (`srcAttributes`), right after `setOptionsFromSourcePragmas`.
@@ -159,14 +166,22 @@ pub fn check_attributes(
             _ => continue,
         };
         let location = crate::report::src_range(&a.range).map_or(Location::NoRange, Location::Range);
-        return Err(Diagnostic::new(
-            location,
-            "AttributeKindNotEnabled",
-            format!(
-                "{kind} attributes have not been enabled (use {opt} to enable them): {}",
-                a.name
-            ),
-        ));
+        // ```haskell
+        // AttributeKindNotEnabled kind opt s -> fsep $
+        //   [text kind] ++
+        //   pwords "attributes have not been enabled (use" ++
+        //   [text opt] ++
+        //   pwords "to enable them):" ++
+        //   [text s]
+        // ```
+        // (`Errors.hs:1560`).
+        use agda_syntax::common::pretty::{fsep, pwords, render, text};
+        let mut ds = vec![text(kind)];
+        ds.extend(pwords("attributes have not been enabled (use"));
+        ds.push(text(opt));
+        ds.extend(pwords("to enable them):"));
+        ds.push(text(a.name.to_string()));
+        return Err(Diagnostic::new(location, "AttributeKindNotEnabled", render(&fsep(ds))));
     }
     Ok(())
 }
@@ -395,7 +410,7 @@ pub fn read(
                         return Err(Diagnostic::new(
                             location(range),
                             "OptionError",
-                            crate::options::unrecognized_message(w),
+                            option_error(&crate::options::unrecognized_message(w)),
                         ))
                     }
                     // Known to `agda-driver` and not to us: `parse_pragma_options`
@@ -407,7 +422,7 @@ pub fn read(
                             return Err(Diagnostic::new(
                                 location(range),
                                 "OptionError",
-                                crate::options::removed_message(f.long, remark),
+                                option_error(&crate::options::removed_message(f.long, remark)),
                             ));
                         }
                     }
@@ -450,9 +465,7 @@ pub fn read(
                 return Err(Diagnostic::new(
                     location(range),
                     "OptionError",
-                    // `OptionError` is a plain `String` upstream too; its
-                    // `Doc` is `text`, so no further layout is applied.
-                    e.trim_end().to_owned(),
+                    option_error(&e),
                 ))
             }
         }

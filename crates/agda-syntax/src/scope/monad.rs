@@ -898,7 +898,11 @@ impl std::fmt::Display for ScopeError {
             // carried, or the variant is a `Debug` dump.
             ScopeError::IllegalLetInTelescope(_) | ScopeError::IllegalPatternInTelescope(_) => Ok(()),
             ScopeError::FixityError(_) => Ok(()),
-            ScopeError::NicifierError(_) => Ok(()),
+            // `NicifierError e -> pretty e` (`Errors.hs`), the nicifier's
+            // `Pretty DeclarationException'` (`Concrete/Definitions/Errors.hs:425`).
+            ScopeError::NicifierError(e) => {
+                f.write_str(&crate::common::pretty::render_noted(&e.exception.pretty()))
+            }
             ScopeError::OperatorError(_, _, Some(body)) => f.write_str(body),
             // `Errors.hs`' `NoParseForApplication`/`AmbiguousParseForApplication`
             // and the left-hand-side variants print the expression and the
