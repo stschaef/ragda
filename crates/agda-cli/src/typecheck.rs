@@ -2118,6 +2118,8 @@ fn finish_cone(
     st.printing.record_meta_suggestions = true;
     st.printing.meta_numbers_base = Some(metas_now as u64);
     st.printing.meta_numbers_unsure = None;
+    // Likewise its problems (`PrintSites::problem_numbers_base`).
+    st.start_problem_numbers();
     if let Some(d) = st.display.as_deref_mut() {
         d.record_sites = mode == AuditMode::Interaction;
         // A declaration's leftover constraints are kept for the goal
@@ -3388,8 +3390,14 @@ fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> Str
 /// (`ConeState::error_body`), which `crate::pipeline`'s `error_body` fills
 /// this empty message in with.  Same reasoning as
 /// `crate::pipeline`'s note on `ScopeError` bodies.
-fn type_error_message(_k: &agda_tc::monad::base::TypeError) -> String {
-    String::new()
+///
+/// The one exception is [`TypeError::Rendered`](agda_tc::monad::base::TypeError::Rendered),
+/// whose body was rendered, as upstream prints it, where it was raised.
+fn type_error_message(k: &agda_tc::monad::base::TypeError) -> String {
+    match k {
+        agda_tc::monad::base::TypeError::Rendered { body, .. } => body.to_string(),
+        _ => String::new(),
+    }
 }
 
 /* -------------------------------------------------------------------------- */

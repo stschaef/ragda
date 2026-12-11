@@ -958,11 +958,13 @@ pub fn renders_in_place(tc: &Tc<'_>, e: &crate::monad::base::TCErr, wider: bool)
 /// first's (and so upstream's) only if the second started from the same
 /// count and minted as many; when the counts disagree, the meta numbers are
 /// no longer known to be upstream's ([`TCState::meta_numbers_unsure`]).
+/// `first_problems`: the problem supply it failed with, likewise
+/// ([`TCState::problem_numbers_unsure`]).
 pub fn render_in_place<T>(
     tc: &mut Tc<'_>,
     e: &crate::monad::base::TCErr,
     keep: bool,
-    first_metas: usize,
+    (first_metas, first_problems): (usize, u32),
     again: impl Fn(&mut Tc<'_>) -> TCM<T>,
 ) {
     let crate::monad::base::TCErr::TypeError(d) = e else {
@@ -1013,6 +1015,11 @@ pub fn render_in_place<T>(
             if tc.st.meta_count() != first_metas {
                 tc.st.meta_numbers_unsure(
                     "the check an error body is printed from made a different number of metas",
+                );
+            }
+            if tc.st.problem_supply() != first_problems {
+                tc.st.problem_numbers_unsure(
+                    "the check an error body is printed from drew a different number of problem ids",
                 );
             }
             render_type_error(tc.st, &d2, opts)

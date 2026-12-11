@@ -379,7 +379,8 @@ pub enum StateFlag {
     PostponeInstanceSearch,
 }
 
-/// The `stPostFresh*` counters.  All seven are journaled.
+/// The `stPostFresh*` counters, and this port's own [`Counter::DeclProblem`].
+/// All but `Name` are journaled.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Counter {
     Meta,
@@ -389,7 +390,18 @@ pub enum Counter {
     Interaction,
     Name,
     OpaqueBlock,
+    /// The problems this port opens around each declaration
+    /// (`rules::decl::in_declaration_`), which upstream does not have: a
+    /// supply of their own, so that upstream's `ProblemId` supply
+    /// ([`Counter::Problem`]) draws what `fresh` draws there and a problem
+    /// prints with upstream's number ([`TCState::problem_number`]).  Their
+    /// ids start at [`DECL_PROBLEM_BASE`].
+    DeclProblem,
 }
+
+/// The first id of a [`Counter::DeclProblem`] problem: far above any
+/// upstream `ProblemId` a module draws, and never printed.
+pub const DECL_PROBLEM_BASE: u64 = 1 << 48;
 
 /// A staged `Defn` field being filled in by a later pass.
 ///
@@ -2600,6 +2612,44 @@ impl TCState {
         }
     }
 
+    /// The number `agda` prints for the problem `p` (`pretty (ProblemId
+    /// n)`), when this port's numbering is known to be upstream's: a
+    /// problem of the loaded module, the supply in sync
+    /// ([`PrintSites::problem_numbers_unsure`]).
+    pub fn problem_number(&self, p: agda_syntax::common::ProblemId) -> Option<u64> {
+        let base = u64::from(self.printing.problem_numbers_base?);
+        if self.printing.problem_numbers_unsure.is_some() || p.0 < base || p.0 >= DECL_PROBLEM_BASE {
+            return None;
+        }
+        Some(p.0 - base + 1)
+    }
+
+    /// From here on the loaded module's problem numbers are not known to be
+    /// upstream's; the first reason is kept.
+    pub fn problem_numbers_unsure(&mut self, why: &'static str) {
+        if self.printing.problem_numbers_base.is_some() && self.printing.problem_numbers_unsure.is_none() {
+            if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                eprintln!("problem numbering: out of sync: {why}");
+            }
+            self.printing.problem_numbers_unsure = Some(why);
+        }
+    }
+
+    /// Start numbering the loaded module's problems from the supply's
+    /// current value ([`PrintSites::problem_numbers_base`]).
+    pub fn start_problem_numbers(&mut self) {
+        self.printing.problem_numbers_base = Some(self.fresh[counter_index(Counter::Problem)]);
+        self.printing.problem_numbers_unsure = None;
+        if std::env::var_os("RAGDA_PROBLEM_DEBUG").is_some() {
+            eprintln!("numbering problems from here");
+        }
+    }
+
+    /// The problem supply's next value.
+    pub fn problem_supply(&self) -> u32 {
+        self.fresh[counter_index(Counter::Problem)]
+    }
+
     /// A meta's name suggestion for printing (`miNameSuggestion`):
     /// `MetaAux`'s, else the printing-only one
     /// ([`PrintSites::meta_suggestions`]).
@@ -2685,6 +2735,27 @@ pub struct PrintSites {
     /// module applications, extended and pattern lambdas, levels, sized
     /// types, `--rewriting`, `--prop`, `--cubical` paths and `hcomp`.
     pub meta_numbers_unsure: Option<&'static str>,
+    /// The [`Counter::Problem`] value when the loaded module's own
+    /// declarations start being checked: upstream's `ProblemId` supply
+    /// (`stFreshProblemId`, in the `PostScopeState`) starts at 1 for the
+    /// module (`initPostScopeState`; an import checked from source runs
+    /// under `freshTCM`, one loaded from an interface draws none), so a
+    /// problem prints as its id less this, plus 1
+    /// ([`TCState::problem_number`]).  `None` before.
+    pub problem_numbers_base: Option<u32>,
+    /// Why the loaded module's problem numbers may no longer be upstream's,
+    /// as [`PrintSites::meta_numbers_unsure`] for metas: a printed
+    /// `problem N` could then be wrong, and every printer that would print
+    /// one refuses instead.  `None`: in sync.
+    ///
+    /// What sets it: a replay of recorded mutations that moves the supply
+    /// (`apply_redo`), and a declaration whose second check (the one an
+    /// error body is rendered from) did not end with the count its first
+    /// check ended with.  What does not: the `newProblem` paths this port
+    /// has, whose draws were compared with `agda` 2.9.0's (`-v
+    /// tc.constr.solve:50`, "working on problem N") one for one
+    /// (`RAGDA_PROBLEM_DEBUG` prints this port's).
+    pub problem_numbers_unsure: Option<&'static str>,
     /// The data and record types defined under `{-# NO_POSITIVITY_CHECK #-}`
     /// (`dataPositivityCheck`/`recPositivityCheck`, issue #3355): the
     /// positivity check skips their strict-positivity test whatever the
@@ -3115,7 +3186,7 @@ pub struct TCState {
     /// `Rules/Display.hs:27`): see [`PragmaDisplayForms`].
     pub pragma_display: PragmaDisplayForms,
     flags: FxHashMap<StateFlagKey, bool>,
-    fresh: [u32; 7],
+    fresh: [u32; 8],
 
     /* -- the journal --------------------------------------------------- */
     journal: Vec<Undo>,
@@ -3332,7 +3403,7 @@ impl TCState {
             printing: PrintSites::default(),
             pragma_display: PragmaDisplayForms::default(),
             flags: FxHashMap::default(),
-            fresh: [0; 7],
+            fresh: [0; 8],
             journal: Vec::new(),
             journal_depth: 0,
             rollbacks: 0,
@@ -4117,6 +4188,10 @@ impl TCState {
             Redo::Fresh(c, v) => {
                 let i = counter_index(*c);
                 let old = self.fresh[i];
+                if matches!(c, Counter::Problem) && old != *v {
+                    // Upstream runs the search again, drawing what it draws.
+                    self.problem_numbers_unsure("a replayed proof search drew a problem id");
+                }
                 self.push_undo(Undo::Fresh(*c, old));
                 self.fresh[i] = *v;
             }
@@ -6882,6 +6957,7 @@ const fn counter_index(c: Counter) -> usize {
         Counter::Interaction => 4,
         Counter::Name => 5,
         Counter::OpaqueBlock => 6,
+        Counter::DeclProblem => 7,
     }
 }
 

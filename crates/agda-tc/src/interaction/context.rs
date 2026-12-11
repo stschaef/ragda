@@ -306,15 +306,14 @@ impl GoalPrinter<'_> {
     /// Refused, besides what [`super::goals::constraint_doc`] refuses: an
     /// awake constraint; a constraint whose `mentionsMeta m` is not known
     /// here (see [`crate::meta_vars::mentions_meta`]; `ElimCmp`,
-    /// `CheckLockedVars`); any problem id `stripConstraintPids` would keep
-    /// (this port's problem numbers are not upstream's).  Under `--cubical`
+    /// `CheckLockedVars`); a problem id whose number is not known to be
+    /// upstream's ([`TCState::problem_number`]).  Under `--cubical`
     /// `unifyElimsMeta` is ported only where it is the identity
     /// (`goals::unify_elims_meta_env`).
     /// `isRedundant` drops a face constraint already in the point's
     /// boundary (`crate::meta_vars::boundary::is_redundant_face`).
     pub fn constraints_mentioning(&mut self, m: MetaId, norm: Rewrite) -> TCM<Vec<Doc>> {
         use crate::monad::state::Constraint;
-        use crate::syntax_internal::Blocker;
         if self.st.awake_constraint_count() > 0 {
             return Err(ni("the goal buffer with an awake constraint (getConstraintsMentioning)"));
         }
@@ -331,25 +330,9 @@ impl GoalPrinter<'_> {
             .filter(|c| self.st.constraint_is_live(*c))
             .collect();
         cs.sort_by_key(|c| std::cmp::Reverse(self.st.constraint_sleep_seq(*c)));
-        // `stripConstraintPids`: `interestingPids`, the problems some
-        // constraint is blocked on (`allBlockingProblems`).
-        fn blocking_problems(b: &Blocker, out: &mut Vec<agda_syntax::common::ProblemId>) {
-            match b {
-                Blocker::UnblockOnAll(bs) | Blocker::UnblockOnAny(bs) => {
-                    for b in bs.iter() {
-                        blocking_problems(b, out)
-                    }
-                }
-                Blocker::UnblockOnProblem(p) => out.push(*p),
-                Blocker::UnblockOnMeta(_) | Blocker::UnblockOnDef(_) => {}
-            }
-        }
-        let mut interesting = Vec::new();
-        for c in &cs {
-            blocking_problems(&self.st.constraint(*c).unblocker, &mut interesting);
-        }
         let cubical = self.st.pragma_options().cubical.is_some();
-        let mut docs = Vec::new();
+        // `filter f`, `f = mentionsMeta m`.
+        let mut mentioning = Vec::new();
         for c in cs {
             let pc = self.st.constraint(c).clone();
             // `filter (mentionsMeta m)` after `instantiateBlockingFull`.
@@ -433,23 +416,25 @@ impl GoalPrinter<'_> {
                     }
                 }
             }
+            mentioning.push(c);
+        }
+        // `stripConstraintPids`: sorted by `isBlocked`, each constraint's
+        // problems cut down to the ones some constraint here is blocked on.
+        super::goals::sort_by_is_blocked(self.st, &mut mentioning);
+        let mut docs = Vec::new();
+        for &c in &mentioning {
             // `filterM (not . isRedundant)`.
+            let mut tc = Tc::new(self.st);
             if crate::meta_vars::boundary::is_redundant_face(&mut tc, c, m, &keys)? {
                 continue;
             }
-            // `stripPids`: the constraint's problems that some constraint is
-            // blocked on would print as `belongs to problem …`.
-            if pc.problems.iter().any(|p| interesting.contains(p)) {
-                return Err(ni(
-                    "the goal buffer beside a constraint that belongs to a problem (this port's \
-                     problem numbers are not upstream's)",
-                ));
-            }
+            let pids = super::goals::strip_pids(self.st, &mentioning, c);
             docs.push(super::goals::constraint_doc(
                 self.st,
                 c,
                 super::goals::ConstraintStyle::OutputForm(norm),
                 cubical.then_some(m),
+                &pids,
                 self.opts,
                 self.ps,
                 &self.iis,

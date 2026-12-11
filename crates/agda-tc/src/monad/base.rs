@@ -901,6 +901,12 @@ pub enum TypeError {
     MetaCannotDependOn(agda_syntax::common::MetaId, u32),
     /// `GenericError`.
     GenericError(Box<str>),
+    /// An error whose whole body (`prettyTCM err` and the call frame under
+    /// it) was rendered where it was raised, as `agda` prints it; `name` is
+    /// the upstream constructor (`Errors/Names.hs`).  Raised only where the
+    /// rendering is known to be upstream's, e.g. `DuplicateBuiltinBinding`
+    /// at a `BUILTIN` pragma (`rules::decl::duplicate_builtin_binding`).
+    Rendered { name: &'static str, body: Box<str> },
     /// `UserError`: the message of a reflected `typeError` (`Unquote.hs`
     /// `tcTypeError`).  Raised **only** by that primitive, which is what lets
     /// `catchTC` tell a user's deliberate failure from any other error; see

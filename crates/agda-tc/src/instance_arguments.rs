@@ -2553,6 +2553,12 @@ fn check_candidate_for_meta(
                 Ok(x) => x,
                 Err(e) => return classify(e),
             };
+            // `ifNoConstraints_`'s `newProblem` draws a problem id from
+            // upstream's supply; this port tracks the comparison's
+            // constraints by watermark instead, but draws the id all the
+            // same, so that later problems number as upstream's
+            // (`TCState::problem_number`).
+            let _ = crate::constraints::fresh_problem(tc);
             let before = tc.st.constraint_watermark();
             if let Err(e) = crate::conversion::leq_type(tc, t2, t) {
                 return classify(e);

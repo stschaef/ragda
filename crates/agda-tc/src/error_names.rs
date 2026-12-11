@@ -55,6 +55,9 @@ pub fn type_error_name(k: &TypeError) -> Option<&'static str> {
     // prose") -- plus the few literal raises of the same shape.  Only the
     // names in [`GENERIC_NAMED`] are read; any other `GenericError` stays the
     // unvetted catch-all.
+    if let TypeError::Rendered { name, .. } = k {
+        return GENERIC_NAMED.iter().chain(NAMES.iter()).copied().find(|n| *n == *name);
+    }
     if let TypeError::GenericError(m) = k {
         let (head, _) = m.split_once(": ")?;
         return GENERIC_NAMED.iter().copied().find(|n| **n == *head);

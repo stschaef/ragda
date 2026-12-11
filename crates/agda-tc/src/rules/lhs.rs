@@ -2316,7 +2316,15 @@ pub(crate) fn disambiguate_constructor(
                 check_constructor_parameters(tc, dc, d, pars)
             })
         };
-        tc.st.rollback(mark);
+        // `Nothing <$ nonConstraining chk` under `suspendErrors` keeps what a
+        // successful check did (`catchError` resets the state on an error
+        // only): the problem id it drew stays drawn, as upstream's `fresh`
+        // does.  `localTCStateSaving chk` always restores.
+        if r.is_ok() && !constraints_ok {
+            tc.st.commit(mark);
+        } else {
+            tc.st.rollback(mark);
+        }
         match r {
             Ok(()) => Ok(Ok(())),
             Err(e @ TCErr::NotImplemented(_)) => Err(e),
