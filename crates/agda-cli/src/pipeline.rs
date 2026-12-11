@@ -2796,7 +2796,7 @@ fn whole_scopes(
 
 /// The tags whose body `agda_tc::error_pretty` renders.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType"];
+pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply"];
 
 /// Fill in the body of a type error, if `agda_tc::error_pretty` can render
 /// it: `prettyError`'s `prettyTCM e` and `prettyTCM (envCall)` under the
@@ -4842,10 +4842,18 @@ fn main_module_name_check(
             Ok(agda_syntax::concrete::name::QName::QName(_)) => None,
         };
         if let Some(why) = why {
+            // `fsep $ pwords "The file name" ++ [pretty file] ++ pwords "is
+            // invalid because" ++ …` (`Errors.hs:822`), the reason's words
+            // `pretty defaultName : pwords …` or `pwords …`.
+            use agda_syntax::common::pretty::{fsep, pwords, render, text};
+            let mut ds = pwords("The file name");
+            ds.push(text(file.display().to_string()));
+            ds.extend(pwords("is invalid because"));
+            ds.extend(pwords(&why));
             return Some(Outcome::failed(Diagnostic::new(
                 Location::File(format!("{}:1.1", file.display())),
                 "InvalidFileName",
-                format!("The file name {} is invalid because {why}", file.display()),
+                render(&fsep(ds)),
             )));
         }
     }

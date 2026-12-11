@@ -1393,7 +1393,9 @@ fn an_unhonoured_attribute_is_not_certified() {
     let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
     assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
     assert!(stdout.contains("error: [AttributeKindNotEnabled]"), "{stdout:?}");
-    assert!(stdout.contains("use --guarded to enable them"), "{stdout:?}");
+    // `fsep` (Errors.hs:1560): the line breaks where the header width says.
+    let words = stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("(use --guarded to enable them): lock"), "{stdout:?}");
 }
 
 /// The termination row.  `Agda.Termination.TermCheck` is not ported, and the

@@ -602,6 +602,80 @@ fn scope_error_failure(
     }
 }
 
+/// `handleErr` of the type error `err` a give's check failed with, or a
+/// refusal when its body is not one the printer renders.
+///
+/// `handleCommand`'s `catchErr` is `catchError_`, which keeps the state the
+/// command failed in, and `B.give_` catches nothing but a `PatternErr`
+/// (`BasicOps.hs:200`): `handleErr` computes its highlighting in the state
+/// the give's check was thrown in.  `unsolved` is that highlighting
+/// (`computeUnsolvedInfo` after `give_gen`'s `removeInteractionPoint ii`),
+/// computed by the caller before it rolled the failed check back.
+///
+/// The body is `prettyError`'s (`TypeChecking/Errors.hs`), rendered by
+/// checking the give again from the restored state, with the printing
+/// material recorded (`agda_tc::error_pretty::render_in_place`, as for a
+/// failed declaration of a load): `attempt` is the give's own check, and
+/// `first` the meta and problem counts the first check failed with.  The
+/// header's range is the error's `envRange`, which the call stack the body
+/// was rendered from gives (the innermost call with a range); a body
+/// rendered without one is refused.
+fn give_error_failure<T>(
+    st: &mut agda_tc::monad::state::TCState,
+    err: &agda_tc::monad::base::TCErr,
+    first: (usize, u32),
+    opts: agda_tc::interaction::reify::PrintOptions,
+    unsolved: Result<Vec<(Range, agda_syntax::common::aspect::Aspects)>, String>,
+    attempt: impl Fn(&mut agda_tc::monad::base::Tc<'_>) -> agda_tc::monad::base::TCM<T>,
+) -> CommandFailure {
+    let agda_tc::monad::base::TCErr::TypeError(d) = err else {
+        return refuse("a give whose check stopped on something other than a type error");
+    };
+    let name = agda_tc::error_names::type_error_name(&d.kind).unwrap_or("?");
+    let unrendered = || {
+        refuse(format!(
+            "a give that fails with [{name}] (the type checker rejects it, and the error's body is not rendered)"
+        ))
+    };
+    if !crate::pipeline::RENDERED_ERRORS.contains(&name) {
+        return unrendered();
+    }
+    let unsolved = match unsolved {
+        Ok(u) => u,
+        Err(why) => return refuse(why),
+    };
+    // The load's own error printing (`PrintSites::error_print_opts`) is off
+    // once the load is done; it is switched on for this one check.
+    let saved = st.printing.error_print_opts.replace(opts);
+    st.printing.error_body = None;
+    {
+        let mut tc = agda_tc::monad::base::Tc::new(st);
+        if agda_tc::error_pretty::renders_in_place(&tc, err, false) {
+            agda_tc::error_pretty::render_in_place(&mut tc, err, false, first, &attempt);
+        }
+    }
+    st.printing.error_print_opts = saved;
+    let body = match st.printing.error_body.take() {
+        Some(b) if b.is_for(d) => b.body,
+        _ => None,
+    };
+    let Some((body, Some(range))) = body else {
+        return unrendered();
+    };
+    let Some(loc) = error_location(&range) else {
+        return unrendered();
+    };
+    let message = crate::report::Diagnostic::new(crate::report::Location::File(loc), name, body).to_string();
+    let mut items = agda_tc::interaction::highlighting::error_highlighting(&range, &message);
+    items.extend(unsolved);
+    // `Resp_JumpToError f (posPos p)` of the range's start: the position the
+    // given expression was parsed at, counted from the range the command
+    // was issued with, not re-read from the file.
+    let jump_to = crate::interaction::jump_target(&message)
+        .map(|(f, p)| (f, range.start().map_or(p, |s| s.pos)));
+    CommandFailure::Error { message, jump_to, highlighting: Some(items) }
+}
+
 /// Keep the scope checker's interaction-point registry as long as the type
 /// checker's: a point registered while printing (`ePrintMetasBare`) has no
 /// range, and a later `?` in a given expression must not reuse its id.
@@ -2275,9 +2349,8 @@ impl Loaded {
                 .collect();
             let mark = st.undo_mark();
             let watermark = st.reclaim_watermark();
-            let result = (|| -> agda_tc::monad::base::TCM<agda_tc::syntax_internal::TermId> {
-                let mut tc = agda_tc::monad::base::Tc::new(st);
-                agda_tc::meta_vars::register_interaction_points(&mut tc, &new_points);
+            let attempt = |tc: &mut agda_tc::monad::base::Tc<'_>| -> agda_tc::monad::base::TCM<agda_tc::syntax_internal::TermId> {
+                agda_tc::meta_vars::register_interaction_points(tc, &new_points);
                 // `applyWhen elaborating (locallyTC eCurrentlyElaborating $
                 // const True)`.
                 let elaborating = matches!(mode, GiveRefine::ElaborateGive(_));
@@ -2290,10 +2363,11 @@ impl Loaded {
                     |tc| agda_tc::interaction::give::give_expr(tc, mi, &e, force),
                 )?;
                 if !force && mode != GiveRefine::AutoGive {
-                    agda_tc::interaction::give::redo_checks(&mut tc, tii.0)?;
+                    agda_tc::interaction::give::redo_checks(tc, tii.0)?;
                 }
                 Ok(v)
-            })();
+            };
+            let result = attempt(&mut agda_tc::monad::base::Tc::new(st));
             if st.warnings().len() > warnings_before && (hl_on || result.is_ok()) {
                 st.rollback(mark);
                 st.truncate_interaction_points(points_before);
@@ -2335,6 +2409,35 @@ impl Loaded {
                         "a give whose check stopped with {} rather than a type error",
                         format!("{e:?}").chars().take(80).collect::<String>()
                     )));
+                }
+                // `give` (not `refine`, whose `tryRefine` ends in "Cannot
+                // refine"): `handleErr` prints the error, its highlighting
+                // computed in the state the check failed in, its body
+                // rendered from a second check of the give
+                // ([`give_error_failure`]) when the printer can; the state
+                // is then restored (`handleCommand`'s `putTC oldState`).
+                Err(err @ agda_tc::monad::base::TCErr::TypeError(_))
+                    if matches!(mode, GiveRefine::Give | GiveRefine::ElaborateGive(_)) =>
+                {
+                    let first = (st.meta_count(), st.problem_supply());
+                    let unsolved = agda_tc::interaction::highlighting::compute_unsolved_info_solving(st, Some(mi));
+                    st.rollback(mark);
+                    st.truncate_interaction_points(points_before);
+                    // A hole whose meta the load already solved: `giveExpr`
+                    // compares the given term with the solution, and which
+                    // solution this port's load found (and so which way round
+                    // the comparison fails) is not known to be upstream's
+                    // (`test/interaction/Issue7034` prints the two sides
+                    // swapped).
+                    if matches!(st.meta(mi).instantiation, agda_tc::monad::base::MetaInstantiation::InstV(_)) {
+                        return Err(refuse(
+                            "a give that fails at a hole whose meta the load already solved \
+                             (the error's body is not rendered)",
+                        ));
+                    }
+                    let r = give_error_failure(st, &err, first, self.state.opts, unsolved, &attempt);
+                    st.truncate_interaction_points(points_before);
+                    return Err(r);
                 }
                 Err(e) => {
                     // Read before the rollback below: the compared terms
@@ -2443,14 +2546,23 @@ impl Loaded {
             // `try 0 err e = interactionError $ CannotRefine $ case err of …`
             // (`BasicOps.hs:277-282`), rendered by `Errors.hs:1960` (`fsep $
             // pwords "Cannot refine" ++ pwords s`).  An `InteractionError`
-            // carries no range.
+            // carries no range.  `handleErr`'s highlighting is the unsolved
+            // metas of the state every attempt was rolled back to (`try`'s
+            // `catchError`), after `give_gen`'s `removeInteractionPoint ii`:
+            // the hole is highlighted as an unsolved meta.
             if matches!(mode, GiveRefine::Refine) {
                 let message = if last_pi_conversion {
-                    "error: [Interaction.CannotRefine] Cannot refine functions with 10 or more arguments"
+                    "error: [Interaction.CannotRefine]\nCannot refine functions with 10 or more arguments"
                 } else {
-                    "error: [Interaction.CannotRefine] Cannot refine"
+                    "error: [Interaction.CannotRefine]\nCannot refine"
                 };
-                return Err(CommandFailure::Error { message: message.to_owned(), jump_to: None, highlighting: None });
+                let unsolved = agda_tc::interaction::highlighting::compute_unsolved_info_solving(st, Some(mi))
+                    .map_err(refuse)?;
+                return Err(CommandFailure::Error {
+                    message: message.to_owned(),
+                    jump_to: None,
+                    highlighting: Some(unsolved),
+                });
             }
             return Err(refuse(format!(
                 "a {} that fails ({last_failure}; \"Cannot refine\" is not rendered)",

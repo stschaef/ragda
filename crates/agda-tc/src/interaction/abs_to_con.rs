@@ -585,6 +585,15 @@ impl<'n> AbsToCon<'n> {
         }
     }
 
+    /// `withContextPrecedence (ArgumentCtx PreferParen) $
+    /// abstractToConcreteHiding a a`: a named argument at argument
+    /// precedence (`Pretty/Call.hs`' `hPretty`).
+    pub fn named_arg_in_argument_ctx(&mut self, a: &NamedArg<a::Expr>) -> TCM<NamedArg<c::Expr>> {
+        self.with_prec(Precedence::ArgumentCtx(agda_syntax::fixity::ParenPreference::PreferParen), |me| {
+            me.named_arg(a)
+        })
+    }
+
     /// `toConcrete (Arg i a) = Arg i <$> toConcreteHiding i a`, for a named
     /// argument.
     fn named_arg(&mut self, a: &NamedArg<a::Expr>) -> TCM<NamedArg<c::Expr>> {

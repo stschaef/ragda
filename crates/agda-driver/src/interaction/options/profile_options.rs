@@ -107,7 +107,9 @@ impl ProfileOptions {
 
     fn parse(s: &str) -> Result<ProfileOption, String> {
         ALL_PROFILE_OPTIONS.iter().find(|o| o.name() == s).copied().ok_or_else(|| {
-            let names: Vec<&str> = ALL_PROFILE_OPTIONS.iter().map(|o| o.name()).collect();
+            // `Map.keys names`: in the names' order, not the options'.
+            let mut names: Vec<&str> = ALL_PROFILE_OPTIONS.iter().map(|o| o.name()).collect();
+            names.sort_unstable();
             let hint = match names.iter().filter(|n| is_close(s, n, 3)).collect::<Vec<_>>() {
                 v if v.is_empty() => format!("Valid options are {}, or all.", names.join(", ")),
                 v => format!(
