@@ -2171,7 +2171,10 @@ fn finish_cone(
     };
     let outcome: TCM<()> = merged.and_then(|()| {
         let mut tc = Tc::new(&mut st);
-        agda_tc::rules::decl::check_decls(&mut tc, own)
+        // `activateLoadedFileCache; cachingStarts; ...; writeToCurrentLog $
+        // Pragmas opts` and `mapM_ checkDeclCached ds` (`Imports.hs:1438-1458`).
+        agda_tc::interaction::highlighting::cache_pragmas(&mut tc);
+        agda_tc::rules::decl::check_decls_cached(&mut tc, own)
     });
     st.defer_unsolved_batch = false;
     // The body of the type error the declarations stopped on, if the

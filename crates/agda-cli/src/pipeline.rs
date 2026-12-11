@@ -845,6 +845,10 @@ pub fn run(inv: &Invocation) -> Outcome {
         );
     }
 
+    // `cmd_load'`'s `setCommandLineOptions'` follows `parseSource`; its
+    // `setIncludeDirs` records this load's include directories.
+    INCLUDES_SET.with(|c| c.set(true));
+
     // `parseSource` → `setPragmaOptions`: `{-# OPTIONS ... #-}` is read here,
     // *after* the parse (it takes a parser to find it) and *before* anything
     // that could be affected by it.  See `crate::pragma` for why this had to
@@ -1117,6 +1121,12 @@ pub fn run(inv: &Invocation) -> Outcome {
             }))
         });
     }
+    // The file's pragma options, as `createInterface`'s `Pragmas opts`
+    // compares them across loads (the loaded-file cache).
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    CACHE_PRAGMAS.with(|p| {
+        *p.borrow_mut() = (format!("{importer_options_again:?}"), importer_options_again.caching.collapse())
+    });
     let (out, tc_warnings) = typecheck(
         inv,
         file,
@@ -1557,8 +1567,21 @@ fn load_syntax_info(
         &input.to_string_lossy(),
         &text,
     )?;
-    let (_, info) =
-        agda_driver::interaction::interaction_top::replay_highlight_log(&scope_warnings, &events, tokens, true);
+    // As a first load computes it.  A reload that took declarations from
+    // the loaded-file cache has their states' `stSyntaxInfo` in place of
+    // theirs, and their tokens merged at the end rather than in their
+    // chunks: the same ranges with the same aspects merged again, which
+    // leaves the map as it was.
+    let (_, info, _) = agda_driver::interaction::interaction_top::replay_highlight_log(
+        &scope_warnings,
+        &events,
+        tokens,
+        true,
+        agda_driver::interaction::loaded_file_cache::CacheRun::new(
+            false,
+            &agda_driver::interaction::loaded_file_cache::FileCache::Nothing,
+        ),
+    );
     Some(info)
 }
 
@@ -2906,6 +2929,37 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+thread_local! {
+    /// Whether this load's include directories differ from the last load's
+    /// (set by `crate::interaction::PipelineLoader` before the run), for the
+    /// highlighting log's
+    /// [`agda_tc::interaction::highlighting::HighlightLog::cache_reset`].
+    static INCLUDES_CHANGED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether this run got as far as `cmd_load'`'s
+    /// `setCommandLineOptions'`, whose `setIncludeDirs` records the include
+    /// directories (after `parseSource`, which reads the file's library).
+    static INCLUDES_SET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Say whether the next run's include directories differ from the last
+/// load's ([`INCLUDES_CHANGED`]), and forget whether a run set them.
+pub fn set_includes_changed(changed: bool) {
+    INCLUDES_CHANGED.with(|c| c.set(changed));
+    INCLUDES_SET.with(|c| c.set(false));
+}
+
+/// Whether a run since [`set_includes_changed`] set the include
+/// directories ([`INCLUDES_SET`]).
+pub fn includes_set() -> bool {
+    INCLUDES_SET.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    /// The loaded file's pragma options, rendered, for the highlighting log's
+    /// [`agda_tc::interaction::highlighting::HighlightLog::cache_pragmas`].
+    static CACHE_PRAGMAS: std::cell::RefCell<(String, bool)> = const { std::cell::RefCell::new((String::new(), true)) };
+}
+
 /// Where the next interaction load's highlighting log goes after each event
 /// (`FileLoader::set_highlight_sink`); taken by the load's main module.
 pub fn set_highlight_sink(sink: Option<agda_tc::interaction::highlighting::HighlightSink>) {
@@ -3002,6 +3056,9 @@ fn typecheck(
                 interactive: inv.ragda.interaction_interactive,
                 scope_warnings: scope_hl.unwrap_or_default(),
                 sink,
+                cache_pragmas: CACHE_PRAGMAS.with(|p| p.borrow().clone()),
+                imports_checked: crate::import_checked(),
+                cache_reset: INCLUDES_CHANGED.with(std::cell::Cell::get),
                 ..Default::default()
             };
             crate::typecheck::request_highlighting(log);

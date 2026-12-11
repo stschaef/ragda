@@ -128,6 +128,7 @@ impl Driver {
                             &s.name,
                             &s.telescope,
                             &s.decls,
+                            true,
                         )
                     });
                     self.tally.outcomes.push(match r {

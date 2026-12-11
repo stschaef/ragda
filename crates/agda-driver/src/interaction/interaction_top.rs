@@ -80,8 +80,11 @@ use crate::interaction::response::{
     AllGoalsWarnings, DisplayInfo, GiveResult, GoalDisplayInfo, InfoError,
     RemoveTokenBasedHighlighting, Response, Status,
 };
+use crate::interaction::loaded_file_cache::{CacheRun, FileCache, SynNode};
 use agda_syntax::position::Range;
+use agda_tc::interaction::highlighting::CacheMark;
 use agda_utils::AbsolutePath;
+use std::rc::Rc;
 
 /* -------------------------------------------------------------------------- */
 /* Loading a file                                                             */
@@ -277,6 +280,37 @@ pub trait FileLoader {
     /// cannot ignores this; the log then says it is not interactive, and the
     /// load refuses.
     fn set_interactive_highlighting(&mut self, _on: bool) {}
+
+    /// The highlighting log of the last [`FileLoader::load`], when it was
+    /// [`LoadResult::Undecided`]: what the type checker logged before this
+    /// port stopped, for the loaded-file cache
+    /// ([`crate::interaction::loaded_file_cache`]).
+    fn take_partial_highlighting(&mut self) -> Option<agda_tc::interaction::highlighting::HighlightLog> {
+        None
+    }
+
+    /// Whether the last [`FileLoader::load`] type-checked a module other
+    /// than the loaded one: `createInterfaceIsolated`, whose `cleanCachedLog`
+    /// empties the loaded-file cache even when the load stops before the
+    /// loaded module is checked.  A loader that cannot tell says it did.
+    fn imports_checked(&mut self) -> bool {
+        true
+    }
+
+    /// Whether the last load, undecided, is known to have stopped before
+    /// the loaded module's type checking started (an option or library
+    /// error, a parse or scope error): the loaded-file cache is then as
+    /// before it, but for [`FileLoader::imports_checked`].
+    fn stopped_before_checking(&mut self) -> bool {
+        false
+    }
+
+    /// Whether the last load changed the include directories
+    /// (`setIncludeDirs`' `resetAllState`), which empties the loaded-file
+    /// cache.
+    fn cache_reset(&mut self) -> bool {
+        false
+    }
 
     /// The `Resp_RunningInfo debugLevel message`s the last
     /// [`FileLoader::load`] reported (`displayDebugMessage`,
@@ -973,6 +1007,12 @@ pub struct Session {
     /// How many highlighting responses [`Session::load_highlighting`] gave
     /// the current load's answer, if it answered with its highlighting.
     hl_answered: std::cell::Cell<Option<usize>>,
+    /// `stLoadedFileCache` (`stPersistLoadedFileCache`): what the last load
+    /// that type-checked left for the next one
+    /// ([`crate::interaction::loaded_file_cache`]).
+    file_cache: FileCache,
+    /// The cache the current load leaves, once it has answered.
+    pending_cache: Option<FileCache>,
 }
 
 /// What a response that went out ahead of a load's answer is
@@ -1031,6 +1071,8 @@ impl Session {
             streamed: std::rc::Rc::new(std::cell::Cell::new(0)),
             sent: Default::default(),
             hl_answered: std::cell::Cell::new(None),
+            file_cache: FileCache::Nothing,
+            pending_cache: None,
         }
     }
 
@@ -1319,24 +1361,35 @@ pub fn replay_highlight_log(
     events: &[agda_tc::interaction::highlighting::HlEvent],
     file_tokens: HighlightingInfo,
     leftover: bool,
-) -> (Vec<HighlightingInfo>, HighlightingInfo) {
-    let (mut replay, mut out) = Replay::start(scope_warnings, file_tokens);
+    cache: CacheRun,
+) -> (Vec<HighlightingInfo>, HighlightingInfo, CacheRun) {
+    let (mut replay, mut out) = Replay::start(scope_warnings, file_tokens, cache);
     for ev in events {
         out.push(replay.step(ev));
     }
-    let (toks, syntax) = replay.finish();
+    let (toks, syntax, cache) = replay.finish();
     if leftover {
         out.push(toks);
     }
-    (out, syntax)
+    (out, syntax, cache)
 }
 
 /// [`replay_highlight_log`] one event at a time: what each event prints
 /// depends only on the events before it, so a prefix of the log can be
 /// printed before the rest exists ([`HighlightStreamer`]).
 pub struct Replay {
+    /// `stSyntaxInfo`, when [`Replay::known`].
     syntax: HighlightingInfo,
+    /// ... as the merges that built it ([`SynNode`]): what the loaded-file
+    /// cache logs and restores.
+    node: Rc<SynNode>,
+    /// `syntax` is `node`'s: not after the cache gave a state this port does
+    /// not know.
+    known: bool,
     tokens: crate::interaction::highlighting::precise::TokenMap,
+    /// The loaded-file cache, replayed against the previous load's log
+    /// ([`crate::interaction::loaded_file_cache`]).
+    cache: CacheRun,
 }
 
 impl Replay {
@@ -1346,6 +1399,7 @@ impl Replay {
     pub fn start(
         scope_warnings: &[Vec<(agda_syntax::position::Range, agda_syntax::common::aspect::Aspects)>],
         file_tokens: HighlightingInfo,
+        cache: CacheRun,
     ) -> (Replay, Vec<HighlightingInfo>) {
         use crate::interaction::highlighting::range::r_to_r;
         let mut out = Vec::new();
@@ -1357,13 +1411,116 @@ impl Replay {
         }
         out.push(file_tokens.clone());
         let tokens = file_tokens.into_token_map();
-        (Replay { syntax, tokens }, out)
+        let node = Rc::new(SynNode::Base(syntax.clone()));
+        (Replay { syntax, node, known: true, tokens, cache }, out)
+    }
+
+    /// The state is one this port does not know from here on.
+    fn poison(&mut self) {
+        self.node = Rc::new(SynNode::Unknown);
+        self.known = false;
+    }
+
+    /// `stSyntaxInfo` after `chunk <> stSyntaxInfo`.
+    fn merge_into_syntax(&mut self, chunk: &HighlightingInfo) {
+        self.syntax = chunk.merge(&self.syntax);
+        self.node = Rc::new(SynNode::Merge(self.node.clone(), chunk.clone()));
+    }
+
+    /// The `stSyntaxInfo` of `target`, a state logged by this or an earlier
+    /// load: replayed from the nearest state known, which is the current one
+    /// when the cache restores the states of consecutive declarations.
+    fn materialize(&self, target: &Rc<SynNode>) -> Option<HighlightingInfo> {
+        let mut steps: Vec<Rc<SynNode>> = Vec::new();
+        let mut n = target.clone();
+        let mut base = loop {
+            if self.known && Rc::ptr_eq(&n, &self.node) {
+                break self.syntax.clone();
+            }
+            let p = match &*n {
+                SynNode::Base(h) => break h.clone(),
+                SynNode::Unknown => return None,
+                SynNode::Merge(p, _) => p.clone(),
+            };
+            steps.push(n);
+            n = p;
+        };
+        for s in steps.iter().rev() {
+            if let SynNode::Merge(_, c) = &**s {
+                base = c.merge(&base);
+            }
+        }
+        Some(base)
+    }
+
+    /// A step of the cache's log ([`CacheMark`]).  What it prints: for the
+    /// end of a declaration taken from the cache, `restorePostScopeState s`
+    /// and `printSyntaxInfo (getRange d)`, the restored `stSyntaxInfo`
+    /// restricted to the declaration's range (`restrictTo`).
+    fn cache_step(&mut self, m: &CacheMark) -> HighlightingInfo {
+        use crate::interaction::highlighting::range::range_to_range;
+        let mut node = self.node.clone();
+        let out = match m {
+            CacheMark::Pragmas { module, opts, caching, imports_checked, cache_reset } => {
+                self.cache.pragmas(module, opts, *caching, *imports_checked, *cache_reset, &mut node);
+                HighlightingInfo::new()
+            }
+            CacheMark::DeclStart(d) => {
+                self.cache.decl_start(d, &mut node);
+                HighlightingInfo::new()
+            }
+            CacheMark::SectionEnter { erased, name, tel } => {
+                self.cache.section_enter(erased, name, tel, &mut node);
+                HighlightingInfo::new()
+            }
+            CacheMark::SectionLeave(name) => {
+                self.cache.section_leave(name, &mut node);
+                HighlightingInfo::new()
+            }
+            CacheMark::DeclEnd => match self.cache.decl_end(&self.node) {
+                None => HighlightingInfo::new(),
+                Some((state, r)) => match state.as_ref().and_then(|s| self.materialize(s)) {
+                    Some(syntax) => {
+                        self.syntax = syntax;
+                        self.node = state.expect("materialized");
+                        self.known = true;
+                        node = self.node.clone();
+                        self.syntax.inside_and_outside(range_to_range(&r)).0
+                    }
+                    None => {
+                        self.cache.refused.get_or_insert_with(|| {
+                            "a reload that takes from the loaded-file cache a declaration whose highlighting an earlier load did not compute".to_owned()
+                        });
+                        node = Rc::new(SynNode::Unknown);
+                        HighlightingInfo::new()
+                    }
+                },
+            },
+        };
+        if !Rc::ptr_eq(&node, &self.node) {
+            self.poison();
+        }
+        out
+    }
+
+    /// Why the loaded-file cache keeps this load's highlighting from being
+    /// printed faithfully, if it does.
+    pub fn cache_refused(&self) -> Option<&str> {
+        self.cache.refused.as_deref()
     }
 
     /// What the event prints.
     pub fn step(&mut self, ev: &agda_tc::interaction::highlighting::HlEvent) -> HighlightingInfo {
         use crate::interaction::highlighting::range::{r_to_r, range_to_range};
         use agda_tc::interaction::highlighting::HlLevel;
+        if let Some(m) = &ev.cache {
+            return self.cache_step(m);
+        }
+        // Inside a declaration taken from the cache: upstream did not check
+        // it, and printed nothing of it.
+        if self.cache.dropping() {
+            return HighlightingInfo::new();
+        }
         if let Some(t) = &ev.typechecks {
             return type_checks_chunk(t);
         }
@@ -1374,14 +1531,14 @@ impl Replay {
         // as raised; `stTokens` is not touched (only a parse warning's
         // goes there, and those are not logged here).
         if ev.warning.is_some() {
-            self.syntax = info.merge(&self.syntax);
+            self.merge_into_syntax(&info);
             return info;
         }
         let r = range_to_range(&ev.range);
         let chunk = info.merge(&self.tokens.inside(r));
         if ev.level == HlLevel::Full {
             self.tokens.remove_inside(r);
-            self.syntax = chunk.merge(&self.syntax);
+            self.merge_into_syntax(&chunk);
         }
         chunk
     }
@@ -1389,10 +1546,10 @@ impl Replay {
     /// `toks <- useTC stTokens; printHighlightingInfo KeepHighlighting
     /// toks`, after the last declaration (a rejected load never gets
     /// there), and the whole syntax highlighting.
-    pub fn finish(self) -> (HighlightingInfo, HighlightingInfo) {
+    pub fn finish(self) -> (HighlightingInfo, HighlightingInfo, CacheRun) {
         let toks = self.tokens.into_info();
         let syntax = self.syntax.merge(&toks);
-        (toks, syntax)
+        (toks, syntax, self.cache)
     }
 }
 
@@ -1419,6 +1576,8 @@ struct HighlightStreamer {
     /// The load is running: the log outlives it (later commands log into
     /// it), and nothing goes out after the load's answer.
     live: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The loaded-file cache the load starts from.
+    cache: std::cell::RefCell<Option<CacheRun>>,
 }
 
 #[derive(Default)]
@@ -1461,7 +1620,8 @@ impl HighlightStreamer {
                 st.stopped = true;
                 return;
             };
-            let (replay, first) = Replay::start(&log.scope_warnings, tokens);
+            let cache = self.cache.borrow_mut().take().expect("the streamer starts once");
+            let (replay, first) = Replay::start(&log.scope_warnings, tokens, cache);
             st.replay = Some(replay);
             for info in first {
                 self.send(info, log);
@@ -1494,7 +1654,12 @@ impl HighlightStreamer {
                 st.stopped = true;
                 return;
             }
-            let info = st.replay.as_mut().expect("started").step(ev);
+            let replay = st.replay.as_mut().expect("started");
+            let info = replay.step(ev);
+            if replay.cache_refused().is_some() {
+                st.stopped = true;
+                return;
+            }
             st.next += 1;
             self.send(info, log);
         }
@@ -1632,7 +1797,11 @@ impl Session {
                 }
             }
         }
-        let (chunks, _) = replay_highlight_log(&log.scope_warnings, &log.events, file_tokens, leftover);
+        let (chunks, _, cache) =
+            replay_highlight_log(&log.scope_warnings, &log.events, file_tokens, leftover, self.cache_run());
+        if let Some(why) = cache.refused {
+            return Err(why);
+        }
         let out = chunks
             .into_iter()
             .filter(|info| !info.is_empty())
@@ -1706,8 +1875,84 @@ impl Session {
     ) -> Vec<Response> {
         self.sent.borrow_mut().clear();
         self.hl_answered.set(None);
+        self.pending_cache = None;
         let out = self.cmd_load_(file, argv, after, loader, stream);
+        if let Some(c) = self.pending_cache.take() {
+            self.file_cache = c;
+        }
         self.reconcile_streamed(out)
+    }
+
+    /// The loaded-file cache as this load starts from it: under
+    /// `--interaction` only (`activateLoadedFileCache`'s
+    /// `optGHCiInteraction`).
+    fn cache_run(&self) -> CacheRun {
+        CacheRun::new(!self.json, &self.file_cache)
+    }
+
+    /// The loaded-file cache once a load is past `setIncludeDirs` (whose
+    /// `resetAllState` empties it when the include directories changed)
+    /// and its imports (each type-checked one's `createInterfaceIsolated`
+    /// runs `cleanCachedLog`), before the loaded module's check.
+    fn cache_before_checking(cache: &FileCache, imports_checked: bool, reset: bool) -> FileCache {
+        if reset {
+            FileCache::Nothing
+        } else if imports_checked {
+            cache.cleaned()
+        } else {
+            cache.clone()
+        }
+    }
+
+    /// The loaded-file cache a load leaves (`cacheCurrentLog`), from its
+    /// highlighting log: the previous one when the load did not reach type
+    /// checking.  `undecided`: this port stopped where upstream went on.
+    ///
+    /// The log is replayed here as [`Session::load_highlighting`] replays
+    /// it, for the states the cache keeps; a load whose highlighting this
+    /// port could not compute leaves states it does not know.
+    fn cache_after_load(
+        &self,
+        file: &str,
+        log: Option<&agda_tc::interaction::highlighting::HighlightLog>,
+        highlighting_on: bool,
+        undecided: bool,
+        imports_checked: bool,
+        reset: bool,
+    ) -> FileCache {
+        if self.json {
+            return self.file_cache.clone();
+        }
+        // For a load that stopped before the loaded module was checked.
+        let unchanged = || Self::cache_before_checking(&self.file_cache, imports_checked, reset);
+        let Some(log) = log else {
+            // Not logged: a load that stopped before type checking (a parse
+            // or scope error), or one this port did not follow.
+            return if highlighting_on && !undecided { unchanged() } else { FileCache::unknown() };
+        };
+        if log.scope_stage {
+            return unchanged();
+        }
+        let tokens = if log.refused.is_none() {
+            std::fs::read(file)
+                .ok()
+                .and_then(|b| agda_utils::utf8::decode_text(&b))
+                .and_then(|src| self.generate_token_info_from_source(file, &src))
+        } else {
+            None
+        };
+        let known = tokens.is_some();
+        let (mut replay, _) = Replay::start(&log.scope_warnings, tokens.unwrap_or_default(), self.cache_run());
+        if !known {
+            replay.poison();
+        }
+        for ev in &log.events {
+            if known || ev.cache.is_some() {
+                replay.step(ev);
+            }
+        }
+        let (_, _, cache) = replay.finish();
+        cache.finish(&unchanged(), undecided)
     }
 
     /// The answer to a load some of whose highlighting chunks went out while
@@ -1841,6 +2086,7 @@ impl Session {
                         streamed: self.streamed.clone(),
                         sent: self.sent.clone(),
                         state: std::cell::RefCell::new(StreamerState::default()),
+                        cache: std::cell::RefCell::new(Some(self.cache_run())),
                     };
                     loader.set_highlight_sink(Some(agda_tc::interaction::highlighting::HighlightSink(
                         std::rc::Rc::new(move |log| streamer.notify(log)),
@@ -1850,6 +2096,31 @@ impl Session {
         }
         let mut result = loader.load(file, argv);
         hl_live.set(false);
+        // The loaded-file cache this load leaves for the next (committed once
+        // it has answered, [`Session::cmd_load`]).  A main module answered
+        // from its interface never reached `createInterface`.
+        self.pending_cache = Some(match &result {
+            LoadResult::Checked { replayed: Some(_), .. } => self.file_cache.clone(),
+            LoadResult::Checked { highlighting, .. }
+            | LoadResult::Goals { highlighting, .. }
+            | LoadResult::Rejected { highlighting, .. } => {
+                let cleaned = loader.imports_checked();
+                let reset = loader.cache_reset();
+                self.cache_after_load(file, highlighting.as_ref(), highlighting_on, false, cleaned, reset)
+            }
+            LoadResult::Undecided { .. } => {
+                let partial = loader.take_partial_highlighting();
+                let cleaned = loader.imports_checked();
+                let reset = loader.cache_reset();
+                if self.json {
+                    self.file_cache.clone()
+                } else if loader.stopped_before_checking() {
+                    Self::cache_before_checking(&self.file_cache, cleaned, reset)
+                } else {
+                    self.cache_after_load(file, partial.as_ref(), highlighting_on, true, cleaned, reset)
+                }
+            }
+        });
         if streaming {
             loader.set_running_info_sink(None);
             loader.set_highlight_sink(None);
