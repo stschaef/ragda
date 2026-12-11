@@ -31,9 +31,6 @@
 //!   only match after unfolding *another* definition stay stuck.  The clause's
 //!   head is then the alias itself — a `Function`, so no head at all — and an
 //!   unknown head is a candidate for every inversion, which only ever stops one.
-//! * `unfoldDefinitionStep`'s progress check is a `whnf`: if the result is
-//!   still headed by the inverted function the inversion is rolled back, even
-//!   when upstream's single step would have counted as progress.
 //! * A candidate clause with a projection or `DefP` pattern is not inverted
 //!   (upstream's `getOriginalProjection` and the cubical `DefP` are not here).
 //! * An `abstract` function has no inverse, as upstream's `defInverse` of an
@@ -908,16 +905,15 @@ fn invert_clause(
     let head = tc.st.terms.def(Tier::Scratch, f, &[]);
     crate::conversion::elims::compare_elims(tc, &pol, &[], f_ty, head, &margs, &blk_args)?;
 
-    // "Check that we made progress": `unfoldDefinitionStep (Def f []) f
-    // blkArgs`.  See the module header for why this is a `whnf`.
-    let fresh = tc.st.terms.def(Tier::Scratch, f, &inv.args);
-    let r = crate::reduce::whnf(tc, fresh)?;
-    let blk2 = *r.value();
-    if let Term::Def(g, _) = tc.st.terms.view(blk2) {
-        if g == f {
-            return Ok(false);
-        }
-    }
+    // "Check that we made progress": `r <- liftReduce $ unfoldDefinitionStep
+    // (Def f []) f blkArgs` (`Injectivity.hs:454`), one step, its result
+    // unevaluated.  `YesReduction _ blk'` is progress even when `blk'` is
+    // again headed by `f` (`test/Fail/Issue3067`'s `A-false (consA b) =
+    // A-false b`, inverted until `InversionDepthReached`); `NoReduction`
+    // rolls back.
+    let Some((_, blk2)) = crate::reduce::unfold_definition_step_simplify(tc, f, &inv.args)? else {
+        return Ok(false);
+    };
     // `success blk'`.
     if let Goal::Compare { flip, ty, neu, .. } = goal {
         let (u, v) = if *flip { (*neu, blk2) } else { (blk2, *neu) };

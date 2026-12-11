@@ -2699,10 +2699,14 @@ fn check_arguments_e_go_(
         // erased one erased variables.  Without this the guards in `inferHead`
         // would reject every well-typed use of a modality.
         // `e' = e { nameOf = nameOf e <|> dname }` (`Rules/Application.hs:827`):
-        // the domain's label names an explicit `_` the argument is.
-        let label = dom_label(tc, d, cod.name);
+        // the domain's label names an explicit `_` the argument is.  `dname`
+        // is `dom ^. dName` alone: unlike an inserted implicit's
+        // `bareNameWithDefault (absName b) dom`, there is no fallback to the
+        // binder, so an unlabelled domain (a projection's record argument,
+        // `test/Fail/Issue347`) leaves the `_` unnamed.
+        let label = tc.st.terms.named_name(tc.st.terms.dom(d).name).map(|n| n.thing.thing);
         let u = crate::rules::modality::apply_dom_to_context(tc, d, |tc| {
-            term::check_named_arg_labelled(tc, arg, a, Some(label))
+            term::check_named_arg_labelled(tc, arg, a, label)
         })?;
         // `c <- lift $ makeLockConstraint sFunType u` (`Rules/Application.hs:830`).
         make_lock_constraint(tc, &mut locks, elims.len(), fun_type, d, u)?;
@@ -2907,13 +2911,20 @@ pub(crate) fn inserted_meta(
     })?;
     // `newMeta (argNameToString x)`, `x = bareNameWithDefault (absName b)
     // dom`: the meta's name suggestion, which is what makes a hidden goal
-    // print as `_A_7`.  Recorded for printing only
-    // (`PrintSites::meta_suggestions`), not in `MetaAux`, because
-    // generalisation reads `MetaAux`'s suggestion to name what it abstracts,
-    // and an interaction load must check exactly what a batch run checks.
-    if tc.st.printing.record_meta_suggestions {
+    // print as `_A_7`.  Kept in `MetaAux` in every mode, as upstream's
+    // `miNameSuggestion`: generalisation reads it, both to name the binder
+    // it abstracts the meta over and as the `parentName` of the metas it
+    // inherits from the meta's solution (`Generalize.hs:385-404`,
+    // `test/Fail/Issue3672b`'s `_xs.a_120`, inherited from `D`'s `{a}`).
+    {
         let label = dom_label(tc, d, binder);
-        tc.st.suggest_meta_name(r.0, label, false);
+        if !label.as_str().is_empty() && label.as_str() != "_" {
+            let mut aux = tc.st.meta_aux(tc.st.meta(r.0).aux).cloned().unwrap_or(
+                crate::monad::state::MetaAux { permutation: None, name_suggestion: None },
+            );
+            aux.name_suggestion = Some(label);
+            tc.st.set_meta_aux(r.0, aux);
+        }
     }
     // ```haskell
     // whenJust (dom ^. dTactic) \ tac -> liftTCM do

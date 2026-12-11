@@ -43,6 +43,23 @@ use agda_syntax::scope::base::{AllowAmbiguousNames, ScopeInfo};
 use agda_utils::List1;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+thread_local! {
+    static UNPICKED_CLASH: std::cell::RefCell<Vec<NameId>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Set while [`AbsToCon::to_concrete_binder_name`] runs.
+    static BINDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The taken variables that, since the last call, were spelled like a
+/// variable `chooseName` (`AbstractToConcrete.hs:431`) chose a name for
+/// while they themselves had no picked concrete name.  Upstream's
+/// `takenNames` holds only *picked* names, read from the session-wide
+/// `stConcreteNames`, so what it chooses there depends on what upstream
+/// printed earlier, which this port's printers do not reproduce; a caller
+/// that sees such a variable printed after all refuses.  Resets the list.
+pub fn take_unpicked_clash() -> Vec<NameId> {
+    UNPICKED_CLASH.with(|c| std::mem::take(&mut *c.borrow_mut()))
+}
+
 use crate::monad::base::{TCErr, TCM};
 
 fn ni(what: &'static str) -> TCErr {
@@ -330,15 +347,36 @@ impl<'n> AbsToCon<'n> {
         if self.def_site_files.is_none() {
             return Aspects::default();
         }
+        let found: Vec<agda_syntax::abstract_syntax::name::AbstractName> = self.scope.scope_lookup(cq);
+        let copies = || found.iter().filter(|a| a.name.name.id == x.id);
+        // Upstream's binding site is the one the term's copy of the name
+        // carries, and an `open … renaming` hands out a copy whose site is
+        // the renaming: a term scope checked through it points there, one
+        // that came from the definition (an unfolding, a signature) points at
+        // the original (`test/Fail/Issue1346`, `LiftDisplayIntermediate`:
+        // both in one message).  This port's terms carry the original only,
+        // so where the scope holds a renamed copy the two candidates differ
+        // and which one upstream prints is not known here: no definition
+        // site rather than a wrong one.
         if !x.binding_site.is_none() {
+            if copies().any(|a| a.name.name.binding_site != x.binding_site) {
+                return self.name_aspects_at(opp, nk, &Range::None);
+            }
             return self.name_aspects(opp, nk, x);
         }
-        let found: Vec<agda_syntax::abstract_syntax::name::AbstractName> = self.scope.scope_lookup(cq);
-        let bs = found
-            .iter()
-            .find(|a| a.name.name.id == x.id)
-            .map(|a| a.name.name.binding_site.clone())
-            .unwrap_or(Range::None);
+        // A name without a binding site (from an interface): the scope's copy
+        // is the definition's only when it was not renamed on the way —
+        // `Common.Reflection`'s `renaming (Name to QName)`, `open
+        // Agda.Primitive renaming (Set to Type)` point upstream at
+        // `Agda.Builtin.Reflection`/`Agda.Primitive`, here at the renaming.
+        // The spelling is the evidence available; a renaming that keeps it,
+        // made in another module, is not detected.
+        let renamed = cq.unqualify().to_string() != x.concrete.to_string();
+        let bs = if renamed {
+            Range::None
+        } else {
+            copies().next().map(|a| a.name.name.binding_site.clone()).unwrap_or(Range::None)
+        };
         self.name_aspects_at(opp, nk, &bs)
     }
 
@@ -432,6 +470,14 @@ impl<'n> AbsToCon<'n> {
             .flat_map(|z| self.has_concrete_names(z))
             .map(|n| n.to_raw_name())
             .collect();
+        // See [`take_unpicked_clash`]: another taken variable spelled like
+        // `x` whose name has not been picked yet.
+        let raw = x.concrete.to_raw_name();
+        for z in self.taken_var_names.iter().filter(|_| BINDING.with(|b| b.get())) {
+            if z.id != x.id && z.concrete.to_raw_name() == raw && self.has_concrete_names(z).is_empty() {
+                UNPICKED_CLASH.with(|c| c.borrow_mut().push(z.id));
+            }
+        }
         let mode = if self.unicode {
             c::name::FreshNameMode::UnicodeSubscript
         } else {
@@ -448,9 +494,19 @@ impl<'n> AbsToCon<'n> {
         )
     }
 
+    /// `toConcreteName x` for a binder the printed term introduces, the only
+    /// case [`take_unpicked_clash`] records: a context variable's own name
+    /// is not affected by what is printed inside it.
+    fn to_concrete_binder_name(&mut self, x: &AName) -> CName {
+        BINDING.with(|b| b.set(true));
+        let y = self.to_concrete_name(x);
+        BINDING.with(|b| b.set(false));
+        y
+    }
+
     /// `bindName x ret`: run `k` with `x` bound to its chosen concrete name.
     fn bind_name<R>(&mut self, x: &AName, k: impl FnOnce(&mut Self, CName) -> TCM<R>) -> TCM<R> {
-        let y = self.to_concrete_name(x);
+        let y = self.to_concrete_binder_name(x);
         // `local (addBinding y x)`.
         self.taken_var_names.push(x.clone());
         self.locals.insert(0, (y.clone(), x.clone()));
@@ -1490,7 +1546,7 @@ impl<'n> AbsToCon<'n> {
 
     /// `bindName x`, kept for the rest of this printer's life.
     fn bind_name_kept(&mut self, x: &AName) -> CName {
-        let y = self.to_concrete_name(x);
+        let y = self.to_concrete_binder_name(x);
         self.taken_var_names.push(x.clone());
         self.locals.insert(0, (y.clone(), x.clone()));
         y

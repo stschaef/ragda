@@ -57,7 +57,7 @@ pub(crate) fn tc_define_fun(
             let mut acs = Vec::with_capacity(cs.len());
             for c in &cs {
                 let mut vars = Vars::from_context(tc)?;
-                acs.push(to_abstract::clause(tc, &mut vars, x, c, 0)?);
+                acs.push(to_abstract::leaked_show_all(to_abstract::clause(tc, &mut vars, x, c, 0))?);
             }
             if acs.is_empty() {
                 return Err(TCErr::NotImplemented(
@@ -255,7 +255,7 @@ pub(crate) fn tc_declare_data(
             }
             let e = {
                 let mut vars = Vars::from_context(tc)?;
-                to_abstract::term(tc, &mut vars, &t, 0)?
+                to_abstract::leaked_show_all(to_abstract::term(tc, &mut vars, &t, 0))?
             };
             let (tel, e2) = split_pars(tc, npars, e)?;
             let qn: a::name::QName = tc.st.terms.qname(x).clone();

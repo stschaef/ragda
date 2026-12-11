@@ -2920,10 +2920,22 @@ fn to_abstract_pattern_c_rest(
             use crate::abstract_syntax::{CannotQuote, QuotedName};
             let visible = app.arg.info.hiding == Hiding::NotHidden;
             let c::Pattern::IdentP(_, x) = paren_free(&app.arg.thing.thing) else {
-                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Pattern));
+                // `CannotQuotePattern p -> case namedArg p of …`
+                // (`Errors.hs:1422-1432`): what upstream says the argument is.
+                let what = match paren_free(&app.arg.thing.thing) {
+                    c::Pattern::AbsurdP(_) => "an absurd pattern",
+                    c::Pattern::LitP(..) => "a literal pattern",
+                    c::Pattern::WildP(_) => "a wildcard pattern",
+                    _ => "a compound pattern",
+                };
+                return Err(ScopeError::CannotQuote(
+                    sm.error_range(&range),
+                    CannotQuote::Pattern,
+                    Some(what.into()),
+                ));
             };
             if !visible {
-                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Hidden));
+                return Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Hidden, None));
             }
             let x = x.clone();
             // `toAbstract (OldQName x Nothing)` — not `pat_name`: upstream
@@ -2938,10 +2950,28 @@ fn to_abstract_pattern_c_rest(
                     literal: crate::literal::Literal::LitQName(Box::new(q.clone())),
                 }))),
                 QuotedName::Ambiguous => {
-                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Ambiguous))
+                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Ambiguous, None))
                 }
                 QuotedName::NotAName => {
-                    Err(ScopeError::CannotQuote(sm.error_range(&range), CannotQuote::Expression))
+                    // `CannotQuoteExpression e` (`Errors.hs:1402-1421`): `other s
+                    // = pwords s ++ [prettyTCM e]`.  Only the two arms whose
+                    // `prettyTCM e` is the identifier as written (an
+                    // unqualified one) are spelled out; any other leaves the
+                    // body unprinted.
+                    let mut e0 = &e;
+                    while let a::Expr::ScopedExpr(s) = e0 {
+                        e0 = &s.expr;
+                    }
+                    let what = match (e0, x.is_unqualified()) {
+                        (a::Expr::PatternSyn(_), Some(n)) => Some(format!("a pattern synonym: {n}")),
+                        (a::Expr::Var(_), Some(n)) => Some(format!("a variable: {n}")),
+                        _ => None,
+                    };
+                    Err(ScopeError::CannotQuote(
+                        sm.error_range(&range),
+                        CannotQuote::Expression,
+                        what.map(Into::into),
+                    ))
                 }
             }
         }
@@ -3182,6 +3212,7 @@ fn to_abstract_pattern_c_rest(
         c::Pattern::QuoteP(r) => Err(ScopeError::CannotQuote(
             sm.error_range(&r),
             crate::abstract_syntax::CannotQuote::Nothing,
+            None,
         )),
         c::Pattern::EllipsisP(_r, Some(p)) => to_abstract_pattern_c(sm, *p),
         c::Pattern::EllipsisP(r, None) => {
@@ -3709,6 +3740,9 @@ fn to_abstract_clause_(
 
         let lhs_range = cl.lhs.range();
         let ctop = CQName::QName(cl.name.clone());
+        // See [`lhs_error_frame`]: frames entered from here on are the
+        // left-hand side's own.
+        let unrecorded_at_lhs = sm.unrecorded_frames;
         let core = parse_lhs(
             &sm.scope,
             crate::common::DisplayLHS::NoDisplayLHS,
@@ -3718,25 +3752,18 @@ fn to_abstract_clause_(
             expand_puns_opt(sm, cl.lhs.original_pattern.clone()),
         )
         .map_err(|e| {
-            // `traceCall (ScopeCheckLHS top lhs)` (`ConcreteToAbstract.hs:3646`)
-            // is the innermost frame of an error `parseLHS` raises: recorded
-            // here, on the error path only.
             let body = crate::concrete::operators::render_operator_error(&e).map(Into::into);
-            if body.is_some() {
-                sm.error_call = Some(crate::scope::monad::ScopeCall::LHS(
-                    ctop.clone(),
-                    Box::new(cl.lhs.original_pattern.clone()),
-                ));
-            }
             ScopeError::OperatorError(lhs_range.clone(), Box::new(e.error), body)
-        })?;
+        })
+        .map_err(|e| lhs_error_frame(sm, unrecorded_at_lhs, &ctop, &cl.lhs.original_pattern, e))?;
         // `let ell = hasExpandedEllipsis lhscore`.
         let ell = has_expanded_ellipsis(&core);
         // `unlessM (optCopatterns <$> pragmaOptions) $ when (hasCopatterns
         // lhscore) $ typeError NeedOptionCopatterns`
         // (`ConcreteToAbstract.hs:3667-3669`).
         if !sm.options.copatterns && core.has_copatterns() {
-            return Err(ScopeError::NeedOptionCopatterns(lhs_range));
+            let e = ScopeError::NeedOptionCopatterns(lhs_range);
+            return Err(lhs_error_frame(sm, unrecorded_at_lhs, &ctop, &cl.lhs.original_pattern, e));
         }
         // `traceCall (ScopeCheckLHS top lhs)` (`ConcreteToAbstract.hs:3646`),
         // recorded only where a warning of the left-hand side can be raised
@@ -3777,7 +3804,7 @@ fn to_abstract_clause_(
         if let Some(r) = saved_range {
             sm.env.range = r;
         }
-        let core = core?;
+        let core = core.map_err(|e| lhs_error_frame(sm, unrecorded_at_lhs, &ctop, &cl.lhs.original_pattern, e))?;
         let vars1 = sm.local_vars();
 
         let mut eqns = Vec::new();
@@ -5781,6 +5808,33 @@ fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declara
             Err(e)
         }
     }
+}
+
+/// `traceCall (ScopeCheckLHS top lhs)` (`ConcreteToAbstract.hs:3646`), on
+/// the error path: the frame an error raised while scope checking a clause's
+/// left-hand side came up through, recorded the way
+/// [`to_abstract_decl`] records its own (innermost first, and not when a
+/// frame upstream would have pushed inside it went unrecorded: when
+/// [`ScopeM::unrecorded_frames`] has grown past `unrecorded_at`, its value
+/// on entry, which counts the enclosing expression's own frames -- a
+/// pattern-matching lambda's clause is checked under them).
+///
+/// Upstream's bracket covers `expandPunsOpt`, `parseLHS`, the
+/// `NeedOptionCopatterns` check and both `toAbstract` passes over the core, so
+/// every error raised there prints `when scope checking the left-hand side …
+/// in the definition of …`.  Without this frame the enclosing declaration's
+/// was printed instead: a true sentence about an outer call.
+fn lhs_error_frame(
+    sm: &mut ScopeM<'_>,
+    unrecorded_at: u32,
+    top: &CQName,
+    lhs: &c::Pattern,
+    e: ScopeError,
+) -> ScopeError {
+    if sm.error_call.is_none() && sm.unrecorded_frames == unrecorded_at {
+        sm.error_call = Some(crate::scope::monad::ScopeCall::LHS(top.clone(), Box::new(lhs.clone())));
+    }
+    e
 }
 
 /// The `ScopeCheckDeclaration` frame for `d`: `notSoNiceDeclarations d`.

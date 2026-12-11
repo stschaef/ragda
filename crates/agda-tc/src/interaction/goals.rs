@@ -1535,7 +1535,28 @@ pub fn render_unsolved_constraints(
     let mut docs: Vec<Doc> = Vec::new();
     for &c in &interesting {
         let pids = strip_pids(st, &interesting, c);
-        docs.push(constraint_doc(st, c, ConstraintStyle::Warning, None, &pids, opts, ps, &iis)?);
+        // The name a bound variable is printed with depends on which names
+        // `stConcreteNames` already holds for the context's variables
+        // (`chooseName` avoids only their *picked* names,
+        // `AbstractToConcrete.hs:431-475`), and upstream has picked whatever
+        // its earlier printing picked, which this port does not reproduce
+        // print for print.  A binder named like a context variable that has
+        // no picked name yet is printed as upstream would only if nothing
+        // had printed that variable before (`test/Fail/Issue3882`: `λ x → p
+        // x .fst` where agda, having named the context's `x`, prints `λ x₁
+        // → …`): refused when that variable is then printed after all, so
+        // that its name was there to be picked.
+        crate::interaction::abs_to_con::take_unpicked_clash();
+        let d = constraint_doc(st, c, ConstraintStyle::Warning, None, &pids, opts, ps, &iis)?;
+        let clashes = crate::interaction::abs_to_con::take_unpicked_clash();
+        if clashes.iter().any(|z| ps.concrete_names.get(z).is_some_and(|ys| !ys.is_empty())) {
+            return Err(ni(
+                "printing an unsolved constraint with a binder named like a context \
+                 variable whose concrete name earlier printing would have picked \
+                 (stConcreteNames)",
+            ));
+        }
+        docs.push(d);
     }
     if docs.is_empty() {
         let d = fsep(pwords("Unsolved constraints"));

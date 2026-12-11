@@ -2299,10 +2299,14 @@ impl<S: TokenSource> Parser<S> {
     fn domain_free_binding(&mut self, ru: bool) -> ParseResult<List1<NamedArg<Binder>>> {
         match self.binder_item(ru)? {
             BinderItem::Free(bs) => Ok(bs),
-            BinderItem::Exprs(_) | BinderItem::Absurd(_) => {
+            BinderItem::Exprs(_) => {
                 self.fail("expected sequence of bound identifiers, not absurd pattern")
             }
-            BinderItem::Typed(_) => self.fail_unexpected(),
+            // `DomainFreeBindingAbsurd` has no production for an empty
+            // `()`/`{}`/`{{}}` (`'(' Application ')'` needs an application,
+            // `CommaBIdAndAbsurds` a binder): Happy's own error at the
+            // closing bracket, not the `Right` arm's message.
+            BinderItem::Absurd(_) | BinderItem::Typed(_) => self.fail_unexpected(),
         }
     }
 
@@ -2339,9 +2343,11 @@ impl<S: TokenSource> Parser<S> {
                     );
                 }
                 BinderItem::Typed(b) => out.push(LamBinding::DomainFull(Box::new(b))),
-                BinderItem::Absurd(_) | BinderItem::Exprs(_) => {
+                BinderItem::Exprs(_) => {
                     return self.fail("expected sequence of bound identifiers, not absurd pattern");
                 }
+                // As in `domain_free_binding`: no production, Happy's error.
+                BinderItem::Absurd(_) => return self.fail_unexpected(),
             }
         }
         Ok(out)
