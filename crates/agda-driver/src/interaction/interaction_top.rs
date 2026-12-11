@@ -1070,7 +1070,11 @@ impl Session {
         &self,
         path: &std::path::Path,
     ) -> std::io::Result<Option<HighlightingInfo>> {
-        let source = std::fs::read_to_string(path)?;
+        // `Pa.readFilePM` is `readTextFile`: a BOM is stripped and line
+        // endings are converted, so token ranges match the parsed text's.
+        let source = agda_utils::utf8::decode_text(&std::fs::read(path)?).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "not UTF-8")
+        })?;
         Ok(self.generate_token_info_from_source(&path.to_string_lossy(), &source))
     }
 
@@ -1264,7 +1268,10 @@ impl Session {
         let unsolved = log.unsolved.clone();
         let error_range = log.error_range.clone();
         let path = std::path::PathBuf::from(file);
-        let source = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        // Read as `readTextFile` reads it (BOM stripped, line endings
+        // converted), as the parser did.
+        let source = agda_utils::utf8::decode_text(&std::fs::read(&path).map_err(|e| e.to_string())?)
+            .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
         // `generateTokenInfoFromSource`.  A file that does not lex cannot
         // have been loaded, so `None` here is not a case to answer.
         let Some(file_tokens) = self.generate_token_info_from_source(&path.to_string_lossy(), &source)

@@ -1495,8 +1495,9 @@ fn load_syntax_info(
     if refused {
         return None;
     }
-    // Read as the session reads it for the token highlighting it prints.
-    let text = std::fs::read_to_string(input).ok()?;
+    // Read as the session reads it for the token highlighting it prints:
+    // `readTextFile`, so a BOM is stripped and line endings are converted.
+    let text = agda_utils::utf8::decode_text(&std::fs::read(input).ok()?)?;
     let tokens = agda_driver::interaction::interaction_top::generate_token_info_from_source(
         inv.agda.md_only_agda_blocks,
         &input.to_string_lossy(),

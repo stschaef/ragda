@@ -45,8 +45,9 @@
 //! order upstream's `<>` produces them — the order matters, because the
 //! `RangeMap` merge that consumes them keeps the *left* definition site.
 //!
-//! `defSiteAnchor` is left `None`: only the HTML backend reads it, and the
-//! Emacs and JSON encoders print neither it nor `defSiteHere`.
+//! `defSiteAnchor` is computed as in `hiliteCName`; only the HTML backend
+//! reads it, and the Emacs and JSON encoders print neither it nor
+//! `defSiteHere`.
 
 use agda_syntax::abstract_syntax::name::{
     AmbiguousQName, IsProjP, KindOfName, ModuleName, Name, QName,
@@ -715,6 +716,15 @@ impl<'t, 'a> Hiliter<'t, 'a> {
         }
     }
 
+    /// Is `x` declared in the loaded file: does its module name start with
+    /// the file's top-level module name?
+    fn in_top_module(&self, x: &QName) -> bool {
+        let top = self.top.to_dotted_string();
+        let m: Vec<String> = x.module_name.to_list().iter().map(|n| n.concrete.to_string()).collect();
+        let m = m.join(".");
+        m == top || m.strip_prefix(top.as_str()).is_some_and(|r| r.starts_with('.'))
+    }
+
     /// `nameKinds hlLevel decl` applied to a name (`Generate.hs:275`).
     fn kind_of(&mut self, q: &QName) -> Option<NameKind> {
         let mut ks: Vec<NameKind> = Vec::new();
@@ -1006,20 +1016,37 @@ impl<'t, 'a> Hiliter<'t, 'a> {
             I::Resolved(r) => match r {
                 ResolvedName::VarName { var, .. } => self.hilite_bound(var),
                 ResolvedName::DefinedName(_, x, _) => self.hilite_qname(None, &x.name),
+                // `FieldName xs -> hiliteProjection $ A.ambigName xs`.  An
+                // ambiguous name here is highlighted as upstream does: every
+                // candidate with the one kind, and a definition site only if
+                // they all share it.  No pragma stores a disambiguation.
                 ResolvedName::FieldName(xs) => {
                     let amb = AmbiguousQName::ambig_name(xs.clone());
-                    if amb.is_ambiguous() {
-                        return self.refuse("an ambiguous field name in a pragma");
-                    }
                     self.hilite_ambiguous(Some(NameKind::Field), &amb)
                 }
+                // `ConstructorName i xs -> hiliteAmbiguousQName k $ A.ambigName
+                // xs where k = kindOfNameToNameKind <$> exactConName i`.
                 ResolvedName::ConstructorName(is, xs) => {
                     let amb = AmbiguousQName::ambig_name(xs.clone());
-                    if amb.is_ambiguous() {
-                        return self.refuse("an ambiguous constructor name in a pragma");
-                    }
                     let k = agda_syntax::scope::base::exact_con_name(is.iter().copied())
                         .map(kind_of_name_to_name_kind);
+                    if k.is_none() && amb.is_ambiguous() {
+                        // Then upstream takes the kind of the *first*
+                        // candidate (`listToMaybe`), and that order is the
+                        // scope's.  Refuse unless every candidate's kind
+                        // agrees, so that the order cannot matter.
+                        let mut kinds = Vec::new();
+                        for q in amb.get_ambiguous().iter() {
+                            if let Some(kq) = self.kind_of(q) {
+                                kinds.push(kq);
+                            }
+                        }
+                        if kinds.windows(2).any(|w| w[0] != w[1]) {
+                            return self.refuse(
+                                "an ambiguous constructor name of mixed kinds in a pragma",
+                            );
+                        }
+                    }
                     self.hilite_ambiguous(k, &amb)
                 }
                 ResolvedName::PatternSynResName(xs) => {
@@ -1196,7 +1223,13 @@ impl<'t, 'a> Hiliter<'t, 'a> {
                 I::QName(&b.2, Some(kind_of_name_to_name_kind(b.1)))
             ]),
             a::Pragma::CompilePragma(b) => push_all!(st, [kw(b.0.range.clone()), I::QName(&b.1, None)]),
-            a::Pragma::ForeignPragma(b) => st.push(kw(b.0.range.clone())),
+            // Upstream master's `A.ForeignPragma b _foreign -> singleAspect
+            // Keyword b` arrived with the fix for #8647 (26576a81ea), which
+            // the 2.9.0 release does not contain: there a FOREIGN pragma
+            // never reaches abstract syntax, so its backend name keeps only
+            // the lexer's `Pragma` aspect.  The `agda` 2.9.0 binary is the
+            // reference, so nothing is highlighted here.
+            a::Pragma::ForeignPragma(_) => {}
             a::Pragma::RewritePragma(b) => {
                 for q in b.1.iter().rev() {
                     st.push(I::QName(q, None));
@@ -1590,7 +1623,21 @@ impl<'t, 'a> Hiliter<'t, 'a> {
         } else {
             Range::None
         };
-        let bs = x.name.binding_site.clone();
+        let mut bs = x.name.binding_site.clone();
+        if include && bs.is_none() && !self.in_top_module(x) {
+            // A name of another file read back from an interface's
+            // signature: upstream serialises its binding site
+            // (`SerialisedRange`), this port's term tables do not
+            // (`serialise::tables`).  The scope tables do, and the scope
+            // holds the same `A.Name` (same `NameId`), so the site is read
+            // from there.  A name in no scope is refused.
+            match imported_binding_site(self.tc, x.name.id) {
+                Some(r) => bs = r,
+                None => {
+                    return self.refuse("a name of another module whose binding site is in no scope");
+                }
+            }
+        }
         self.hilite_cname(&quals, &x.name.concrete, &fr, if include { Some(&bs) } else { None }, &asp);
         // `notationFile`.
         let notation = &fix.notation;
@@ -1689,6 +1736,46 @@ impl<'t, 'a> Hiliter<'t, 'a> {
         }
         self.emit(rs, Aspects { definition_site: site, ..aspects });
     }
+}
+
+thread_local! {
+    /// The binding sites of every name in the last whole scope asked about,
+    /// keyed by `NameId`, with that scope (kept alive, so the pointer
+    /// comparison cannot be fooled by reuse).
+    static SCOPE_SITES: std::cell::RefCell<
+        Option<(
+            std::rc::Rc<agda_syntax::scope::base::ScopeInfo>,
+            std::rc::Rc<std::collections::HashMap<agda_syntax::common::NameId, Range>>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// The binding site the installed scope records for the name `id`: every
+/// module's scope (`scopeModules`, the imported ones included), every name
+/// space.  `None` if no scope is installed or no scope names it.
+fn imported_binding_site(tc: &Tc<'_>, id: agda_syntax::common::NameId) -> Option<Range> {
+    let scope = tc.st.whole_scope()?;
+    SCOPE_SITES.with(|c| {
+        let mut c = c.borrow_mut();
+        let fresh = !matches!(&*c, Some((s, _)) if std::rc::Rc::ptr_eq(s, &scope));
+        if fresh {
+            let mut m = std::collections::HashMap::new();
+            for s in scope.modules.values() {
+                for ns in s.name_spaces.iter() {
+                    for xs in ns.names.values() {
+                        for an in xs.iter() {
+                            let n = &an.name.name;
+                            if !n.binding_site.is_none() {
+                                m.entry(n.id).or_insert_with(|| n.binding_site.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            *c = Some((scope, std::rc::Rc::new(m)));
+        }
+        c.as_ref().and_then(|(_, m)| m.get(&id).cloned())
+    })
 }
 
 /// `rangeFileName`: the module a range file holds, by its registered name or
