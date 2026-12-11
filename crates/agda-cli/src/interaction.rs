@@ -404,6 +404,95 @@ impl PipelineLoader {
         StoredHighlighting::Visited(r)
     }
 
+    /// `getInterface`'s `getStoredInterface` for the main module
+    /// (`Imports.hs:851`): the module's interface is current, so the load is
+    /// `loadDecodedModule` (reporting `iWarnings` when the interface is read
+    /// from its file) and `highlightFromInterface i sf` (`Imports.hs:1170`),
+    /// not a check.  Reached when the module's import image is current and
+    /// no answer of an interaction load records its `iHighlighting`
+    /// ([`crate::pipeline::take_needs_answer`]): typically a module the
+    /// session checked as an import, then loaded itself.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream every interface records `iHighlighting` and `iWarnings`, an
+    /// import's as the main module's.  Here only the answer an interaction
+    /// load writes for its main module records them, so the module is
+    /// checked once, as the main module of a load with these options and
+    /// highlighting on, and nothing it prints or leaves is kept: that check
+    /// writes the answer, and the load is then answered from it as upstream
+    /// answers it from the interface (`crate::pipeline::replayed_interface`),
+    /// the loaded-file cache untouched (upstream never reaches
+    /// `createInterface`).  What the session held decoded before the check
+    /// is put back, for the reports the answer prints.  The answer is kept
+    /// for the load whatever the interface flags say (upstream's decoded
+    /// interface answers under `--ignore-interfaces` too), and written when
+    /// they allow it.  A load whose answer cannot be had that way (the check
+    /// did not certify, or its answer records no `iHighlighting`) refuses.
+    #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+    fn answer_from_import_image(&mut self, inv: &Invocation, reset_libraries: &dyn Fn()) -> Outcome {
+        let refuse = |why: &str| Outcome::Unsupported {
+            stage: crate::pipeline::Stage::TypeCheck,
+            detail: format!(
+                "the module's interface answers this load (getStoredInterface, highlightFromInterface), \
+                 and this port's import image records no iHighlighting: {why}"
+            ),
+        };
+        // The run stopped before it reported anything; a message it did
+        // report may have gone out already.
+        if crate::running_info_len() != 0 {
+            return refuse("the load reported running info before its interface was found current");
+        }
+        let decoded = crate::imports::decoded_snapshot();
+        crate::iface::clear_prepared_answer();
+        let mut check = inv.clone();
+        check.ragda.interaction_no_replay = true;
+        check.ragda.interaction_prepare_answer = true;
+        check.ragda.interaction_highlighting = true;
+        check.ragda.interaction_interactive = false;
+        // Not a load of the session's: no `-j` workers.
+        check.agda.parallel_checking = crate::options::Parallelism::Sequential;
+        crate::pipeline::set_highlight_sink(None);
+        reset_libraries();
+        // Not this load's check: nothing of it is traced either.
+        let out = crate::without_trace(|| crate::pipeline::run(&check));
+        let _ = crate::take_running_info();
+        let _ = crate::typecheck::take_highlighting();
+        let _ = crate::warnings::take_interaction_warnings();
+        let _ = crate::warnings::take_module_report();
+        let _ = crate::imports::take_report_events();
+        let _ = crate::pipeline::take_scope_error_range();
+        let _ = crate::pipeline::take_scope_failure_highlighting();
+        let _ = crate::pipeline::take_interaction_error_warnings();
+        let _ = crate::pipeline::take_load_pragma_status();
+        let _ = crate::pipeline::take_load_files();
+        let _ = crate::pipeline::take_main_visit();
+        let _ = crate::pipeline::take_loaded_on_success();
+        let _ = crate::pipeline::take_replayed();
+        let _ = crate::pipeline::take_needs_answer();
+        #[cfg(feature = "pragma-options")]
+        crate::chase::reset_for_load();
+        crate::imports::restore_decoded(decoded);
+        // Upstream checked nothing: no import's `createInterfaceIsolated`
+        // emptied the loaded-file cache's log.
+        let _ = crate::take_import_checked();
+        match out {
+            Outcome::Ok { .. } => {
+                reset_libraries();
+                let mut again = inv.clone();
+                again.ragda.interaction_require_replay = true;
+                let out = crate::pipeline::run(&again);
+                crate::iface::clear_prepared_answer();
+                out
+            }
+            Outcome::Goals(_) => refuse("checking the module left goals open"),
+            Outcome::Failed { .. } => refuse("checking the module failed"),
+            Outcome::Unsupported { stage, detail } => {
+                refuse(&format!("checking the module: {}: {detail}", stage.name()))
+            }
+        }
+    }
+
     #[cfg(not(all(feature = "scope", feature = "typecheck", feature = "warnings")))]
     fn import_highlighting(&mut self, _file: &str, _text_hash: u64) -> StoredHighlighting {
         StoredHighlighting::Unknown("this build cannot load an import again".to_owned())
@@ -556,6 +645,7 @@ impl FileLoader for PipelineLoader {
         inv.ragda.interaction_load = true;
         inv.ragda.interaction_highlighting = self.highlighting;
         inv.ragda.interaction_interactive = self.highlighting && self.interactive;
+        inv.ragda.interaction_probe_import_image = true;
         // `-j`: the load's options say whether (`wantsParallelChecking`),
         // the process's how many at once.
         inv.ragda.process_parallelism = Some(self.base.agda.parallel_checking);
@@ -568,11 +658,12 @@ impl FileLoader for PipelineLoader {
         // library files after it ([`PipelineLoader::invocation`] read them
         // before).  `crate::pipeline::library_warnings` sorts them out.
         #[cfg(feature = "libraries")]
-        {
+        let library_warnings = {
             let set = crate::libraries::take_library_warnings();
             crate::libraries::clear_lib_cache();
-            crate::libraries::restore_library_warnings(set);
-        }
+            crate::libraries::restore_library_warnings(set.clone());
+            set
+        };
         // Nothing an earlier load left unreported belongs to this one, nor
         // any highlighting an earlier load logged and left untaken.
         let _ = crate::take_running_info();
@@ -605,6 +696,30 @@ impl FileLoader for PipelineLoader {
                 || crate::pipeline::run(&inv),
             ),
             None => crate::pipeline::run(&inv),
+        };
+        #[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings"))]
+        let outcome = if let Some(loaded) = crate::pipeline::take_needs_answer() {
+            // Each run starts from the library state this load started from.
+            let reset_libraries = move || {
+                #[cfg(feature = "libraries")]
+                {
+                    let _ = crate::libraries::take_library_warnings();
+                    crate::libraries::clear_lib_cache();
+                    crate::libraries::restore_library_warnings(library_warnings.clone());
+                }
+            };
+            let out = self.answer_from_import_image(&inv, &reset_libraries);
+            // A refusal: upstream's load never reached `createInterface`, so
+            // the loaded-file cache stays as it was, and it left the module
+            // and its cone decoded (`storeDecodedModule`): a later load
+            // reports none of them again.
+            if matches!(out, Outcome::Unsupported { .. }) {
+                self.stopped_before_checking = true;
+                crate::imports::restore_decoded(loaded);
+            }
+            out
+        } else {
+            outcome
         };
         // The persistent state keeps them, whether the load succeeds or not.
         if crate::pipeline::includes_set() {
@@ -749,7 +864,12 @@ impl FileLoader for PipelineLoader {
                     // Read from its interface file, unless the session holds
                     // it decoded already.
                     let report = crate::warnings::take_module_report();
-                    if self.decoded.insert((main_key.clone(), r.text_hash)) {
+                    // Decoded already: a main module of an earlier load, or
+                    // an import the session checked or loaded
+                    // (`getDecodedModule`, `Imports.hs:1066`).
+                    let held = crate::imports::decoded_source(&main_key, r.text_hash);
+                    let first = self.decoded.insert((main_key.clone(), r.text_hash));
+                    if first && !held {
                         // `loadDecodedModule` then reaches each import,
                         // which reports as it is read unless the session
                         // holds it decoded: after this module's report.

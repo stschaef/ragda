@@ -614,6 +614,8 @@ pub fn run(inv: &Invocation) -> Outcome {
     let _ = crate::typecheck::take_highlighting();
     #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
     let _ = take_replayed();
+    #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
+    let _ = take_needs_answer();
 
     // Nothing about reading a file depends on an option, but an alternate main
     // mode does; `main` catches those first, and this is the backstop.
@@ -975,6 +977,41 @@ pub fn run(inv: &Invocation) -> Outcome {
                     replayed_interface(inv, abs.as_path(), &module, &contents, &tc_options, &importer_options)
                 {
                     return o;
+                }
+                if inv.ragda.interaction_require_replay {
+                    return Outcome::unsupported(
+                        Stage::TypeCheck,
+                        "the module's interface answers this load (getStoredInterface), and checking the \
+                         module computed no answer that records what loading it from its interface prints \
+                         (iHighlighting, iWarnings)",
+                    );
+                }
+                // `getInterface`'s `getStoredInterface` (`Imports.hs:851`)
+                // for the main module: a module the session checked as an
+                // import, or whose interface an importer would load now, is
+                // answered from its interface (`loadDecodedModule`,
+                // `highlightFromInterface`), not checked.  This port's import
+                // image records no `iHighlighting`; the loader computes it
+                // ([`take_needs_answer`]).
+                #[cfg(feature = "pragma-options")]
+                if inv.ragda.interaction_probe_import_image {
+                    let decoded = crate::imports::decoded_snapshot();
+                    let mut c = cmdline.clone();
+                    c.agda.include_paths = inv.agda.include_paths.clone();
+                    // A probe: what it loads is not this load's to trace.
+                    let current = crate::without_trace(|| {
+                        main_import_image_current(inv, &c, abs.as_path(), &module, &importer_options)
+                    });
+                    // The probe loaded the cone as an importer would, and
+                    // recorded it decoded; what the session held before it
+                    // decides what the load reports.
+                    let probed = crate::imports::decoded_snapshot();
+                    crate::imports::restore_decoded(decoded);
+                    if current {
+                        crate::trace(inv, "import.iface: the import image of the module is current");
+                        NEEDS_ANSWER.with(|n| *n.borrow_mut() = Some(probed));
+                        return Outcome::Ok { stdout: String::new() };
+                    }
                 }
             }
             // `typeCheckMain`'s `chaseModule` (`Imports.hs:712`): under `-j`,
@@ -2036,6 +2073,30 @@ fn own_import_image(
     imports.probe_image(&dotted, input)
 }
 
+/// `getStoredInterface` for the main module of an interaction load
+/// (`Imports.hs:851`): whether the module's import image is one an importer
+/// of it would load now, as [`own_import_image`] asks it.
+#[cfg(all(feature = "scope", feature = "typecheck", feature = "warnings", feature = "pragma-options"))]
+fn main_import_image_current(
+    inv: &Invocation,
+    cmdline: &Invocation,
+    input: &std::path::Path,
+    m: &ParsedModule,
+    importer_options: &ImporterOptions,
+) -> bool {
+    use agda_syntax::concrete::name::IsNoName;
+    let dotted = if m.name.is_no_name() { root_name_module(input) } else { m.name.to_string() };
+    let mut imports = crate::imports::FileImports::certifying(
+        &inv.agda.include_paths,
+        input,
+        &m.name,
+        cmdline,
+        importer_options.clone(),
+    );
+    imports.import_primitive_modules(importer_options.opt_load_primitives(), primitive_module_kind(input));
+    imports.probe_own_image(&dotted, input).is_some()
+}
+
 /// What an interaction load answered from the module's interface leaves for
 /// the interaction loader ([`take_replayed`]).
 #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
@@ -2077,6 +2138,25 @@ pub fn replayed_pending() -> bool {
 #[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
 pub fn take_replayed() -> Option<ReplayedLoad> {
     REPLAYED.with(|r| r.borrow_mut().take())
+}
+
+#[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
+thread_local! {
+    /// The last [`run`], an interaction load, stopped where upstream's
+    /// `getStoredInterface` answers the main module from its interface: the
+    /// module's import image is current, and no answer records its
+    /// `iHighlighting`.  Nothing was checked or reported.  With what the
+    /// session holds decoded once the interface is loaded (the module and
+    /// its cone, `storeDecodedModule`).
+    static NEEDS_ANSWER: std::cell::RefCell<Option<crate::imports::DecodedSnapshot>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the last [`run`] stopped for want of an answer to replay
+/// ([`NEEDS_ANSWER`]), with what loading the interface decodes; clears it.
+#[cfg(all(feature = "typecheck", feature = "warnings", feature = "scope"))]
+pub fn take_needs_answer() -> Option<crate::imports::DecodedSnapshot> {
+    NEEDS_ANSWER.with(|n| n.borrow_mut().take())
 }
 
 /// `getStoredInterface` for the main module of an interaction load

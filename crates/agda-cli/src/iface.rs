@@ -742,11 +742,20 @@ pub fn load(
     source: &str,
     opts: &crate::pipeline::TcOptions,
 ) -> Result<Loaded, Stale> {
-    if !Policy::read(inv).reads_module(input) {
+    let path = path_for(input);
+    // The answer a check computed for this load (`PREPARED_ANSWER`): upstream
+    // answers it from the module's decoded interface, which the ignore
+    // flags do not stop (`getStoredInterface`, `Imports.hs:1069`).  Every
+    // test below applies to it as to a file.
+    let prepared = if inv.ragda.interaction_require_replay {
+        PREPARED_ANSWER.with(|p| p.borrow_mut().take()).filter(|(p, _)| *p == path).map(|(_, b)| b)
+    } else {
+        None
+    };
+    if prepared.is_none() && !Policy::read(inv).reads_module(input) {
         return Err(Stale::Ignored);
     }
-    let path = path_for(input);
-    if !path.is_file() {
+    if prepared.is_none() && !path.is_file() {
         return Err(Stale::Absent);
     }
 
@@ -765,14 +774,18 @@ pub fn load(
     // anything, because these sixteen bytes carry no checksum, and the full
     // read below re-reads and re-checks them.
     let source_hash = hash_text(source);
-    match driver::probe(&path) {
-        Err(e) => return Err(Stale::Unusable(e.to_string())),
-        Ok(None) => return Err(Stale::Unusable("shorter than the prefix".to_owned())),
-        Ok(Some((sh, _fh))) if sh != source_hash => return Err(Stale::SourceChanged),
-        Ok(Some(_)) => {}
-    }
-
-    let bytes = std::fs::read(&path).map_err(|e| Stale::Unusable(e.to_string()))?;
+    let bytes = match prepared {
+        Some(b) => b,
+        None => {
+            match driver::probe(&path) {
+                Err(e) => return Err(Stale::Unusable(e.to_string())),
+                Ok(None) => return Err(Stale::Unusable("shorter than the prefix".to_owned())),
+                Ok(Some((sh, _fh))) if sh != source_hash => return Err(Stale::SourceChanged),
+                Ok(Some(_)) => {}
+            }
+            std::fs::read(&path).map_err(|e| Stale::Unusable(e.to_string()))?
+        }
+    };
 
     // 2, 3, 4, 5, 6, 7, 8: the cheap half, off the prefix and two small sections. No
     // checksum is verified here, which is why nothing believed on the strength
@@ -955,7 +968,8 @@ pub fn write(
     // a later load of the session that imports it does not check it again
     // (`test/interaction/Issue4959`).
     let to_disk = policy.writes();
-    if !(to_disk || policy.writes_decoded(inv)) {
+    let prepare = inv.ragda.interaction_prepare_answer;
+    if !(to_disk || policy.writes_decoded(inv) || prepare) {
         return Err("not writing interfaces".to_owned());
     }
     let path = path_for(input);
@@ -988,47 +1002,49 @@ pub fn write(
     // over one that is still valid (see [`import_path_for`]): another run may
     // have checked this module as its import already, and images above it
     // record that image's identity.
-    if let Some(deps) = &deps {
+    // The answer of a module whose import image is current, which is left
+    // as it is (`crate::interaction::PipelineLoader::answer_from_import_image`).
+    if let (true, Some(deps)) = (!prepare, &deps) {
         let ipath = import_path_for(input, options_hash);
         let writing = driver::Writing {
-            module,
-            source_hash,
-            imported: &[],
-            unresolved: &[],
-            options_hash,
-            certificate: Some(IMPORT_CERTIFICATE),
-            warnings: "",
-            defs: &defs,
-            top_level: false,
-            deps: Some(deps.clone()),
-            scope,
-            builtins,
-            sections,
-            cc,
-            report: &records.import_report,
-            highlighting: &[],
+        module,
+        source_hash,
+        imported: &[],
+        unresolved: &[],
+        options_hash,
+        certificate: Some(IMPORT_CERTIFICATE),
+        warnings: "",
+        defs: &defs,
+        top_level: false,
+        deps: Some(deps.clone()),
+        scope,
+        builtins,
+        sections,
+        cc,
+        report: &records.import_report,
+        highlighting: &[],
         };
         if !to_disk {
-            let (bytes, written) =
-                driver::encode_interface(&state.state, &writing).map_err(|e| e.to_string())?;
-            store_session_image(ipath, bytes);
-            return Ok(written);
+        let (bytes, written) =
+            driver::encode_interface(&state.state, &writing).map_err(|e| e.to_string())?;
+        store_session_image(ipath, bytes);
+        return Ok(written);
         }
         let id = match current_import_image(&ipath, source_hash, options_hash, deps) {
-            Some(id) => Some(id),
-            None => {
-                let w = driver::write_interface(&ipath, &state.state, &writing).map_err(|e| e.to_string())?;
-                w.importable.then_some(w.image_id)
-            }
+        Some(id) => Some(id),
+        None => {
+            let w = driver::write_interface(&ipath, &state.state, &writing).map_err(|e| e.to_string())?;
+            w.importable.then_some(w.image_id)
+        }
         };
         // A `-j` worker checks its module in the import role: the import
         // image is the whole of what it hands over (`crate::chase`).
         #[cfg(all(feature = "scope", feature = "pragma-options"))]
         if crate::chase::is_worker() {
-            if let Some(id) = id {
-                crate::chase::set_worker_image(id);
-            }
-            return Err("a -j worker writes its module's import image only".to_owned());
+        if let Some(id) = id {
+            crate::chase::set_worker_image(id);
+        }
+        return Err("a -j worker writes its module's import image only".to_owned());
         }
         let _ = id;
     }
@@ -1036,32 +1052,55 @@ pub fn write(
     if crate::chase::is_worker() {
         return Err("the module is not importable, and a -j worker writes nothing else".to_owned());
     }
-    if !to_disk {
+    if !to_disk && !prepare {
         return Err("the module is not importable, so the session keeps no image of it".to_owned());
     }
-    driver::write_interface(
-        &path,
-        &state.state,
-        &driver::Writing {
-            module,
-            source_hash,
-            imported: cone,
-            unresolved,
-            options_hash,
-            certificate: Some(certificate_rows),
-            warnings,
-            defs: &defs,
-            top_level: true,
-            deps,
-            scope,
-            builtins,
-            sections,
-            cc,
-            report: &records.answer_report,
-            highlighting: &records.highlighting,
-        },
-    )
-    .map_err(|e| e.to_string())
+    let writing = driver::Writing {
+        module,
+        source_hash,
+        imported: cone,
+        unresolved,
+        options_hash,
+        certificate: Some(certificate_rows),
+        warnings,
+        defs: &defs,
+        top_level: true,
+        deps,
+        scope,
+        builtins,
+        sections,
+        cc,
+        report: &records.answer_report,
+        highlighting: &records.highlighting,
+    };
+    if prepare {
+        // Kept for the load whatever the flags say; on disk too when they
+        // allow it, for the loads after it.
+        let (written, bytes) = if to_disk {
+            driver::write_interface_unless_keeping_bytes(&path, &state.state, &writing, &|_| false)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "nothing was written".to_owned())?
+        } else {
+            let (bytes, written) = driver::encode_interface(&state.state, &writing).map_err(|e| e.to_string())?;
+            (written, bytes)
+        };
+        PREPARED_ANSWER.with(|p| *p.borrow_mut() = Some((path, bytes)));
+        return Ok(written);
+    }
+    driver::write_interface(&path, &state.state, &writing).map_err(|e| e.to_string())
+}
+
+thread_local! {
+    /// The answer the last check with
+    /// `RagdaOptions::interaction_prepare_answer` computed, by file: what
+    /// the load that asked for it is answered from ([`load`]).
+    static PREPARED_ANSWER: std::cell::RefCell<Option<(PathBuf, Vec<u8>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Forget [`PREPARED_ANSWER`].
+pub fn clear_prepared_answer() {
+    PREPARED_ANSWER.with(|p| *p.borrow_mut() = None);
 }
 
 /// The identity of the file at `path`, if it is an import image an importing

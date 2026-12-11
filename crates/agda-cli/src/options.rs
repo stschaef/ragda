@@ -437,6 +437,22 @@ pub struct RagdaOptions {
     /// answered from the interface needs is the check's.  Not a
     /// command-line flag.
     pub interaction_no_replay: bool,
+    /// Set by the interaction loader for a load that upstream answers from
+    /// the module's interface, once a check of the module has written the
+    /// answer that records what that prints
+    /// (`crate::interaction::PipelineLoader::answer_from_import_image`): the
+    /// load is answered from it, or refused.  Not a command-line flag.
+    pub interaction_require_replay: bool,
+    /// Set by the interaction loader for a session's `Cmd_load`: a module
+    /// with no answer to replay whose import image is current stops before
+    /// its check (`crate::pipeline::take_needs_answer`).  Not a
+    /// command-line flag.
+    pub interaction_probe_import_image: bool,
+    /// Set by the interaction loader for the check that computes that
+    /// answer: the answer is kept for the load ([`crate::iface::write`]),
+    /// whether or not interfaces may be written, and the module's import
+    /// image, current, is left as it is.  Not a command-line flag.
+    pub interaction_prepare_answer: bool,
     /// Set by the interaction loader: the process command line's
     /// `optParallelChecking`, which fixed the number of capabilities at
     /// startup (`setNumCapabilities`, `Main.hs:329`), whatever `-j` a load's
