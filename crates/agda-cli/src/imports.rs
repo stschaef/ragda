@@ -1131,6 +1131,17 @@ impl FileImports {
         self.probe_image_go(dotted, file)
     }
 
+    /// [`Self::probe_image`] for the module this resolver was made for: its
+    /// own interface, as `getInterface` looks it up for the main module
+    /// (`getStoredInterface`, `Imports.hs:851`), which is not an import of
+    /// itself.
+    pub fn probe_own_image(&mut self, dotted: &str, file: &Path) -> Option<u64> {
+        let root = std::mem::take(&mut self.root_module);
+        let r = self.probe_image_go(dotted, file);
+        self.root_module = root;
+        r
+    }
+
     /// Load the module `dotted` as an import of nothing: what a `-j`
     /// worker's session (`crate::chase`) asks for each module it is given,
     /// the way this resolver's run asks for every module of its cone.  Its
@@ -4095,6 +4106,28 @@ pub fn decoded_sources() -> std::collections::HashSet<(PathBuf, u64)> {
 /// with `hashText` `text_hash`, decoded.
 pub fn decoded_in(set: &std::collections::HashSet<(PathBuf, u64)>, path: &Path, text_hash: u64) -> bool {
     !set.is_empty() && set.contains(&(source_key(path), text_hash))
+}
+
+/// What the session holds decoded ([`DECODED_MODULES`],
+/// [`DECODED_SOURCES`]), for [`restore_decoded`].
+pub struct DecodedSnapshot {
+    modules: std::collections::HashMap<PathBuf, u64>,
+    sources: std::collections::HashSet<(PathBuf, u64)>,
+}
+
+/// The session's decoded modules now.
+pub fn decoded_snapshot() -> DecodedSnapshot {
+    DecodedSnapshot {
+        modules: DECODED_MODULES.with(|d| d.borrow().clone()),
+        sources: DECODED_SOURCES.with(|d| d.borrow().clone()),
+    }
+}
+
+/// Put back what [`decoded_snapshot`] took: a probe or check this port runs
+/// where upstream runs none decoded nothing.
+pub fn restore_decoded(s: DecodedSnapshot) {
+    DECODED_MODULES.with(|d| *d.borrow_mut() = s.modules);
+    DECODED_SOURCES.with(|d| *d.borrow_mut() = s.sources);
 }
 
 /// `storeDecodedModule`, as [`DECODED_SOURCES`] records it.
