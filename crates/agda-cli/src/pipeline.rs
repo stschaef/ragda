@@ -2876,7 +2876,7 @@ fn whole_scopes(
 
 /// The tags whose body `agda_tc::error_pretty` renders.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply"];
+pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply", "SplitError.UnificationStuck", "InstanceNoCandidate"];
 
 /// Fill in the body of a type error, if `agda_tc::error_pretty` can render
 /// it: `prettyError`'s `prettyTCM e` and `prettyTCM (envCall)` under the

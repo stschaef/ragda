@@ -1599,6 +1599,12 @@ impl<'n> AbsToCon<'n> {
         Ok(Arg::new(np.info.clone(), Named::new(np.thing.name.clone(), p)))
     }
 
+    /// `toConcrete` of a pattern at the current precedence, with no binding
+    /// pass: `prettyA p` (`Pretty/Call.hs:63`'s `CheckPattern`).
+    pub fn pattern_at_scope(&mut self, p: &a::Pattern) -> TCM<c::Pattern> {
+        self.pattern(p)
+    }
+
     /// `instance ToConcrete A.Pattern`'s `toConcrete`, after the binding
     /// passes.
     fn pattern(&mut self, p: &a::Pattern) -> TCM<c::Pattern> {
