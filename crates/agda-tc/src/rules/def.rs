@@ -1518,7 +1518,7 @@ pub(crate) fn check_fun_def_s(
     let rid = tc.st.side.intern_range(r.clone());
     let saved = tc.st.fun_def_call.replace((qid, rid));
     let res = crate::rules::term::hl_call_at(tc, || r.clone(), |tc| {
-        crate::error_pretty::opaque_call_ranged(tc, "CheckFunDefCall", ir, |tc| {
+        crate::error_pretty::fun_def_call_ranged(tc, qid, ir, |tc| {
             check_fun_def_s_(tc, i, name, qid, cxt, t, modality, with_sub, cs)
         })
     });

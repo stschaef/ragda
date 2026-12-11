@@ -406,7 +406,7 @@ pub fn compute_neighbourhood(
     let ng = gamma.len() as u32;
 
     // The constructor's own indices.
-    let cixs: Vec<TermId> = {
+    let cixs: Vec<(ArgInfo, TermId)> = {
         let g = gamma.clone();
         let bt = tc.add_context_tele(&d1, |tc| {
             tc.add_context_tele(&g, |tc| crate::reduce::whnf(tc, ctarget.term))
@@ -428,9 +428,13 @@ pub fn compute_neighbourhood(
         };
         args[pars.len().min(args.len())..]
             .iter()
-            .map(|(_, u)| *u)
-            .collect()
+            .map(|(i, u)| (tc.st.terms.arg_info(*i).clone(), *u))
+            .collect::<Vec<(ArgInfo, TermId)>>()
     };
+    // `conIxs` with their `ArgInfo`s, for the message of a stuck
+    // unification.
+    let cixs_args = cixs;
+    let cixs: Vec<TermId> = cixs_args.iter().map(|(_, u)| *u).collect();
 
     // Δ₁Γ, and the target's indices raised into it.
     let mut delta1_gamma = delta1.clone();
@@ -492,7 +496,44 @@ pub fn compute_neighbourhood(
         // (`Coverage.hs:1057`).  Its one ported consumer is `checkEmptyType`
         // (`crate::empty`), which reads it as `DontKnow`; it recognises the
         // case by this exact reason.  Every other caller refuses on it.
-        UnifyResult::UnificationStuck(..) => Err(TCErr::NotImplemented(CERTIFIED_UNIFICATION_STUCK)),
+        //
+        // `stuck Nothing errs = throwError $ UnificationStuck Nothing
+        // (conName con) (delta1 `abstract` gamma) conIxs givenIxs errs`: the
+        // payload is kept for printing only while error rendering records,
+        // for `cover`'s `splitError` to attach should this be the error it
+        // raises ([`crate::error_pretty::stash_unification_stuck`]).
+        UnifyResult::UnificationStuck(_, errs) => {
+            let mut stashed = false;
+            if let (Some(errs), true) = (errs, crate::error_pretty::recording(tc)) {
+                // `givenIxs = raise (size gamma) ixs`, with the `ArgInfo`s
+                // of `isDatatype`'s `ixs`: the arguments of the reduced
+                // type of the split variable (`mustAllApplyElims es`).
+                let infos = tc.add_context_tele(&d1, |tc| -> TCM<Option<Vec<ArgInfo>>> {
+                    let b = crate::reduce::whnf(tc, a.term)?;
+                    let head = b.ignore();
+                    let Term::Def(_, es) = tc.st.terms.view(head) else {
+                        return Ok(None);
+                    };
+                    let es: Vec<Elim> = tc.st.terms.elims(Tier::of(head.raw()), es).to_vec();
+                    let Some(args) = crate::conversion::all_apply_elims(&es) else {
+                        return Ok(None);
+                    };
+                    Ok(Some(args.iter().map(|(i, _)| tc.st.terms.arg_info(*i).clone()).collect()))
+                })?;
+                if let Some(infos) = infos.filter(|i| i.len() >= given_ixs.len()) {
+                    let skip = infos.len() - given_ixs.len();
+                    let gixs: Vec<(ArgInfo, TermId)> =
+                        infos.into_iter().skip(skip).zip(given_ixs.iter().copied()).collect();
+                    let name = tc.st.terms.con_head(con).name;
+                    crate::error_pretty::stash_unification_stuck(tc, name, &delta1_gamma, &cixs_args, &gixs, errs);
+                    stashed = true;
+                }
+            }
+            if !stashed {
+                crate::error_pretty::stash_unification_stuck_none(tc);
+            }
+            Err(TCErr::NotImplemented(CERTIFIED_UNIFICATION_STUCK))
+        }
         UnifyResult::Unifies {
             tel: delta1p,
             sigma: rho0,

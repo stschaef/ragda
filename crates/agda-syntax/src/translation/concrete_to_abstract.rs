@@ -1612,6 +1612,10 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
             // (ConcreteToAbstract.hs:999): `localScope` puts the whole scope
             // back, so a `let open M` (and the module a `let open M args`
             // creates) does not outlive the body.
+            // For `ScopeM::let_lhs_error`: the frame is rebuilt from these
+            // only when a binding's left-hand side did not parse.
+            let decls_for_frame = decls.clone();
+            let depth = sm.unrecorded_frames;
             sm.local_scope(|sm| {
                 let bs = match frame {
                     None => to_abstract_let_defs(sm, LetDefOrigin::ExprLetDef, decls.into_vec()),
@@ -1621,7 +1625,31 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
                         sm.current_call = saved;
                         bs
                     }
-                }?;
+                };
+                let bs = match bs {
+                    Ok(bs) => bs,
+                    Err(e) => {
+                        // `parseLHS` in `letToAbstract`, under this `let`'s
+                        // `traceCall (ScopeCheckExpr e)` and no other frame:
+                        // `when scope checking let … in …`.
+                        match sm.let_lhs_error.take() {
+                            Some((e0, msg, at)) if e0 == e && at == depth => {
+                                let ScopeError::OperatorError(pr, oe, None) = e else {
+                                    return Err(e);
+                                };
+                                let e = ScopeError::OperatorError(pr, oe, Some(msg));
+                                let x = c::Expr::Let(
+                                    r.clone(),
+                                    Box::new(c::Let { decls: decls_for_frame, body: Some(body) }),
+                                );
+                                let xr = x.range();
+                                sm.expr_error_frame = Some((e.clone(), Box::new(x), xr));
+                                return Err(e);
+                            }
+                            _ => return Err(e),
+                        }
+                    }
+                };
                 let body = to_abstract_ctx(sm, Precedence::TopCtx, body)?;
                 Ok(match List1::from_vec(bs) {
                     None => body,
@@ -5150,7 +5178,15 @@ fn let_to_abstract(
         &CQName::QName(top.clone()),
         p,
     )
-    .map_err(|e| ScopeError::OperatorError(p_range.clone(), Box::new(e.error), None))?;
+    .map_err(|e| {
+        // The body only goes out with the frame it is printed under: the
+        // enclosing `let` expression's, which its arm attaches
+        // ([`ScopeM::let_lhs_error`]).
+        let body = crate::concrete::operators::render_operator_error(&e);
+        let err = ScopeError::OperatorError(p_range.clone(), Box::new(e.error), None);
+        sm.let_lhs_error = body.map(|b| (err.clone(), b.into(), sm.unrecorded_frames));
+        err
+    })?;
     let (x, args) = match core {
         c::LHSCore::LHSHead(h) => (h.def_name.unqualify(), h.pats),
         // Raised outside `parseLHS`'s `setCurrentRange p`: at `envRange`,
@@ -5269,7 +5305,12 @@ fn scope_check_let_fun_clause(
         // `letToAbstract` of the clause.
         Err(e) => {
             let Some(x) = defined_name(&p0) else {
-                return Err(ScopeError::OperatorError(p0_range, Box::new(e.error), None));
+                // `throwError err`, under the enclosing `let` expression's
+                // frame ([`ScopeM::let_lhs_error`]).
+                let body = crate::concrete::operators::render_operator_error(&e);
+                let err = ScopeError::OperatorError(p0_range, Box::new(e.error), None);
+                sm.let_lhs_error = body.map(|b| (err.clone(), b.into(), sm.unrecorded_frames));
+                return Err(err);
             };
             // "We bind the name here to make sure it's in scope for the LHS
             // (#917).  It's unbound for the RHS in letToAbstract."
@@ -10368,7 +10409,7 @@ mod tests {
                         // was to supply.  That is a property of the harness,
                         // not of this module, so it is counted separately: a
                         // driver with a real resolver would not see it.
-                        ScopeError::NotInScope(..) | ScopeError::NoSuchModule(_)
+                        ScopeError::NotInScope(..) | ScopeError::NoSuchModule(..)
                             if !sm.unresolved_imports.is_empty() =>
                         {
                             blocked_on_imports += 1;

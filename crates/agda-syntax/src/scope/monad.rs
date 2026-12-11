@@ -123,8 +123,9 @@ pub enum ScopeError {
     /// the "did you mean" list reads the scope the error was thrown in
     /// (`TypeError`'s closure).  `None` only where no scope was at hand.
     NotInScope(CQName, Option<Box<str>>),
-    /// `NoSuchModule`.
-    NoSuchModule(CQName),
+    /// `NoSuchModule`, with the hint its message ends in
+    /// ([`no_such_module_hint`]).
+    NoSuchModule(CQName, &'static str),
     /// `InvalidPun`: a hidden-argument pun `{x}` whose `x` resolves to a
     /// constructor or pattern synonym (`ConcreteToAbstract.hs:3833-3872`).
     InvalidPun(ConstructorOrPatternSynonym, CQName),
@@ -635,7 +636,7 @@ impl ScopeError {
     pub fn range(&self) -> Range {
         match self {
             ScopeError::NotInScope(q, _)
-            | ScopeError::NoSuchModule(q)
+            | ScopeError::NoSuchModule(q, _)
             | ScopeError::InvalidPun(_, q)
             | ScopeError::AmbiguousName(q, _)
             | ScopeError::AmbiguousModule(q, _)
@@ -707,7 +708,7 @@ impl ScopeError {
     pub fn name(&self) -> &'static str {
         match self {
             ScopeError::NotInScope(..) => "NotInScope",
-            ScopeError::NoSuchModule(_) => "NoSuchModule",
+            ScopeError::NoSuchModule(..) => "NoSuchModule",
             ScopeError::InvalidPun(k, _) => match k {
                 ConstructorOrPatternSynonym::IsConstructor => "InvalidPun.Constructor",
                 ConstructorOrPatternSynonym::IsPatternSynonym => "InvalidPun.PatternSynonym",
@@ -795,10 +796,18 @@ impl std::fmt::Display for ScopeError {
             // a hint this variant does not carry the data for, or a
             // placeholder.  A wrong body is worse than none.
             //
-            // `NoSuchModule`: "No module x in scope", plus a hint when a data
-            // or record *type* of that name is in scope (`Errors.hs:918-941`),
-            // which this variant cannot tell.
-            ScopeError::NoSuchModule(_) => Ok(()),
+            // `NoSuchModule x` (`Errors.hs:918-941`):
+            //
+            // ```haskell
+            // fsep $ pwords "No module" ++ [pretty x] ++ pwords ("in scope" ++ hint)
+            // ```
+            ScopeError::NoSuchModule(x, hint) => {
+                use crate::common::pretty::{fsep, pwords, render_noted, Pretty};
+                let mut ds = pwords("No module");
+                ds.push(x.pretty());
+                ds.extend(pwords(&format!("in scope{hint}")));
+                f.write_str(&render_noted(&fsep(ds)))
+            }
             // `Errors.hs:1014-1018`.
             ScopeError::InvalidPun(k, x) => write!(f, "A pun must not use the {k} {x}"),
             ScopeError::CopatternHeadNotProjection(_, x) => write!(
@@ -1522,6 +1531,14 @@ pub struct ScopeM<'a> {
     /// expression.  Its innermost frame is not an expression, so no
     /// enclosing expression may claim it.
     pub expr_frame_poison: Option<ScopeError>,
+    /// A `let` binding's left-hand side that does not parse
+    /// (`letToAbstract`'s `parseLHS`, `ConcreteToAbstract.hs:1828`): the
+    /// error as raised (with no body), its rendered body, and
+    /// [`ScopeM::unrecorded_frames`] at the raise.  The `let` expression's
+    /// arm claims it, as the innermost `ScopeCheckExpr` frame, when no
+    /// expression frame was entered in between.  Written on the error path
+    /// only.
+    pub let_lhs_error: Option<(ScopeError, Box<str>, u32)>,
     /// `expectedMName` of `toAbstract (TopLevel src expectedMName ds)`, as
     /// the one thing the top-level check reads from it: its name parts, when
     /// the caller knows them.
@@ -1801,6 +1818,7 @@ impl<'a> ScopeM<'a> {
             expr_error_frame: None,
             record_expr_frames: false,
             expr_frame_poison: None,
+            let_lhs_error: None,
             expected_module_name: None,
             user_warnings: BTreeMap::new(),
             warning_on_import: None,
@@ -2717,11 +2735,37 @@ impl<'a> ScopeM<'a> {
         }
     }
 
+    /// `NoSuchModule x`'s hint (`Errors.hs:934-940`), read in the scope the
+    /// error is raised in:
+    ///
+    /// ```haskell
+    /// runExceptT (tryResolveName (someKindsOfNames [DataName, RecName]) Nothing x) >>= \case
+    ///   Right (DefinedName _ (AbsName y DataName _ _) _) -> return "---but a data type …"
+    ///   Right (DefinedName _ (AbsName y RecName  _ _) _) -> return "---but a record type …"
+    ///   _ -> return ""
+    /// ```
+    pub fn no_such_module_hint(&self, x: &CQName) -> &'static str {
+        use crate::abstract_syntax::name::KindOfName;
+        let kinds = crate::scope::base::KindsOfNames::some([KindOfName::DataName, KindOfName::RecName]);
+        match self.try_resolve_name(kinds, None, x) {
+            Ok(ResolvedName::DefinedName(_, d, _)) => match d.kind {
+                KindOfName::DataName => {
+                    "---but a data type of that name is in scope whose data module is either not defined yet or hidden"
+                }
+                KindOfName::RecName => {
+                    "---but a record type of that name is in scope whose record module is either not defined yet or hidden (note that records defined in a `mutual' block cannot be opened in the same block)"
+                }
+                _ => "",
+            },
+            _ => "",
+        }
+    }
+
     /// `resolveModule`.
     pub fn resolve_module(&mut self, x: &CQName) -> ScopeResult<AbstractModule> {
         let ms: Vec<AbstractModule> = self.scope.scope_lookup(x);
         match ms.split_first() {
-            None => Err(ScopeError::NoSuchModule(x.clone())),
+            None => Err(ScopeError::NoSuchModule(x.clone(), self.no_such_module_hint(x))),
             Some((m, [])) => Ok(AbstractModule {
                 name: m.name.clone().set_range(x.range()),
                 lineage: m.lineage.clone(),
@@ -4437,7 +4481,7 @@ mod tests {
                 &CQName::QName(simple_name("Nope")),
                 &crate::common::default_import_dir(),
             ),
-            Err(ScopeError::NoSuchModule(_))
+            Err(ScopeError::NoSuchModule(..))
         ));
     }
 

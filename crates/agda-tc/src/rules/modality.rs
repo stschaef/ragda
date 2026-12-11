@@ -540,7 +540,8 @@ pub fn check_variable_modality(
 
     // `VariableIsIrrelevant`.
     if !common::usable_relevance(&m.relevance) {
-        return type_error(tc, TypeError::VariableIsIrrelevant(var_name(x)));
+        let site = crate::error_pretty::record_error_site(tc, &[]);
+        return crate::error_pretty::with_site(type_error(tc, TypeError::VariableIsIrrelevant(var_name(x))), site);
     }
 
     // `VariableIsErased`.  Conor McBride style: the quantity *available* for
@@ -550,7 +551,8 @@ pub fn check_variable_modality(
     if tc.st.policy().erasure {
         let want = tc.env.cold.modality.quantity.clone();
         if !common::more_quantity(&m.quantity, &want) {
-            return type_error(tc, TypeError::VariableIsErased(var_name(x)));
+            let site = crate::error_pretty::record_error_site(tc, &[]);
+            return crate::error_pretty::with_site(type_error(tc, TypeError::VariableIsErased(var_name(x))), site);
         }
     }
 
@@ -635,7 +637,8 @@ pub fn check_definition_modality(
         let want = tc.env.cold.modality.relevance.clone();
         if !common::more_relevant(&d.relevance, &want) {
             let q = qname(tc, x);
-            return type_error(tc, TypeError::DefinitionIsIrrelevant(q));
+            let site = crate::error_pretty::record_error_site(tc, &[]);
+            return crate::error_pretty::with_site(type_error(tc, TypeError::DefinitionIsIrrelevant(q)), site);
         }
     }
 
@@ -644,7 +647,8 @@ pub fn check_definition_modality(
         let want = tc.env.cold.modality.quantity.clone();
         if !common::more_quantity(&d.quantity, &want) {
             let q = qname(tc, x);
-            return type_error(tc, TypeError::DefinitionIsErased(q));
+            let site = crate::error_pretty::record_error_site(tc, &[]);
+            return crate::error_pretty::with_site(type_error(tc, TypeError::DefinitionIsErased(q)), site);
         }
     }
 

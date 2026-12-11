@@ -524,7 +524,7 @@ fn expr_scope_error(
         // hint)` (`Errors.hs:918-941`), the hint empty unless `x` resolves
         // to a data or record type (`tryResolveName`), which is not
         // rendered: refused whenever such a type of that name is in scope.
-        SE::NoSuchModule(x) => {
+        SE::NoSuchModule(x, _) => {
             use agda_syntax::abstract_syntax::name::{AbstractName, KindOfName};
             let types = sm
                 .scope
