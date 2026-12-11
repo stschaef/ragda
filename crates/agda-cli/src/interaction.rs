@@ -549,12 +549,19 @@ impl FileLoader for PipelineLoader {
             // under `———— Warnings ———` (`formatWarningsAndErrors`), from the
             // rendering the batch success report prints
             // ([`interaction_warnings`]).
-            Outcome::Goals(g) => {
+            Outcome::Goals(mut g) => {
                 self.module_report = crate::warnings::take_module_report().map(ModuleReport::Checked);
-                let warnings = interaction_warnings(&g.warnings);
-                // An error warning in the `———— Error ———` block is not kept
-                // for the listings that follow either.
-                let warned = !warnings.is_empty() || g.error_warnings;
+                // `prettyTCWarnings` joins them with one newline
+                // (`crate::warnings::interaction_rendering`), as the
+                // run rendered them.
+                let warnings = match crate::warnings::take_interaction_warnings() {
+                    Some(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
+                    _ => interaction_warnings(&g.warnings),
+                };
+                // Both blocks are kept for the listings that follow
+                // (`loaded::LoadWarnings`).
+                let error_blocks = std::mem::take(&mut g.error_blocks);
+                let rerender = g.rerender_warnings.take().map(|r| r.0);
                 // A module left with unsolved constraints keeps its state as
                 // well: the goal listings that follow re-print the
                 // `———— Error ———` block from the live constraints
@@ -567,7 +574,7 @@ impl FileLoader for PipelineLoader {
                 self.visited = Visited::of_load(file, files.as_ref(), visit, "the last load recorded no files");
                 let give_hl = loaded::GiveHlContext::of_load(files);
                 let loaded = g.state.take().map(|state| {
-                    LoadedHandle(Box::new(loaded::Loaded::new(state, warned, give_hl)))
+                    LoadedHandle(Box::new(loaded::Loaded::new(state, warnings.clone(), error_blocks, rerender, give_hl)))
                 });
                 let mut goals = g.visible;
                 goals.extend(g.hidden);
@@ -655,7 +662,8 @@ impl FileLoader for PipelineLoader {
                     // Nothing on disk changes: the interfaces this answer
                     // was read from stay as they are.
                     again.ragda.option_words.push("--no-write-interfaces".to_owned());
-                    let warned = r.warned;
+                    let kept = warnings.clone();
+                    let kept_for_errors = warnings.clone();
                     let build = Box::new(move || -> Option<loaded::Loaded> {
                         let out = crate::pipeline::run(&again);
                         let _ = crate::take_running_info();
@@ -667,7 +675,7 @@ impl FileLoader for PipelineLoader {
                             _ => None,
                         };
                         let give_hl = loaded::GiveHlContext::of_load(crate::pipeline::take_load_files());
-                        state.map(|s| loaded::Loaded::new(s, warned, give_hl))
+                        state.map(|s| loaded::Loaded::new(s, kept, Vec::new(), None, give_hl))
                     });
                     LoadResult::Checked {
                         warnings,
@@ -676,6 +684,7 @@ impl FileLoader for PipelineLoader {
                             build,
                             r.show,
                             r.module_paths.clone(),
+                            kept_for_errors,
                         )))),
                         highlighting: None,
                         replayed: Some(agda_driver::interaction::interaction_top::Replayed {
@@ -691,7 +700,6 @@ impl FileLoader for PipelineLoader {
                         Some(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
                         _ => interaction_warnings(&stdout),
                     };
-                    let warned = !warnings.is_empty();
                     self.module_report = crate::warnings::take_module_report().map(ModuleReport::Checked);
                     let highlighting = crate::typecheck::take_highlighting();
                     let files = crate::pipeline::take_load_files();
@@ -703,11 +711,12 @@ impl FileLoader for PipelineLoader {
                         crate::imports::store_decoded_source(&m.path, m.text_hash);
                     }
                     let give_hl = loaded::GiveHlContext::of_load(files);
+                    let kept = warnings.clone();
                     LoadResult::Checked {
                         warnings,
                         module: None,
                         loaded: crate::pipeline::take_loaded_on_success().map(|state| {
-                            LoadedHandle(Box::new(loaded::Loaded::new(state, warned, give_hl)))
+                            LoadedHandle(Box::new(loaded::Loaded::new(state, kept, Vec::new(), None, give_hl)))
                         }),
                         highlighting,
                         replayed: None,

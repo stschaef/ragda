@@ -68,6 +68,7 @@ pub fn with_file_ids<T>(ids: Vec<(agda_utils::AbsolutePath, u64)>, f: impl FnOnc
 
 /// One warning, reduced to what deciding its fate needs: upstream's name for
 /// it, where it was raised, and how it prints.
+#[derive(Clone)]
 pub struct Named {
     /// `warningName`: the `-W` spelling, which is also the tag `test/Fail`'s
     /// goldens carry in `error: [...]`.
@@ -1502,6 +1503,78 @@ pub fn take_non_fatal_failure() -> bool {
 /// Set [`ALL_WARNINGS_INTERACTION`], as a replayed load does.
 pub fn set_interaction_warnings(s: String) {
     ALL_WARNINGS_INTERACTION.with(|c| *c.borrow_mut() = Some(s));
+}
+
+/// The `———— Warnings ———` block of a load with goals, for the goal
+/// listings that follow it to render again with the live
+/// `InteractionMetaBoundaries` (`getAllWarnings`' `getAllUnsolvedWarnings`
+/// part, `Pretty/Warning.hs:983`), the rest of `stTCWarnings` as the load
+/// left it.  The closure answers, for the boundary warning `(range, text)`
+/// (or none), the block [`on_success_with_imports`] would have rendered for
+/// the load with that warning in place of its own
+/// ([`interaction_rendering`], as [`take_interaction_warnings`] gives it):
+/// one string, or none when nothing is left to list; and beside it the
+/// block a command's error lists (`getAllWarningsOfTCErr`, as
+/// [`interaction_error_warnings`] renders it for a failed load): the same
+/// warnings with the load's error warnings among them (`None`: one of
+/// those has no rendered body).
+#[cfg(feature = "warnings")]
+pub fn goals_warnings_rerender(
+    opts: &crate::options::PragmaOptions,
+    parse: &[ScopeWarning],
+    warns: &[ScopeWarning],
+    tc: &[Named],
+    imports: &[Vec<ReportEntry>],
+    reported: &[ReportEntry],
+) -> std::rc::Rc<dyn Fn(Option<(Range, String)>) -> (Vec<String>, Option<Vec<String>>)> {
+    const IMB: &str = "InteractionMetaBoundaries";
+    const UNSOLVED: [&str; 3] = ["UnsolvedMetaVariables", "UnsolvedInteractionMetas", "UnsolvedConstraints"];
+    let rest: Vec<Named> = tc.iter().filter(|n| n.name != IMB).cloned().collect();
+    let Accumulated { all, .. } = accumulate(opts, parse, warns, &rest, imports, reported);
+    // The error warnings, as `interaction_error_warnings` adds them; one
+    // whose body is not rendered leaves the error block unknown.
+    let errs: Option<Vec<ReportEntry>> = rest
+        .iter()
+        .filter(|n| severity(n.name) == Severity::Error && !UNSOLVED.contains(&n.name))
+        .map(|n| {
+            (!n.message.is_empty()).then(|| ReportEntry {
+                key: file_key(&n.range),
+                range: n.range.clone(),
+                text: render(n),
+                name: n.name.to_owned(),
+            })
+        })
+        .collect();
+    let opts = opts.clone();
+    let one = |all: &[ReportEntry]| {
+        let s = interaction_rendering(all);
+        let s = s.trim();
+        if s.is_empty() {
+            Vec::new()
+        } else {
+            vec![s.to_owned()]
+        }
+    };
+    let sort = |all: &mut Vec<ReportEntry>| {
+        all.sort_by(|a, b| cmp_keyed(&a.keyed(), &b.keyed()));
+        all.dedup_by(|a, b| cmp_keyed(&a.keyed(), &b.keyed()) == std::cmp::Ordering::Equal);
+    };
+    std::rc::Rc::new(move |b: Option<(Range, String)>| {
+        let mut all = all.clone();
+        if let Some((range, message)) = b {
+            let n = Named { name: IMB, range, message, context: None, deferred: false };
+            all.extend(module_report(&opts, &[], &[], &[n], None));
+            sort(&mut all);
+        }
+        let listed = one(&all);
+        all.retain(|e| !UNSOLVED.contains(&e.name.as_str()));
+        let in_error = errs.as_ref().map(|errs| {
+            all.extend(errs.iter().cloned());
+            sort(&mut all);
+            one(&all)
+        });
+        (listed, in_error)
+    })
 }
 
 /// [`on_success`], for a module whose imports raised warnings too: each

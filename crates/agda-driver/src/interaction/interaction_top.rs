@@ -490,11 +490,23 @@ pub trait LoadedModule {
         s: &str,
     ) -> Result<GiveOutcome, CommandFailure>;
 
-    /// `Cmd_metas AsIs`: `prettyGoals` of the current goals, one entry per
-    /// goal, visible first, and the errors of `getAllWarnings`
-    /// (`Info_AllGoalsWarnings`'s `———— Error ———` block; only the
-    /// `UnsolvedConstraints` this port renders).
-    fn metas(&mut self) -> Result<(Vec<agda_syntax::common::pretty::AnnText>, Vec<String>), CommandFailure>;
+    /// `Cmd_metas norm`: `prettyGoals` of the current goals, one entry per
+    /// goal, visible first, then the warnings and the errors of
+    /// `getWarningsAndNonFatalErrors` (`Info_AllGoalsWarnings`'s
+    /// `———— Warnings ———` and `———— Error ———` blocks).
+    #[allow(clippy::type_complexity)]
+    fn metas(
+        &mut self,
+        norm: crate::interaction::base::Rewrite,
+    ) -> Result<(Vec<agda_syntax::common::pretty::AnnText>, Vec<String>, Vec<String>), CommandFailure>;
+
+    /// `getAllWarningsOfTCErr` of a `TypeError` a command raised now: every
+    /// warning of the state but the unsolved ones, rendered for the error
+    /// buffer's `———— Warnings ———` block (empty when there are none), or
+    /// why they cannot be given.
+    fn error_warnings(&mut self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
 
     /// The current goals as the JSON encoder needs them: each visible
     /// goal's interaction id and type (`OfType i a`), or why they cannot be
@@ -1820,7 +1832,7 @@ impl Session {
                     }
                 }
                 out.push(Response::Resp_GiveAction(ii, g.result));
-                match self.cmd_metas() {
+                match self.cmd_metas(crate::interaction::base::Rewrite::AsIs) {
                     Ok(rs) => out.extend(rs),
                     Err(u) => out.extend(u.into_responses(self.status())),
                 }
@@ -1884,16 +1896,16 @@ impl Session {
         }
     }
 
-    fn cmd_metas(&mut self) -> Result<Vec<Response>, Unimplemented> {
+    fn cmd_metas(&mut self, norm: crate::interaction::base::Rewrite) -> Result<Vec<Response>, Unimplemented> {
         let goals = match self.loaded.as_mut() {
-            Some(h) => h.0.metas(),
+            Some(h) => h.0.metas(norm),
             None => Err(CommandFailure::Unimplemented(
                 "there is no loaded module to list the goals of".to_owned(),
             )),
         };
         match goals {
-            Ok((goals, errors)) => {
-                let a = self.with_json_goals(AllGoalsWarnings::reified(goals, Vec::new(), errors));
+            Ok((goals, warnings, errors)) => {
+                let a = self.with_json_goals(AllGoalsWarnings::reified(goals, warnings, errors));
                 Ok(self.display_info(DisplayInfo::Info_AllGoalsWarnings(a)))
             }
             Err(CommandFailure::Unimplemented(d)) => Err(Unimplemented {
@@ -2141,6 +2153,60 @@ impl Session {
         loader: &mut dyn FileLoader,
     ) -> Result<Vec<Response>, Unimplemented> {
         use Interaction::*;
+        let mut out = self.interpret_command(i, loader)?;
+        // A load lists its own warnings with its error.
+        if !matches!(i, Cmd_load(..) | Cmd_load_no_metas(..) | Cmd_compile(..)) {
+            self.attach_error_warnings(i, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    /// `prettyInfoError`'s `getAllWarningsOfTCErr err` (`EmacsTop.hs:384`,
+    /// `Pretty/Warning.hs:1019`) for an error a command raised against the
+    /// loaded module: a `TypeError`'s state holds the warnings of the last
+    /// load (`stTCWarnings`) and the live unsolved ones, of which every one
+    /// but the three unsolved warnings is listed under the error.  The
+    /// other errors (`ParserError`, `GenericException`, `IOException`) list
+    /// none.  What the loaded module cannot give refuses the command.
+    fn attach_error_warnings(
+        &mut self,
+        i: &Interaction<Range>,
+        out: &mut [Response],
+    ) -> Result<(), Unimplemented> {
+        let Some(h) = self.loaded.as_mut() else {
+            return Ok(());
+        };
+        for r in out.iter_mut() {
+            let Response::Resp_DisplayInfo(DisplayInfo::Info_Error(InfoError::Info_GenericError {
+                error,
+                warnings,
+            })) = r
+            else {
+                continue;
+            };
+            if !warnings.is_empty() || !is_type_error(error) {
+                continue;
+            }
+            match h.0.error_warnings() {
+                Ok(ws) => *warnings = ws,
+                Err(why) => {
+                    return Err(Unimplemented {
+                        command: i.constructor_name(),
+                        requires: Requires::TypeChecker,
+                        detail: Some(why),
+                    })
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn interpret_command(
+        &mut self,
+        i: &Interaction<Range>,
+        loader: &mut dyn FileLoader,
+    ) -> Result<Vec<Response>, Unimplemented> {
+        use Interaction::*;
         let unimplemented = |r: Requires| Err(Unimplemented::new(i.constructor_name(), r));
         match i {
             Cmd_show_version => {
@@ -2336,9 +2402,8 @@ impl Session {
             }
             // `interpret (Cmd_metas norm) = do ms <- lift $ B.getGoals' norm
             // (max Simplified norm); display_info . Info_AllGoalsWarnings ms
-            // =<< lift B.getWarningsAndNonFatalErrors`.  Only `AsIs`, the one
-            // the printer implements.
-            Cmd_metas(crate::interaction::base::Rewrite::AsIs) if self.loaded.is_some() => self.cmd_metas(),
+            // =<< lift B.getWarningsAndNonFatalErrors`.
+            Cmd_metas(norm) if self.loaded.is_some() => self.cmd_metas(*norm),
 
             // `interpret (Cmd_context norm ii _ _) = display_info .
             // Info_Context ii =<< liftLocalState (B.getResponseContext norm
@@ -2751,7 +2816,9 @@ impl Session {
             if self.state.interaction_points_are_complete
                 && !self.state.interaction_points.contains(&ii)
             {
-                out.extend(self.handle_err(no_such_interaction_point(ii), None));
+                let mut err = self.handle_err(no_such_interaction_point(ii), None);
+                self.attach_error_warnings(cmd, &mut err)?;
+                out.extend(err);
                 return Ok(out);
             }
         }
@@ -3481,4 +3548,20 @@ mod tests {
         assert!(s.interpret(&Interaction::Cmd_abort, &mut NoLoader).unwrap().is_empty());
         assert!(s.interpret(&Interaction::Cmd_exit, &mut NoLoader).unwrap().is_empty());
     }
+}
+
+/// Is `message` (a rendered `TCErr`) a `TypeError`, whose state's warnings
+/// `getAllWarningsOfTCErr` lists?  A type error is headed `… error: [Name]`;
+/// a `ParserError` (`ParseError`, `OverlappingTokensError`,
+/// `InvalidExtensionError`, `Syntax/Parser/Monad.hs:336-348`, or a
+/// `ReadFileError`, which has no tag), a `GenericException` or an
+/// `IOException` is not.
+fn is_type_error(message: &str) -> bool {
+    let first = message.lines().next().unwrap_or("");
+    let Some(i) = first.find("error: [") else {
+        return false;
+    };
+    let tag = &first[i + "error: [".len()..];
+    let tag = tag.split(']').next().unwrap_or("");
+    !matches!(tag, "ParseError" | "OverlappingTokensError" | "InvalidExtensionError")
 }

@@ -97,6 +97,13 @@ pub fn make_case(
 pub enum MakeCaseError {
     Tc(TCErr),
     CaseSplitError(String),
+    /// A `CaseSplitError` raised by `parseVariables` inside `enterClosure
+    /// mi` (`MakeCase.hs:94`): under the meta's closure, whose environment
+    /// is the one the hole was checked in, so located at the hole's range
+    /// as the load recorded it (`updateMetaVarRange` sets the closure's
+    /// value, not its environment), where the other errors take the range
+    /// `withInteractionId` entered.
+    ParseVariablesError(String),
     /// `typeError $ SplitError err`, raised under `withInteractionId`: the
     /// error's name (`SplitError.…`) and `prettyTCM err`.
     SplitError { name: &'static str, msg: agda_syntax::common::pretty::Doc },
@@ -107,6 +114,7 @@ impl std::fmt::Debug for MakeCaseError {
         match self {
             MakeCaseError::Tc(e) => f.debug_tuple("Tc").field(e).finish(),
             MakeCaseError::CaseSplitError(s) => f.debug_tuple("CaseSplitError").field(s).finish(),
+            MakeCaseError::ParseVariablesError(s) => f.debug_tuple("ParseVariablesError").field(s).finish(),
             MakeCaseError::SplitError { name, msg } => f
                 .debug_struct("SplitError")
                 .field("name", name)
@@ -288,7 +296,10 @@ fn make_case_raw(
             // `parseVariables`.
             let mut actions = Vec::with_capacity(vars.len());
             for w in &vars {
-                actions.push(parse_variable(tc, f, &scope, &printed_vars, &rc, w)?);
+                actions.push(parse_variable(tc, f, &scope, &printed_vars, &rc, w).map_err(|e| match e {
+                    MakeCaseError::CaseSplitError(m) => MakeCaseError::ParseVariablesError(m),
+                    e => e,
+                })?);
             }
             let to_show: Vec<u32> = actions
                 .iter()

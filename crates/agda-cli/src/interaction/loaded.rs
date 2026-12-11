@@ -44,10 +44,15 @@ use agda_tc::interaction::make_case::MakeCaseError;
 /// See the module docs.
 pub struct Loaded {
     pub state: LoadedState,
-    /// The load listed warnings in its goal buffer.  `Cmd_metas` (and the
-    /// re-listing after a give) shows them again from `getAllWarnings`,
-    /// which this module does not keep: such a listing refuses.
-    pub warned: bool,
+    /// What the load listed of `getAllWarnings`, for `Cmd_metas` (and the
+    /// re-listing after a give) to list again: see [`LoadWarnings`].
+    warnings: LoadWarnings,
+    /// `updateMetaVarRange mId rng` (`MakeCase.hs:92`): the range a split
+    /// that reached `parseVariables` set as the value of the meta's
+    /// `miClosRange`, which `withInteractionId` locates the errors of the
+    /// later commands on that hole at.  A meta not here keeps the range it
+    /// was created with.
+    clos_ranges: std::collections::HashMap<agda_syntax::common::MetaId, Range>,
     /// What `highlightExpr` needs of the load (`None`: the load logged no
     /// highlighting, and a give at a highlighting level refuses).
     give_hl: Option<GiveHlContext>,
@@ -75,17 +80,108 @@ impl GiveHlContext {
     }
 }
 
+/// The warnings of the last load, as `Cmd_metas` lists them again.
+///
+/// `getWarningsAndNonFatalErrors` (`BasicOps.hs:873`) is `getAllWarnings
+/// AllWarnings`: the unsolved warnings, computed from the live state
+/// (`getAllUnsolvedWarnings`), together with `stTCWarnings`, the warnings
+/// the load collected, which stay in the state for the commands that follow
+/// (`cmd_load'` keeps them, `InteractionTop.hs:938-955`).  The load's own
+/// listing is that same `Cmd_metas`, so its rendered blocks are kept here:
+///
+/// * `warnings`, the `———— Warnings ———` block: `stTCWarnings`' benign
+///   warnings and the live `InteractionMetaBoundaries`, as the load
+///   rendered them, which stand while that boundary warning is unchanged
+///   (`boundaries`, as the load computed it) and no command has raised a
+///   warning since (`warning_count`);
+/// * `error_blocks`, `stTCWarnings`' error warnings, which take their places
+///   among the live `[UnsolvedConstraints]` by `Ord TCWarning`.
+///
+/// When the boundary warning has changed (a give solved a boundary), the
+/// block is rendered again with the live one (`rerender`), provided the
+/// rendering gives back the load's own block for the load's warning.
+/// Anything else refuses.
+struct LoadWarnings {
+    warnings: Vec<String>,
+    /// The block a command's error lists the warnings in
+    /// (`getAllWarningsOfTCErr`) as the load left them; `None`: not known.
+    error_warnings: Option<Vec<String>>,
+    rerender: Option<Rerender>,
+    error_blocks: Vec<(Range, String)>,
+    /// `getAllUnsolvedWarnings`' `InteractionMetaBoundaries` when the load
+    /// ended, or why it could not be computed.
+    boundaries: Result<Option<(Range, String)>, String>,
+    /// `TCState::warning_count` when the load ended.
+    warning_count: u32,
+}
+
+/// `getAllUnsolvedWarnings`' `InteractionMetaBoundaries` of `st`
+/// ([`agda_tc::interaction::goals::interaction_meta_boundaries`]), or why
+/// it is not computed.
+fn meta_boundaries(st: &mut agda_tc::monad::state::TCState) -> Result<Option<(Range, String)>, String> {
+    if st.live_constraints().next().is_none() {
+        return Ok(None);
+    }
+    match agda_tc::interaction::goals::interaction_meta_boundaries(st) {
+        Ok(b) => Ok(b),
+        Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => Err(format!(
+            "listing the boundary warnings needs {why}, which is not implemented"
+        )),
+        Err(e) => Err(format!("listing the boundary warnings failed: {e:?}")),
+    }
+}
+
+/// [`crate::pipeline::LoadedGoals::rerender_warnings`].
+pub type Rerender = std::rc::Rc<dyn Fn(Option<(Range, String)>) -> (Vec<String>, Option<Vec<String>>)>;
+
 impl Loaded {
-    pub fn new(mut state: LoadedState, warned: bool, give_hl: Option<GiveHlContext>) -> Loaded {
+    /// The loaded module, with the warnings blocks its load listed:
+    /// `warnings`, the `———— Warnings ———` block, and `error_blocks`, the
+    /// error warnings of its `———— Error ———` block other than the
+    /// `[UnsolvedConstraints]` (see [`LoadWarnings`]).
+    pub fn new(
+        mut state: LoadedState,
+        warnings: Vec<String>,
+        error_blocks: Vec<(Range, String)>,
+        rerender: Option<Rerender>,
+        give_hl: Option<GiveHlContext>,
+    ) -> Loaded {
         // `nameAspects`' definition sites, for the info buffers.
         if state.print.def_site_files.is_none() {
             state.print.def_site_files =
                 give_hl.as_ref().map(|c| std::rc::Rc::new(c.file_modules.clone()));
         }
         let builtin_defs = builtin_defs(&mut state.st);
+        let boundaries = meta_boundaries(&mut state.st);
+        // The rendering is believed only if it reproduces the load's block.
+        let (rerender, error_warnings) = match (rerender, &boundaries) {
+            (Some(f), Ok(b)) => {
+                let (listed, in_error) = f(b.clone());
+                if listed == warnings {
+                    (Some(f), in_error)
+                } else {
+                    (None, None)
+                }
+            }
+            (Some(_), Err(_)) => (None, None),
+            // A load with no goals (`crate::interaction`'s `Checked`):
+            // there are no error warnings and no unsolved ones, so the error
+            // lists what the load listed.
+            (None, _) if error_blocks.is_empty() => (None, Some(warnings.clone())),
+            (None, _) => (None, None),
+        };
+        let warnings = LoadWarnings {
+            warnings,
+            error_warnings,
+            rerender,
+            error_blocks,
+            boundaries,
+            warning_count: state.st.warning_count(),
+        };
         Loaded {
             state,
-            warned,
+            warnings,
+            clos_ranges: std::collections::HashMap::new(),
             give_hl,
             give_hl_on: false,
             builtin_defs,
@@ -607,15 +703,21 @@ impl LoadedModule for Loaded {
         !on || self.give_hl.is_some()
     }
 
-    fn metas(&mut self) -> Result<(Vec<agda_syntax::common::pretty::AnnText>, Vec<String>), CommandFailure> {
-        if self.warned {
+    fn metas(
+        &mut self,
+        norm: agda_driver::interaction::base::Rewrite,
+    ) -> Result<(Vec<agda_syntax::common::pretty::AnnText>, Vec<String>, Vec<String>), CommandFailure> {
+        // `getWarningsAndNonFatalErrors` (see [`LoadWarnings`]):
+        // `stTCWarnings` is what the load collected unless a command has
+        // raised a warning since.
+        if self.state.st.warning_count() != self.warnings.warning_count {
             return Err(refuse(
-                "listing the goals after a load that warned (the warnings block is \
-                 not kept for the listings that follow)",
+                "listing the goals after a command raised a warning (stTCWarnings is not \
+                 re-rendered)",
             ));
         }
         let s = &mut self.state;
-        let goals = match agda_tc::interaction::goals::render_goals(&mut s.st, s.opts, &mut s.print) {
+        let goals = match agda_tc::interaction::goals::render_goals_with(&mut s.st, tc_rewrite(norm), s.opts, &mut s.print) {
             Ok(g) => {
                 let mut out = g.visible;
                 out.extend(g.hidden);
@@ -626,26 +728,29 @@ impl LoadedModule for Loaded {
             }
             Err(e) => return Err(refuse(format!("printing the goals failed: {e:?}"))),
         };
-        // `getAllWarnings`' `InteractionMetaBoundaries`: not listed here.
-        match agda_tc::interaction::goals::interaction_meta_boundaries(&mut s.st) {
-            Ok(None) => {}
-            Ok(Some(_)) => {
+        // `getAllWarnings`' `InteractionMetaBoundaries`, live: the load's
+        // `———— Warnings ———` block holds it as the load computed it, and
+        // stands only while it is the same.
+        let boundaries = meta_boundaries(&mut s.st).map_err(refuse)?;
+        let warnings = match (&self.warnings.boundaries, &self.warnings.rerender) {
+            (Ok(b), _) if *b == boundaries => self.warnings.warnings.clone(),
+            (Ok(_), Some(f)) => f(boundaries).0,
+            (Ok(_), None) => {
                 return Err(refuse(
-                    "listing the goals with an InteractionMetaBoundaries warning (the warnings \
-                     block is not kept for the listings that follow)",
+                    "listing the goals after the InteractionMetaBoundaries warning changed (the \
+                     load's warnings block is not rendered again)",
                 ))
             }
-            Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => {
-                return Err(refuse(format!("listing the boundary warnings needs {why}, which is not implemented")))
-            }
-            Err(e) => return Err(refuse(format!("listing the boundary warnings failed: {e:?}"))),
-        }
+            (Err(why), _) => return Err(refuse(why.clone())),
+        };
         // `getAllWarnings`' `UnsolvedConstraints`, computed from the live
         // constraints as `getAllUnsolvedWarnings` does (`Pretty/Warning.hs:983`),
-        // as the load's goal buffer printed them (`pipeline::render_goals`).
-        let errors =
+        // as the load's goal buffer printed them (`pipeline::render_goals`),
+        // among the load's error warnings by `Ord TCWarning` (by range, then
+        // by the rendered text), as `pipeline::benign_warnings` placed them.
+        let unsolved =
             match agda_tc::interaction::goals::render_unsolved_constraints(&mut s.st, s.opts, &mut s.print) {
-                Ok(e) => e.into_iter().map(|(_, s)| s).collect(),
+                Ok(e) => e,
                 Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => {
                     return Err(refuse(format!(
                         "printing the unsolved constraints needs {why}, which is not implemented"
@@ -653,7 +758,34 @@ impl LoadedModule for Loaded {
                 }
                 Err(e) => return Err(refuse(format!("printing the unsolved constraints failed: {e:?}"))),
             };
-        Ok((goals, errors))
+        let errors = if self.warnings.error_blocks.is_empty() {
+            unsolved.into_iter().map(|(_, s)| s).collect()
+        } else {
+            let mut blocks = self.warnings.error_blocks.clone();
+            blocks.extend(unsolved);
+            blocks.sort();
+            blocks.dedup();
+            blocks.into_iter().map(|(_, b)| b).collect()
+        };
+        Ok((goals, warnings, errors))
+    }
+
+    fn error_warnings(&mut self) -> Result<Vec<String>, String> {
+        // As [`Loaded::metas`]: `stTCWarnings` as the load left it, and the
+        // live `InteractionMetaBoundaries`.
+        if self.state.st.warning_count() != self.warnings.warning_count {
+            return Err("an error after a command raised a warning (stTCWarnings is not re-rendered)".to_owned());
+        }
+        let not_known = || "the warnings an error lists after this load (getAllWarningsOfTCErr) are not rendered".to_owned();
+        let boundaries = meta_boundaries(&mut self.state.st)?;
+        match (&self.warnings.boundaries, &self.warnings.rerender) {
+            (Ok(b), _) if *b == boundaries => self.warnings.error_warnings.clone().ok_or_else(not_known),
+            (Ok(_), Some(f)) => f(boundaries).1.ok_or_else(not_known),
+            (Ok(_), None) => Err("an error after the InteractionMetaBoundaries warning changed (the load's \
+                                  warnings block is not rendered again)"
+                .to_owned()),
+            (Err(why), _) => Err(why.clone()),
+        }
     }
 
     fn json_goals(&mut self) -> Result<Vec<(InteractionId, String)>, String> {
@@ -910,13 +1042,29 @@ impl LoadedModule for Loaded {
         s: &str,
     ) -> Result<(agda_driver::interaction::response::MakeCaseVariant, Vec<String>), CommandFailure> {
         // `rng <- syncInteractionRange ii rng`.  `makeCase` reads the range
-        // only in `parseVariables`' `updateMetaVarRange mId rng`, which moves
-        // the location of an error raised in the meta's closure; the clauses
-        // it answers with do not depend on it.  So a split with a range of its
-        // own is answered on success, which then replaces the point's range,
-        // and refuses on every error path, whose location might be either.
+        // only in `parseVariables`' `updateMetaVarRange mId rng`, which sets
+        // the value of the meta's `miClosRange` (`clos_ranges`) for the
+        // commands that follow; the clauses it answers with do not depend on
+        // it, nor does the location of its own errors: those raised under
+        // `withInteractionId hole` are at the range it entered with
+        // ([`Loaded::hole_error_range`]), and those `parseVariables` raises
+        // inside `enterClosure mi` at the closure environment's, the hole's
+        // as the load recorded it.  A failed command keeps neither range.
         let (tii, mi) = self.open_point(ii, "splitting in")?;
-        let ranged = !matches!(rng, Range::None);
+        let synced = match rng {
+            Range::None => {
+                let st = &self.state.st;
+                st.interaction_points()
+                    .find(|(i, _)| *i == tii)
+                    .filter(|(_, ip)| !ip.range.is_unknown())
+                    .map(|(_, ip)| st.side.range(ip.range).clone())
+            }
+            r => Some(r.clone()),
+        };
+        // `vars = words s`; `concat vars == "."` and `null vars` return
+        // before `parseVariables`.
+        let vars: Vec<&str> = s.split_whitespace().collect();
+        let parses_variables = !vars.is_empty() && vars.concat() != ".";
         let s_ = &mut self.state;
         let names_before = s_.print.concrete_names.clone();
         let mark = s_.st.undo_mark();
@@ -925,18 +1073,17 @@ impl LoadedModule for Loaded {
         s_.st.rollback(mark);
         s_.st.truncate_interaction_points(points);
         s_.print.concrete_names = names_before;
-        if ranged
-            && r.is_err()
-            && !matches!(r, Err(MakeCaseError::Tc(agda_tc::monad::base::TCErr::NotImplemented(_))))
-        {
-            return Err(refuse(
-                "an error from Cmd_make_case with a range of its own (which of the hole's ranges \
-                 updateMetaVarRange leaves its location at is not tracked)",
-            ));
-        }
         match r {
             Ok(out) => {
                 self.sync_interaction_range(tii, rng);
+                if parses_variables {
+                    match synced {
+                        Some(r) => {
+                            self.clos_ranges.insert(mi, r);
+                        }
+                        None => return Err(refuse("a case split at an interaction point with no range")),
+                    }
+                }
                 Ok((
                     if out.ext_lam {
                         agda_driver::interaction::response::MakeCaseVariant::ExtendedLambda
@@ -946,10 +1093,11 @@ impl LoadedModule for Loaded {
                     out.clauses,
                 ))
             }
-            Err(MakeCaseError::CaseSplitError(msg)) => self.case_split_error(ii, mi, &msg),
+            Err(MakeCaseError::CaseSplitError(msg)) => self.case_split_error(ii, mi, &msg, false),
+            Err(MakeCaseError::ParseVariablesError(msg)) => self.case_split_error(ii, mi, &msg, true),
             // `typeError $ SplitError err` under `withInteractionId ii`: the
             // hole's range and `CheckExprCall`, as for a `CaseSplitError`.
-            Err(MakeCaseError::SplitError { name, msg }) => self.interaction_error_at_hole(ii, mi, name, &msg),
+            Err(MakeCaseError::SplitError { name, msg }) => self.interaction_error_at_hole(ii, mi, name, &msg, false),
             Err(MakeCaseError::Tc(agda_tc::monad::base::TCErr::NotImplemented(why))) => Err(refuse(why)),
             Err(MakeCaseError::Tc(e)) => Err(refuse(format!(
                 "a case split the type checker rejects (the error, {}, is not rendered)",
@@ -1008,9 +1156,12 @@ impl LoadedModule for Loaded {
                 // `handleErr` of the scope error; the expression was parsed
                 // with no file, so its range prints as a bare interval.
                 Err(e) => {
-                    if self.warned {
+                    // The load's warnings are listed with the error by the
+                    // driver (`getAllWarningsOfTCErr`); one the scope check
+                    // raised before the error is not rendered.
+                    if !sm.warnings.is_empty() {
                         return Err(refuse(
-                            "a top-level expression that does not scope-check in a module that warned (the warnings shown with the error are not rendered)",
+                            "a top-level expression that does not scope-check after its scope check warned (the warnings shown with the error are not rendered)",
                         ));
                     }
                     return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
@@ -1328,6 +1479,7 @@ impl Loaded {
                 mi,
                 "Interaction.ExpectedApplication",
                 &agda_syntax::common::pretty::fwords("Expected an argument of the form f e1 e2 .. en"),
+                false,
                 Some(None),
             );
         };
@@ -1348,7 +1500,7 @@ impl Loaded {
                         // `handleErr`, after `liftLocalState`: the hole is
                         // still open.  A warning raised before the error is
                         // shown with it.
-                        if !sm.warnings.is_empty() || self.warned {
+                        if !sm.warnings.is_empty() {
                             return Err(refuse(
                                 "a helper function whose argument does not scope-check, with warnings (the warnings shown with the error are not rendered)",
                             ));
@@ -1407,10 +1559,30 @@ impl Loaded {
         ii: InteractionId,
         mi: agda_syntax::common::MetaId,
         msg: &str,
+        in_closure: bool,
     ) -> Result<T, CommandFailure> {
         // `CaseSplitError doc -> return doc`, a `P.text s`.
         let msg = agda_syntax::common::pretty::text(msg);
-        self.interaction_error_at_hole(ii, mi, "Interaction.CaseSplitError", &msg)
+        self.interaction_error_at_hole(ii, mi, "Interaction.CaseSplitError", &msg, in_closure)
+    }
+
+    /// The range of an error raised under `withInteractionId ii`
+    /// (`withMetaInfo' mv`, `enterClosure (miClosRange …)` then
+    /// `setCurrentRange r`): the value of the meta's `miClosRange`, the
+    /// range it was created with unless a split moved it
+    /// (`clos_ranges`).  `in_closure`: raised inside `enterClosure mi`
+    /// instead (`parseVariables`), whose environment's range is the one the
+    /// meta was created with, whatever the value.  The interaction point's
+    /// own range (`setInteractionRange`) plays no part.
+    fn hole_error_range(&self, mi: agda_syntax::common::MetaId, in_closure: bool) -> Option<Range> {
+        if !in_closure {
+            if let Some(r) = self.clos_ranges.get(&mi) {
+                return Some(r.clone());
+            }
+        }
+        let st = &self.state.st;
+        let rid = st.meta(mi).info.range;
+        (!rid.is_unknown()).then(|| st.side.range(rid).clone())
     }
 
     /// `interactionError e` raised under `withInteractionId ii`: the hole's
@@ -1423,8 +1595,9 @@ impl Loaded {
         mi: agda_syntax::common::MetaId,
         name: &str,
         msg: &agda_syntax::common::pretty::Doc,
+        in_closure: bool,
     ) -> Result<T, CommandFailure> {
-        self.interaction_error_at_hole_(ii, mi, name, msg, None)
+        self.interaction_error_at_hole_(ii, mi, name, msg, in_closure, None)
     }
 
     /// [`Loaded::interaction_error_at_hole`]; `hl`: `handleErr`'s
@@ -1437,21 +1610,15 @@ impl Loaded {
         mi: agda_syntax::common::MetaId,
         name: &str,
         msg: &agda_syntax::common::pretty::Doc,
+        in_closure: bool,
         hl: Option<Option<agda_syntax::common::MetaId>>,
     ) -> Result<T, CommandFailure> {
         use agda_syntax::common::pretty::{fsep, hsep, pwords, render, text, vcat};
-        let s = &mut self.state;
-        let Ok(tii) = u32::try_from(ii.0) else {
-            return Err(refuse("a negative interaction point"));
-        };
-        let Some(r) = s
-            .st
-            .interaction_points()
-            .find(|(i, _)| i.0 == tii)
-            .map(|(_, ip)| s.st.side.range(ip.range).clone())
-        else {
+        let _ = ii;
+        let Some(r) = self.hole_error_range(mi, in_closure) else {
             return Err(refuse("a CaseSplitError at a hole with no range"));
         };
+        let s = &mut self.state;
         let Some(sr) = crate::report::src_range(&r) else {
             return Err(refuse("a CaseSplitError at a hole with no range"));
         };
@@ -1489,10 +1656,18 @@ impl Loaded {
             fsep(call),
         ]);
         let message = render(&doc);
+        // `tellEmacsToJumpToError (getRange e)`: the range's own `posPos`,
+        // which is where the hole was when the range was recorded, whatever
+        // the file holds now.
+        let at = |j: Option<(String, u32)>| j.map(|(path, at)| (path, r.start().map_or(at, |p| p.pos)));
         if let Some(solved) = hl {
-            return Err(scope_error_failure(&s.st, message, &r, solved));
+            let mut f = scope_error_failure(&s.st, message, &r, solved);
+            if let CommandFailure::Error { jump_to, .. } = &mut f {
+                *jump_to = at(jump_to.take());
+            }
+            return Err(f);
         }
-        let jump_to = crate::interaction::jump_target(&message);
+        let jump_to = at(crate::interaction::jump_target(&message));
         Err(CommandFailure::Error { message, jump_to, highlighting: None })
     }
 
@@ -1691,16 +1866,8 @@ impl Loaded {
         st.st.truncate_interaction_points(points);
         st.print.concrete_names = names_before;
         // `ShouldBeRecordType` is raised under `withInteractionId ii`, whose
-        // range is the hole's (the `ModuleContents` call has none).
-        let hole_range = {
-            let Ok(tii) = u32::try_from(ii.0) else {
-                return Err(refuse("a negative interaction point"));
-            };
-            st.st
-                .interaction_points()
-                .find(|(i, _)| i.0 == tii)
-                .map(|(_, ip)| st.st.side.range(ip.range).clone())
-        };
+        // range is the meta's (the `ModuleContents` call has none).
+        let hole_range = self.hole_error_range(mi, false);
         let location = hole_range
             .as_ref()
             .and_then(crate::report::src_range)
@@ -1768,9 +1935,9 @@ impl Loaded {
                             Target::Record(&ae)
                         }
                         Err(e) => {
-                            if self.warned {
+                            if !sm.warnings.is_empty() {
                                 return Err(refuse(
-                                    "a top-level expression that does not scope-check in a module that warned (the warnings shown with the error are not rendered)",
+                                    "a top-level expression that does not scope-check after its scope check warned (the warnings shown with the error are not rendered)",
                                 ));
                             }
                             return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
@@ -1904,9 +2071,9 @@ impl Loaded {
                 }
                 // Under `liftLocalState`: the loaded state.
                 "asking about" | "a helper function for" => {
-                    return self.interaction_error_at_hole_(ii, mi, "Interaction.UnexpectedWhere", &msg, Some(None));
+                    return self.interaction_error_at_hole_(ii, mi, "Interaction.UnexpectedWhere", &msg, false, Some(None));
                 }
-                _ => return self.interaction_error_at_hole(ii, mi, "Interaction.UnexpectedWhere", &msg),
+                _ => return self.interaction_error_at_hole(ii, mi, "Interaction.UnexpectedWhere", &msg, false),
             }
         }
         Ok(ConcreteHole {
@@ -2009,9 +2176,9 @@ impl Loaded {
                             )))
                         }
                     };
-                    if self.warned {
+                    if !sm.warnings.is_empty() {
                         return Err(refuse(format!(
-                            "{what} an expression that does not scope-check in a module that warned (the warnings shown with the error are not rendered)"
+                            "{what} an expression that does not scope-check after its scope check warned (the warnings shown with the error are not rendered)"
                         )));
                     }
                     return Err(match expr_scope_error(&sm, e, &self.builtin_defs) {
@@ -2622,6 +2789,9 @@ pub struct Deferred {
     show: (bool, bool),
     give_hl_on: bool,
     files: Vec<(agda_syntax::top_level_module_name::TopLevelModuleName<()>, agda_utils::AbsolutePath)>,
+    /// The warnings the load listed, which an error lists too until the
+    /// module is checked for its state.
+    warnings: Vec<String>,
 }
 
 impl Deferred {
@@ -2629,8 +2799,9 @@ impl Deferred {
         build: Box<dyn FnOnce() -> Option<Loaded>>,
         show: (bool, bool),
         files: Vec<(agda_syntax::top_level_module_name::TopLevelModuleName<()>, agda_utils::AbsolutePath)>,
+        warnings: Vec<String>,
     ) -> Deferred {
-        Deferred { build: Some(build), inner: None, show, give_hl_on: false, files }
+        Deferred { build: Some(build), inner: None, show, give_hl_on: false, files, warnings }
     }
 
     fn force(&mut self) -> Result<&mut Loaded, CommandFailure> {
@@ -2679,8 +2850,18 @@ impl LoadedModule for Deferred {
         }
     }
 
-    fn metas(&mut self) -> Result<(Vec<agda_syntax::common::pretty::AnnText>, Vec<String>), CommandFailure> {
-        self.force()?.metas()
+    fn metas(
+        &mut self,
+        norm: agda_driver::interaction::base::Rewrite,
+    ) -> Result<(Vec<agda_syntax::common::pretty::AnnText>, Vec<String>, Vec<String>), CommandFailure> {
+        self.force()?.metas(norm)
+    }
+
+    fn error_warnings(&mut self) -> Result<Vec<String>, String> {
+        match self.inner.as_mut() {
+            Some(l) => l.error_warnings(),
+            None => Ok(self.warnings.clone()),
+        }
     }
 
     fn json_goals(&mut self) -> Result<Vec<(InteractionId, String)>, String> {

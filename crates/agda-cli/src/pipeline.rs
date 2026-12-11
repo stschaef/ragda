@@ -143,6 +143,15 @@ pub struct LoadedGoals {
     /// (which `Loaded::metas` re-renders from the live state; an error
     /// warning it does not keep, so a later listing refuses).
     pub error_warnings: bool,
+    /// The error warnings in `errors` other than the `[UnsolvedConstraints]`
+    /// block, each with its range (`tcWarningRange`): `stTCWarnings`' share
+    /// of the `———— Error ———` block, which `Loaded::metas` merges with the
+    /// live unsolved constraints again.
+    pub error_blocks: Vec<(agda_syntax::position::Range, String)>,
+    /// `warnings` again, with the given `InteractionMetaBoundaries` warning
+    /// in place of the load's (`crate::warnings::goals_warnings_rerender`),
+    /// for the goal listings that follow; `None`: not available.
+    pub rerender_warnings: Option<RerenderWarnings>,
     /// The checked module itself, for the goal commands that follow
     /// (`crate::interaction::loaded`).  Taken out exactly once, by the
     /// interaction loader.
@@ -295,6 +304,28 @@ impl Eq for StateCell {}
 impl std::fmt::Debug for StateCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("<loaded state>")
+    }
+}
+
+/// [`LoadedGoals::rerender_warnings`]: compared by identity, printed
+/// opaquely, as [`StateCell`].
+#[derive(Clone)]
+#[allow(clippy::type_complexity)]
+pub struct RerenderWarnings(
+    pub std::rc::Rc<dyn Fn(Option<(agda_syntax::position::Range, String)>) -> (Vec<String>, Option<Vec<String>>)>,
+);
+
+impl PartialEq for RerenderWarnings {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for RerenderWarnings {}
+
+impl std::fmt::Debug for RerenderWarnings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<rerender warnings>")
     }
 }
 
@@ -1263,6 +1294,8 @@ fn with_error_warnings(out: Outcome, errs: Vec<String>) -> Outcome {
                 errors: errs,
                 constraints_range: agda_syntax::position::Range::None,
                 error_warnings: true,
+                error_blocks: Vec::new(),
+                rerender_warnings: None,
                 state: StateCell::default(),
             }))
         }
@@ -1727,6 +1760,17 @@ fn benign_warnings(
         ) {
             g.warnings = stdout;
         }
+        #[cfg(feature = "warnings")]
+        if inv.ragda.interaction_load {
+            g.rerender_warnings = Some(RerenderWarnings(crate::warnings::goals_warnings_rerender(
+                &inv.agda.pragma_options,
+                parse,
+                &c.warnings,
+                tc,
+                &imports,
+                &reported,
+            )));
+        }
         // The error warnings the load recorded and went on from
         // (`crate::typecheck`'s excused rows), in the same `———— Error ———`
         // block as the unsolved constraints: one `Set TCWarning`, in `Ord
@@ -1761,6 +1805,7 @@ fn benign_warnings(
             .map(|n| (n.range.clone(), crate::warnings::render(n)))
             .collect();
         if !blocks.is_empty() {
+            g.error_blocks = blocks.clone();
             // The `[UnsolvedConstraints]` block takes its place by its range
             // (`getRange cs`) like the others.
             blocks.extend(g.errors.drain(..).map(|b| (g.constraints_range.clone(), b)));
@@ -1937,8 +1982,6 @@ pub struct ReplayedLoad {
     )>,
     /// `(optShowImplicit, optShowIrrelevant)` of the module's options.
     pub show: (bool, bool),
-    /// The load warned (`*All Warnings*` is not empty).
-    pub warned: bool,
     /// `hashText` of the module's source as read (`iSourceHash`).
     pub text_hash: u64,
     /// The file of each module of its cone, with `hashText` of its text as
@@ -2118,7 +2161,6 @@ fn replayed_interface(
             info,
             module_paths,
             show: (f.show_implicit, f.show_irrelevant),
-            warned: !report.is_empty(),
             text_hash: agda_utils::hash::hash_text(source),
             import_hashes: loaded.cone_paths.iter().map(|(_, p, h)| (p.clone(), *h)).collect(),
             import_reports,
@@ -3465,6 +3507,8 @@ fn render_goals(
         constraints_range: errors.first().map_or(agda_syntax::position::Range::None, |(r, _)| r.clone()),
         errors: errors.into_iter().map(|(_, s)| s).collect(),
         error_warnings: false,
+        error_blocks: Vec::new(),
+        rerender_warnings: None,
         state,
     }))
 }

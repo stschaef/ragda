@@ -116,6 +116,22 @@ pub fn render_goals(
     opts: PrintOptions,
     ps: &mut PrintState,
 ) -> TCM<RenderedGoals> {
+    render_goals_with(st, Rewrite::AsIs, opts, ps)
+}
+
+/// `getGoals' norm (max Simplified norm)` (`BasicOps.hs:849`, as
+/// `Cmd_metas norm` calls it) followed by `prettyGoals`: the visible goals
+/// rewritten by `norm`, the hidden ones at least simplified.
+pub fn render_goals_with(
+    st: &mut TCState,
+    norm: Rewrite,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+) -> TCM<RenderedGoals> {
+    let hidden_norm = match norm {
+        Rewrite::Normalised => Rewrite::Normalised,
+        _ => Rewrite::Simplified,
+    };
     let iis = interaction_metas(st);
     // `getInteractionIdsAndMetas`: unsolved points that have a meta, by
     // interaction id.
@@ -128,7 +144,7 @@ pub fn render_goals(
     let mut visible = Vec::with_capacity(visible_ids.len());
     let mut visible_types = Vec::with_capacity(visible_ids.len());
     for (ii, m) in visible_ids {
-        let (_, ty) = type_of_meta(st, m, Rewrite::AsIs, opts, ps, &iis)?;
+        let (_, ty) = type_of_meta(st, m, norm, opts, ps, &iis)?;
         // `C.QuestionMark`: `hlSymbol "?" <> text (show n)`.
         let head = agda_syntax::common::pretty::hl_symbol(text("?")).beside(text(ii.0.to_string()));
         visible_types.push((ii.0 as u32, ty.as_ref().map(render)));
@@ -164,7 +180,7 @@ pub fn render_goals(
     for m in hidden_ids {
         // `getGoals = getGoals' AsIs Simplified` (`BasicOps.hs:844`): the
         // hidden goals are simplified, the visible ones printed as is.
-        let (name, ty) = type_of_meta(st, m, Rewrite::Simplified, opts, ps, &iis)?;
+        let (name, ty) = type_of_meta(st, m, hidden_norm, opts, ps, &iis)?;
         // A meta made under a frame whose range this port does not compute
         // (`CallRange::Unknown`) has no position to print.
         if st.meta(m).info.range.is_unknown() {
