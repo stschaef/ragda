@@ -62,6 +62,7 @@ pub mod interaction_top;
 pub mod json;
 pub mod json_top;
 pub mod library;
+pub mod loaded_file_cache;
 pub mod options;
 pub mod response;
 pub mod serialise;

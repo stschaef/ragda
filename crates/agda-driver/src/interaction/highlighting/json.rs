@@ -98,8 +98,13 @@ pub fn jsonify_highlighting_info(
             ("direct", Value::Bool(true)),
             ("info", result),
         ])),
+        // `writeToTempFile (BS.unpack (encode result))`: `aeson`'s `encode`
+        // (fields sorted by key), its UTF-8 bytes unpacked one `Char` each
+        // (`Data.ByteString.Lazy.Char8`), and those written as UTF-8
+        // (`hSetEncoding handle utf8`): a character outside ASCII is written
+        // as its bytes' Latin-1 characters, each encoded again.
         HighlightingMethod::Indirect => JsonifiedHighlighting::Indirect {
-            payload: result.encode(),
+            payload: result.encode_aeson().bytes().map(char::from).collect(),
         },
     }
 }
@@ -192,7 +197,9 @@ mod tests {
         let JsonifiedHighlighting::Indirect { payload } = r else {
             panic!("expected Indirect")
         };
-        assert!(payload.starts_with(r#"{"remove":false,"payload":["#));
+        // Sorted by key, as `aeson`'s `encode` writes the file.
+        assert!(payload.starts_with(r#"{"payload":[{"atoms":["keyword"],"#));
+        assert!(payload.ends_with(r#"],"remove":false}"#));
         assert_eq!(
             indirect_highlighting_value("/tmp/x").encode(),
             r#"{"kind":"HighlightingInfo","direct":false,"filepath":"/tmp/x"}"#

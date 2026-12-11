@@ -701,6 +701,22 @@ thread_local! {
     /// a second visit.
     static CHASED: std::cell::RefCell<std::collections::HashSet<(String, String)>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
+    /// A module other than the loaded one was type-checked (`chaseMsg
+    /// "Checking"` below the top of the import stack): upstream's
+    /// `createInterfaceIsolated` ran, whose first act is `cleanCachedLog`
+    /// (`Imports.hs:1193`).  Taken by [`take_import_checked`].
+    static IMPORT_CHECKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a module other than the loaded one was type-checked since the
+/// last call ([`IMPORT_CHECKED`]).
+pub fn take_import_checked() -> bool {
+    IMPORT_CHECKED.with(|c| c.replace(false))
+}
+
+/// [`take_import_checked`], without taking it.
+pub fn import_checked() -> bool {
+    IMPORT_CHECKED.with(std::cell::Cell::get)
 }
 
 /// The running info reported since the last call; the next load starts
@@ -972,6 +988,9 @@ fn report_running(inv: &Invocation, key: &[&str], level: u32, msg: String, kind:
 /// `--trace-imports` decides which of them are level 1; the rest are level 2.
 pub fn chase_msg(inv: &Invocation, kind: &str, module: &str, file: Option<&str>, depth: usize) {
     let trace_imports = inv.agda.trace_imports;
+    if kind == "Checking" && depth > 0 {
+        IMPORT_CHECKED.with(|c| c.set(true));
+    }
     let level = if (kind == "Checking" && trace_imports > 0)
         || (kind == "Finished" && trace_imports > 1)
         || (kind.starts_with("Loading") && trace_imports > 2)

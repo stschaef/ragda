@@ -109,6 +109,18 @@ pub struct PipelineLoader {
     module_report: Option<ModuleReport>,
     /// [`FileLoader::take_rejected_module_paths`].
     rejected_module_paths: Vec<(agda_syntax::top_level_module_name::boot::TopLevelModuleName<()>, agda_utils::AbsolutePath)>,
+    /// The highlighting log of the last load, when it was undecided
+    /// ([`FileLoader::take_partial_highlighting`]).
+    partial_log: Option<agda_tc::interaction::highlighting::HighlightLog>,
+    /// The last load, undecided, stopped before the loaded module's type
+    /// checking could start ([`FileLoader::stopped_before_checking`]).
+    stopped_before_checking: bool,
+    /// `optAbsoluteIncludePaths` of the persistent state: the include
+    /// directories the last load that got to `setIncludeDirs` set (the
+    /// session's start's, before any), normalised ([`absolute_includes`]).
+    includes: Vec<std::path::PathBuf>,
+    /// The last load changed them ([`FileLoader::cache_reset`]).
+    includes_changed: bool,
     /// `stDecodedModules`, as far as this session's loads put main modules
     /// in it: the file and `iSourceHash` of each main module a load checked
     /// or read without warnings that make it unusable (`getInterface`'s
@@ -117,12 +129,6 @@ pub struct PipelineLoader {
     /// prints no report; one read from its interface file reports it
     /// (`loadInterfaceFile`).
     decoded: std::collections::BTreeSet<(std::path::PathBuf, u64)>,
-    /// The library warnings resolving `base`'s library paths raised
-    /// (`crate::libraries::take_library_warnings`): an `argv`-free load
-    /// reuses `base`, and upstream's `setCommandLineOptions'` reads the
-    /// library files, and raises them, again for every load.
-    #[cfg(feature = "libraries")]
-    base_lib_warnings: Vec<crate::libraries::LibWarned>,
     /// Where the next load streams its running info
     /// ([`FileLoader::set_running_info_sink`]).
     sink: Option<agda_driver::interaction::interaction_top::RunningInfoSink>,
@@ -210,6 +216,22 @@ fn module_paths_of(
     file_modules.iter().map(|(p, m)| (m.clone(), *p)).collect()
 }
 
+/// `setIncludeDirs`' include directories, as `sort` compares them: an
+/// empty list is `["."]`, each made absolute against the base directory
+/// (here the working directory, as [`crate::libraries::set_library_paths`]
+/// resolves them) by `mkAbsolute`, whose `normalise` drops `.` components
+/// and trailing separators but keeps `..`; `nubOn id`.  The primitive
+/// library directory every list ends with is left out.
+fn absolute_includes(inv: &Invocation) -> Vec<std::path::PathBuf> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
+    let dot = [std::path::PathBuf::from(".")];
+    let incs: &[std::path::PathBuf] = if inv.agda.include_paths.is_empty() { &dot } else { &inv.agda.include_paths };
+    let mut out: Vec<std::path::PathBuf> = incs.iter().map(|p| cwd.join(p).components().collect()).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// `hashText` of a file's text as read now; `None` when it no longer reads
 /// as text.
 fn text_hash_now(p: &std::path::Path) -> Option<u64> {
@@ -220,6 +242,7 @@ fn text_hash_now(p: &std::path::Path) -> Option<u64> {
 
 impl PipelineLoader {
     pub fn new(program_name: String, base_args: Vec<String>, base: Invocation) -> PipelineLoader {
+        let includes = absolute_includes(&base);
         PipelineLoader {
             program_name,
             base_args,
@@ -231,9 +254,11 @@ impl PipelineLoader {
             import_info: std::collections::BTreeMap::new(),
             module_report: None,
             rejected_module_paths: Vec::new(),
+            partial_log: None,
+            stopped_before_checking: false,
+            includes,
+            includes_changed: false,
             decoded: std::collections::BTreeSet::new(),
-            #[cfg(feature = "libraries")]
-            base_lib_warnings: crate::libraries::take_library_warnings(),
             sink: None,
             hl_sink: None,
         }
@@ -243,12 +268,23 @@ impl PipelineLoader {
     /// where `opts0 = optionsOnReload` — the options the session started
     /// with — followed by `setCommandLineOptions'`.  `Err` is why they are
     /// not accepted.
+    ///
+    /// `optionsOnReload` is the command line's options with
+    /// `optAbsoluteIncludePaths = []` (`AgdaTop.repl`), and what
+    /// `setCommandLineOptions` stores keeps the command line's
+    /// `optIncludePaths` and `optLibraries`, not `setLibraryPaths`'s: so
+    /// every load, `argv` or not, resolves its library paths afresh
+    /// (`setCommandLineOptions'`'s `setLibraryPaths`), from library files
+    /// read in this load (`resetState` empties `stLibCache`).  An
+    /// `.agda-lib` created, edited or deleted since the session started, or
+    /// since the last load, is what this load sees.
     fn invocation(&self, argv: &[String]) -> Result<Invocation, String> {
         // Appending `argv` to the original command line and re-running the
         // parser is the same thing for this option table, where every flag
         // is a fold over the defaults in argument order.  `test/interaction`
         // uses this: 25 of the 465 scripts load with `["-i.","-i.."]` or
         // `["--ignore-interfaces"]`.
+        #[cfg(not(feature = "libraries"))]
         if argv.is_empty() {
             return Ok(self.base.clone());
         }
@@ -383,6 +419,22 @@ impl FileLoader for PipelineLoader {
         self.interactive = on;
     }
 
+    fn take_partial_highlighting(&mut self) -> Option<agda_tc::interaction::highlighting::HighlightLog> {
+        self.partial_log.take()
+    }
+
+    fn imports_checked(&mut self) -> bool {
+        crate::take_import_checked()
+    }
+
+    fn stopped_before_checking(&mut self) -> bool {
+        self.stopped_before_checking
+    }
+
+    fn cache_reset(&mut self) -> bool {
+        self.includes_changed
+    }
+
     /// `callBackend "HTML"` (`crate::html::compile`) after the load of
     /// `file`, under the load's options.  The backend's own flags are the
     /// session's: `cmd_load'` parses `argv` with `parseBackendOptions` but
@@ -478,12 +530,27 @@ impl FileLoader for PipelineLoader {
             std::mem::replace(&mut self.last_argv, argv.to_vec()),
             std::mem::take(&mut self.import_info),
         );
+        // Nothing of what the last load left for the loaded-file cache
+        // ([`FileLoader::imports_checked`] and the rest), including when this
+        // one stops at its options.
+        self.stopped_before_checking = false;
+        self.includes_changed = false;
+        let _ = crate::take_import_checked();
+        // `resetState` empties `stLibCache` before `setCommandLineOptions'`
+        // reads a library file: nothing an earlier load read of one is used.
         #[cfg(feature = "libraries")]
-        let _ = crate::libraries::take_library_warnings();
+        {
+            let _ = crate::libraries::take_library_warnings();
+            crate::libraries::clear_lib_cache();
+        }
         // `cmd_load'`'s options ([`PipelineLoader::invocation`]).
         let mut inv = match self.invocation(argv) {
             Ok(i) => i,
-            Err(detail) => return LoadResult::Undecided { detail },
+            Err(detail) => {
+                // `setCommandLineOptions'` failed: `typeCheckMain` never ran.
+                self.stopped_before_checking = true;
+                return LoadResult::Undecided { detail };
+            }
         };
         inv.agda.input_file = Some(std::path::PathBuf::from(file));
         inv.ragda.interaction_load = true;
@@ -498,14 +565,11 @@ impl FileLoader for PipelineLoader {
         // `resetState` starts the load with an empty `stLibCache`, so the
         // main file's `parseSource` reads its project's library file, and
         // raises its warnings, first; `setCommandLineOptions'` reads the
-        // library files after it (an `argv`-free load reuses what `base`'s
-        // read raised).  `crate::pipeline::library_warnings` sorts them out.
+        // library files after it ([`PipelineLoader::invocation`] read them
+        // before).  `crate::pipeline::library_warnings` sorts them out.
         #[cfg(feature = "libraries")]
         {
-            let mut set = crate::libraries::take_library_warnings();
-            if argv.is_empty() {
-                set.extend(self.base_lib_warnings.iter().cloned());
-            }
+            let set = crate::libraries::take_library_warnings();
             crate::libraries::clear_lib_cache();
             crate::libraries::restore_library_warnings(set);
         }
@@ -513,6 +577,7 @@ impl FileLoader for PipelineLoader {
         // any highlighting an earlier load logged and left untaken.
         let _ = crate::take_running_info();
         let _ = crate::typecheck::take_highlighting();
+        self.partial_log = None;
         let _ = crate::warnings::take_interaction_warnings();
         let _ = crate::warnings::take_module_report();
         #[cfg(feature = "scope")]
@@ -530,6 +595,10 @@ impl FileLoader for PipelineLoader {
         // does its highlighting, behind it.
         #[cfg(all(feature = "scope", feature = "typecheck"))]
         crate::pipeline::set_highlight_sink(self.hl_sink.take());
+        // `setIncludeDirs`: `when (sort oldIncs /= sort incs) resetAllState`.
+        let includes = absolute_includes(&inv);
+        let includes_changed = includes != self.includes;
+        crate::pipeline::set_includes_changed(includes_changed);
         let outcome = match self.sink.take() {
             Some(mut sink) => crate::with_running_info_sink(
                 Box::new(move |level, msg, kind| sink(level as i32, msg, kind == crate::InfoKind::Report)),
@@ -537,6 +606,11 @@ impl FileLoader for PipelineLoader {
             ),
             None => crate::pipeline::run(&inv),
         };
+        // The persistent state keeps them, whether the load succeeds or not.
+        if crate::pipeline::includes_set() {
+            self.includes = includes;
+            self.includes_changed = includes_changed;
+        }
         // A library file the load read raised a warning (`libToTCM`) that the
         // load did not raise as one (it stopped before its type checking
         // took them up), which the load's report and buffers list.
@@ -561,6 +635,12 @@ impl FileLoader for PipelineLoader {
         match outcome {
             Outcome::Failed { text, .. } => {
                 if let Some(why) = load_error_not_rendered(&text) {
+                    // An error, only not rendered: one raised before the
+                    // loaded module's type checking requested no highlighting
+                    // log (`crate::pipeline` requests it once scope checking
+                    // is done, with highlighting on).
+                    self.partial_log = crate::typecheck::take_highlighting();
+                    self.stopped_before_checking = self.highlighting && self.partial_log.is_none();
                     return LoadResult::Undecided { detail: why };
                 }
                 let jump_to = jump_target(&text);
@@ -593,9 +673,10 @@ impl FileLoader for PipelineLoader {
                     pragma_status,
                 }
             }
-            Outcome::Unsupported { stage, detail } => LoadResult::Undecided {
-                detail: format!("{}: {detail}", stage.name()),
-            },
+            Outcome::Unsupported { stage, detail } => {
+                self.partial_log = crate::typecheck::take_highlighting();
+                LoadResult::Undecided { detail: format!("{}: {detail}", stage.name()) }
+            }
             // `Verdict::Goals`, rendered by `pipeline::render_goals`.  The
             // warnings of such a load are printed inside the goal buffer
             // under `———— Warnings ———` (`formatWarningsAndErrors`), from the

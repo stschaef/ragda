@@ -217,6 +217,58 @@ pub fn check_decls(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
     Ok(())
 }
 
+/// `mapM_ checkDeclCached ds` (`Rules/Decl.hs:85-138`): [`check_decls`],
+/// with the loaded-file cache's reads and writes logged for the driver
+/// ([`crate::interaction::highlighting::CacheMark`]).  This port has no
+/// cache of checked declarations: every declaration is checked, and the
+/// driver replays the cache's effect on the highlighting.
+///
+/// ```haskell
+/// checkDeclCached d@A.ScopedDecl{} = checkDecl d
+/// checkDeclCached d@(A.Section _ erased mname (A.GeneralizeTel _ tbinds) _) = do
+///   e <- readFromCachedLog
+///   ...                                      -- EnterSection
+///   writeToCurrentLog $ EnterSection erased mname tbinds
+///   checkDecl d
+///   readFromCachedLog >>= ...                -- LeaveSection
+///   writeToCurrentLog $ LeaveSection mname
+/// checkDeclCached d = do
+///   e <- readFromCachedLog
+///   case e of
+///     Just (Decl d', s) | compareDecl d d' -> restorePostScopeState s >> printSyntaxInfo (getRange d)
+///     _ -> cleanCachedLog >> checkDeclWrap d
+///   writeToCurrentLog $ Decl d
+/// ```
+pub fn check_decls_cached(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
+    use crate::interaction::highlighting::{cache_mark, logging, CacheMark};
+    if !logging(tc) {
+        return check_decls(tc, ds);
+    }
+    for d in ds {
+        match d {
+            a::Declaration::ScopedDecl(..) => check_decls(tc, std::slice::from_ref(d))?,
+            a::Declaration::Section(s) => {
+                cache_mark(
+                    tc,
+                    CacheMark::SectionEnter {
+                        erased: s.erased.clone(),
+                        name: s.name.clone(),
+                        tel: s.telescope.telescope.clone(),
+                    },
+                );
+                check_decls(tc, std::slice::from_ref(d))?;
+                cache_mark(tc, CacheMark::SectionLeave(s.name.clone()));
+            }
+            _ => {
+                cache_mark(tc, CacheMark::DeclStart(Box::new(d.clone())));
+                check_decls(tc, std::slice::from_ref(d))?;
+                cache_mark(tc, CacheMark::DeclEnd);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `checkDecl`: one declaration, plus the post-typing check that ends it.
 ///
 /// Upstream's `checkDecl` is `metasCreatedBy (case d of ...)` followed by the
@@ -550,7 +602,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         // `isNameInScope` filter.
         a::Declaration::ScopedDecl(s) => {
             crate::rules::term::set_scope(tc, &s.scope);
-            check_decls(tc, s.decls.as_slice())
+            check_decls_cached(tc, s.decls.as_slice())
         }
         a::Declaration::Mutual(m) => check_mutual(tc, m),
 
@@ -586,7 +638,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 
         // `A.Section _r er x tel ds -> meta $ checkSection er x tel ds`.
         a::Declaration::Section(s) => {
-            check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls)
+            check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls, true)
         }
 
         // `A.Import _ _ dir -> none $ checkImportDirective dir`
@@ -4177,13 +4229,16 @@ pub fn check_section(
     name: &a::name::ModuleName,
     gtel: &a::GeneralizeTelescope,
     ds: &[a::Declaration],
+    cached: bool,
 ) -> TCM<()> {
     let m = tc.st.side.intern_module(name.clone());
     // `tr = applyUnless (null tel) $ applyWhenJust mm $ \ m ->
     //    traceCallCPS $ CheckModuleParameters m tel`: the telescope is checked
     // under the call, at the telescope's range; the continuation gets the
     // call and range the section was entered with back.
-    let body = |tc: &mut Tc<'_>| check_decls(tc, ds);
+    // `checkSection`'s `mapM_ checkDeclCached ds`; `checkWhere`'s
+    // `newSection e m tel $ checkDecls ds` (`cached == false`).
+    let body = |tc: &mut Tc<'_>| if cached { check_decls_cached(tc, ds) } else { check_decls(tc, ds) };
     if gtel.telescope.is_empty() {
         return check_section_(tc, m, gtel, &body);
     }
@@ -4327,7 +4382,7 @@ pub fn check_where<R>(
             // `solveSizeConstraints` calls, `Rules/Decl.hs:235`, `:742`).
             tc.scoped(
                 |e| e.flags.set_checking_where(true),
-                |tc| check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls),
+                |tc| check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls, false),
             )?;
             // "We need to check the body in its original erasure status."
             // `withCurrentModule m ret`.

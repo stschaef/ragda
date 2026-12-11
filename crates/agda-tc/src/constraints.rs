@@ -1360,7 +1360,11 @@ pub fn solve_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<()> {
                     e.vars = vars.0;
                     e.cold = cold.0;
                 },
-                |tc| crate::rules::def::check_fun_def_resumed(tc, &fd.0, &fd.1, &fd.2),
+                |tc| {
+                    crate::interaction::highlighting::without_cache(tc, |tc| {
+                        crate::rules::def::check_fun_def_resumed(tc, &fd.0, &fd.1, &fd.2)
+                    })
+                },
             );
             tc.st.swap_scope(saved);
             r

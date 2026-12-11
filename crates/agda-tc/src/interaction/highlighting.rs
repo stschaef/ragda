@@ -92,6 +92,46 @@ pub struct HlEvent {
     /// A `highlightAsTypeChecked` print ([`highlight_as_type_checked`]):
     /// no builder, no range, no tokens consumed.
     pub typechecks: Option<Box<TypeChecks>>,
+    /// A step of the loaded-file cache's log ([`CacheMark`]): prints
+    /// nothing by itself.
+    pub cache: Option<Box<CacheMark>>,
+}
+
+/// Where `checkDeclCached` and `createInterface` read and write the
+/// loaded-file cache's log (`Agda.TypeChecking.Monad.Caching`,
+/// `Rules/Decl.hs:85-138`, `Interaction/Imports.hs:1438-1458`), logged among
+/// the events so that the driver can replay the cache against the previous
+/// load's log ([`HighlightLog::events`]).
+///
+/// This port checks every declaration again; what the cache changes that
+/// can be seen is the highlighting: a declaration the cache has is not
+/// checked (no `highlight_`, no warning, no `highlightAsTypeChecked`), its
+/// highlighting is the cached state's `stSyntaxInfo` restricted to its range
+/// (`printSyntaxInfo`), and it consumes no tokens.  The driver decides, from
+/// these marks, which declarations upstream would have taken from the cache.
+#[derive(Clone, Debug)]
+pub enum CacheMark {
+    /// `cachingStarts`, then `readFromCachedLog` and `writeToCurrentLog
+    /// (Pragmas opts)` (`Imports.hs:1438-1450`): the checked module and its
+    /// pragma options (rendered for comparison: `opts == opts'`).
+    /// `caching`: `enableCaching` (`optCaching`), which
+    /// `activateLoadedFileCache` reads.
+    /// `imports_checked`: a module this load imports was type-checked
+    /// (`createInterfaceIsolated`'s `cleanCachedLog`, before any of this).
+    ///
+    /// `cache_reset`: the load's include directories differ from the last
+    /// load's, so `setIncludeDirs` ran `resetAllState`, which empties
+    /// `stLoadedFileCache` (before the imports were checked).
+    Pragmas { module: TopLevelModuleName<()>, opts: String, caching: bool, imports_checked: bool, cache_reset: bool },
+    /// `checkDeclCached d` begins: its `readFromCachedLog`.
+    DeclStart(Box<Declaration>),
+    /// `checkDeclCached d` ends, having checked `d`: its `writeToCurrentLog
+    /// (Decl d)`.  Not logged for a declaration that failed.
+    DeclEnd,
+    /// `checkDeclCached` of a section: its `EnterSection` read and write.
+    SectionEnter { erased: agda_syntax::common::Erased, name: ModuleName, tel: a::Telescope },
+    /// ... and its `LeaveSection` read and write, after the section checked.
+    SectionLeave(ModuleName),
 }
 
 /// One of the two prints of `highlightAsTypeChecked rPre r m`
@@ -181,6 +221,19 @@ pub struct HighlightLog {
     /// that may be rolled back ([`interactive_mark`]).  `None` entries keep
     /// the stack paired.  See [`HighlightLog::final_prefix`].
     pub holds: Vec<Option<usize>>,
+    /// Inside `withoutCache` (`solveConstraint_ (CheckFunDef ..)`,
+    /// `Constraints.hs:331`): the cache is `Nothing` there, so nothing reads
+    /// or writes its log and no [`CacheMark`] is logged.
+    pub without_cache: u32,
+    /// The loaded module's pragma options, rendered, and its `optCaching`:
+    /// what `createInterface` logs as `Pragmas opts` ([`CacheMark::Pragmas`]).
+    pub cache_pragmas: (String, bool),
+    /// A module the load imports was type-checked from source
+    /// ([`CacheMark::Pragmas`]).
+    pub imports_checked: bool,
+    /// The loaded-file cache was reset before this load's type checking
+    /// ([`CacheMark::Pragmas`]).
+    pub cache_reset: bool,
 }
 
 /// Called with the log after each event is logged, so a front end can print
@@ -367,6 +420,7 @@ fn highlight_as_type_checked_<R>(
                 builder: Vec::new(),
                 warning: None,
                 typechecks: Some(Box::new(TypeChecks { pre: pre.clone(), r: r.clone(), after })),
+                cache: None,
             });
             l.notify();
         }
@@ -472,6 +526,7 @@ fn push_type_checks(tc: &mut Tc<'_>, f: &HlFrame, after: bool) {
             builder: Vec::new(),
             warning: None,
             typechecks: Some(Box::new(TypeChecks { pre: f.pre.clone(), r: f.r.clone(), after })),
+            cache: None,
         });
         l.notify();
     }
@@ -508,6 +563,46 @@ pub fn refuse_interactive(tc: &mut Tc<'_>, why: &str) {
     if let Some(l) = log_mut(tc).filter(|l| l.interactive) {
         l.refuse(why);
     }
+}
+
+/// Log a step of the loaded-file cache's log ([`CacheMark`]), unless inside
+/// `withoutCache`.
+pub fn cache_mark(tc: &mut Tc<'_>, mark: CacheMark) {
+    if let Some(l) = log_mut(tc).filter(|l| l.without_cache == 0) {
+        l.events.push(HlEvent {
+            level: HlLevel::Partial,
+            range: Range::None,
+            builder: Vec::new(),
+            warning: None,
+            typechecks: None,
+            cache: Some(Box::new(mark)),
+        });
+        l.notify();
+    }
+}
+
+/// `writeToCurrentLog $ Pragmas opts` (`Imports.hs:1438-1450`), before the
+/// loaded module's first declaration is checked.
+pub fn cache_pragmas(tc: &mut Tc<'_>) {
+    let Some(l) = log_mut(tc) else { return };
+    let Some(module) = l.top.clone() else { return };
+    let (opts, caching) = l.cache_pragmas.clone();
+    let imports_checked = l.imports_checked;
+    let cache_reset = l.cache_reset;
+    cache_mark(tc, CacheMark::Pragmas { module, opts, caching, imports_checked, cache_reset });
+}
+
+/// `withoutCache m` (`Monad/Caching.hs`): run `k` with the cache's log out
+/// of reach ([`HighlightLog::without_cache`]).
+pub fn without_cache<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
+    if let Some(l) = log_mut(tc) {
+        l.without_cache += 1;
+    }
+    let r = k(tc);
+    if let Some(l) = log_mut(tc) {
+        l.without_cache = l.without_cache.saturating_sub(1);
+    }
+    r
 }
 
 pub fn logging(tc: &Tc<'_>) -> bool {
@@ -835,6 +930,7 @@ pub fn generate_syntax_info(tc: &mut Tc<'_>, d: &Declaration, level: HlLevel) {
         builder: out,
         warning: None,
         typechecks: None,
+        cache: None,
     });
     l.notify();
 }
@@ -854,6 +950,7 @@ pub fn log_warning(tc: &mut Tc<'_>, name: &'static str, builder: Vec<(Range, Asp
         builder,
         warning: Some(name),
         typechecks: None,
+        cache: None,
     });
 }
 
