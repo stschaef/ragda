@@ -4496,10 +4496,21 @@ fn split_con(
         // the same soft `SplitError`, carrying the blocker, which
         // `catchIlltypedPatternBlockedOnMeta` (`Rules/Term.hs:1029`) reads to
         // postpone the whole definition (`Rules/Def.hs:130-134`).
-        UnifyResult::Blocked(bl) => crate::rules::type_error(
-            tc,
-            TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(Some(bl))),
-        ),
+        UnifyResult::Blocked(bl) => {
+            let site = if crate::error_pretty::recording(tc) {
+                let name = tc.st.terms.con_head(c).name;
+                crate::error_pretty::record_unification_stuck(tc, name, &delta1_gamma, &cixs_args, &ixs2_args, Vec::new())
+            } else {
+                0
+            };
+            crate::error_pretty::with_site(
+                crate::rules::type_error(
+                    tc,
+                    TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(Some(bl))),
+                ),
+                site,
+            )
+        }
         UnifyResult::Stuck(why) => Err(TCErr::NotImplemented(why)),
         // "Unclear situation.  Try next split." (`Rules/LHS.hs:1517`):
         // `UnifyStuck errs -> stuck Nothing errs`, a *soft* `SplitError`, so

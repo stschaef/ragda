@@ -2698,7 +2698,21 @@ fn check_arguments_e_go_(
     // every `--cubical` file with it.
     if !exph.is_dont_expand_last() {
         // `traceCallE (CheckArguments sFun [] …)`: the whole application.
-        step_frame(tc, &sfun_range);
+        // Upstream's steps nest (each recurses inside its own `traceCallE`),
+        // and this one is not interesting (`interestingCall`), so `envCall`
+        // stays the last argument's step: while recording, that step's
+        // frame ([`crate::error_pretty::push_check_args`]) is kept under
+        // this one's range.
+        if crate::error_pretty::recording(tc) && !args.is_empty() {
+            let parent = tc.env.call.clone();
+            tc.env.call = Some(std::rc::Rc::new(crate::monad::base::CallNode::new(
+                Call::Range,
+                crate::monad::base::CallRange::of(sfun_range.clone()),
+                parent,
+            )));
+        } else {
+            step_frame(tc, &sfun_range);
+        }
         if hl && !args.is_empty() {
             step_hl(tc, &sfun_range, frames);
         }

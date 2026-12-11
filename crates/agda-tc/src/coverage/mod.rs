@@ -1446,12 +1446,16 @@ fn split_on_a_variable(
 ) -> TCM<Step> {
     let xs = split::split_strategy(bs);
     let mut last: Option<TCErr> = None;
+    // The payload of `last`, when it is a stuck unification and error
+    // rendering records (`error_pretty::stash_unification_stuck`).
+    let mut last_unif = None;
     for allow in [
         AllowPartialCover::NoAllowPartialCover,
         AllowPartialCover::YesAllowPartialCover,
     ] {
         for x in &xs {
             let mark = tc.st.undo_mark();
+            crate::error_pretty::clear_unification_stuck(tc);
             match split::split(tc, allow, sc, x) {
                 Ok(cov) => {
                     tc.st.commit(mark);
@@ -1513,6 +1517,7 @@ fn split_on_a_variable(
                     // (`\ _err -> continue xs YesAllowPartialCover …`,
                     // `Coverage.hs:353-355`): the last failure wins.
                     last = Some(e);
+                    last_unif = crate::error_pretty::clear_unification_stuck(tc);
                 }
             }
         }
@@ -1529,8 +1534,9 @@ fn split_on_a_variable(
                 crate::monad::base::TypeError::SplitError(
                     crate::monad::base::SplitError::UnificationStuck(None),
                 ),
-            )
-            .unwrap_err();
+            );
+            let site = crate::error_pretty::take_unification_stuck(tc, last_unif);
+            let e = crate::error_pretty::with_site(e, site).unwrap_err();
             Err(with_range_of_candidate_clauses(tc, cs, sc, e))
         }
         Some(e) => Err(with_range_of_candidate_clauses(tc, cs, sc, e)),

@@ -2876,7 +2876,7 @@ fn whole_scopes(
 
 /// The tags whose body `agda_tc::error_pretty` renders.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply", "SplitError.UnificationStuck", "InstanceNoCandidate"];
+pub(crate) const RENDERED_ERRORS: &[&str] = &["UnequalTerms", "UnequalTypes", "MismatchedProjectionsError", "ShouldBeRecordType", "CannotApply", "SplitError.UnificationStuck", "InstanceNoCandidate", "VariableIsIrrelevant", "VariableIsErased", "DefinitionIsIrrelevant", "DefinitionIsErased"];
 
 /// Fill in the body of a type error, if `agda_tc::error_pretty` can render
 /// it: `prettyError`'s `prettyTCM e` and `prettyTCM (envCall)` under the
@@ -5294,7 +5294,7 @@ fn blames_the_port(
     match e {
         ScopeError::Unsupported(..) => true,
         ScopeError::NotInScope(..)
-        | ScopeError::NoSuchModule(_)
+        | ScopeError::NoSuchModule(..)
         | ScopeError::AmbiguousName(..)
         | ScopeError::AmbiguousModule(..) => !unresolved.is_empty() || !failures.is_empty(),
         _ => false,
@@ -5321,7 +5321,14 @@ fn scope_diagnostic(
     let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
     SCOPE_ERROR_RANGE.with(|r| *r.borrow_mut() = Some(e.range()));
     SCOPE_ERROR_EXTRA.with(|r| *r.borrow_mut() = e.extra_error_ranges());
-    let message = e.to_string();
+    let mut message = e.to_string();
+    // `NoSuchModule` is raised under every kind of frame (a declaration's,
+    // an expression's, which this port records only for some): with none
+    // recorded, the body would go out without the trail upstream prints
+    // under it, and is left out.
+    if call.is_none() && matches!(e, agda_syntax::scope::monad::ScopeError::NoSuchModule(..)) {
+        message.clear();
+    }
     // An empty body is a message this port does not print (see
     // `ScopeError`'s `Display`): the diagnostic is tag-only, and a trail
     // under a missing body would not be agda's either.

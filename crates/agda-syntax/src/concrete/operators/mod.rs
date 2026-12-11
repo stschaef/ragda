@@ -388,7 +388,7 @@ pub fn render_operator_error(info: &OperatorInformation) -> Option<String> {
             vcat(lines)
         }
     };
-    render_operator_information(info, render(&head), &info.simple_names)
+    render_operator_information(info, crate::common::pretty::render_noted(&head), &info.simple_names)
 }
 
 /// `unambiguous` of `AmbiguousParseForApplication` (`Errors.hs:1066`):

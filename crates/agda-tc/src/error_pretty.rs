@@ -217,13 +217,76 @@ pub fn record_unification_stuck(
     if !recording(tc) || cixs.len() != gixs.len() {
         return 0;
     }
+    let rec = unif_stuck_record(tc, con, tel, cixs, gixs, errs);
+    attach_unification_stuck(tc, rec)
+}
+
+fn unif_stuck_record(
+    tc: &mut Tc<'_>,
+    con: crate::syntax_internal::QNameId,
+    tel: &crate::syntax_internal::Telescope,
+    cixs: &[(agda_syntax::common::ArgInfo, TermId)],
+    gixs: &[(agda_syntax::common::ArgInfo, TermId)],
+    errs: Vec<Rc<UnifFailure>>,
+) -> Rc<UnifStuckRecord> {
     let site = tel_site(tc, tel);
     let mut fr = |xs: &[(agda_syntax::common::ArgInfo, TermId)]| {
         xs.iter().map(|(i, t)| (i.clone(), freeze(tc, *t))).collect::<Vec<_>>()
     };
     let cixs = fr(cixs);
     let gixs = fr(gixs);
-    let rec = Rc::new(UnifStuckRecord { con, site, binders: tel.len() as u32, cixs, gixs, errs });
+    Rc::new(UnifStuckRecord { con, site, binders: tel.len() as u32, cixs, gixs, errs })
+}
+
+/// The coverage checker's `stuck Nothing errs` (`Coverage.hs:1053`), while
+/// recording: its `UnificationStuck` payload, kept in
+/// [`ErrorRecords::coverage_unif`] until `cover`'s `splitError` raises the
+/// error ([`take_unification_stuck`]).  This port carries the stuck split
+/// out of `split` as a `NotImplemented` marker
+/// ([`crate::coverage::split::CERTIFIED_UNIFICATION_STUCK`]), which has no
+/// room for it.
+pub fn stash_unification_stuck(
+    tc: &mut Tc<'_>,
+    con: crate::syntax_internal::QNameId,
+    tel: &crate::syntax_internal::Telescope,
+    cixs: &[(agda_syntax::common::ArgInfo, TermId)],
+    gixs: &[(agda_syntax::common::ArgInfo, TermId)],
+    errs: Vec<Rc<UnifFailure>>,
+) {
+    if !recording(tc) {
+        return;
+    }
+    let rec = (cixs.len() == gixs.len()).then(|| unif_stuck_record(tc, con, tel, cixs, gixs, errs));
+    if let Some(e) = records(tc) {
+        e.coverage_unif = rec;
+    }
+}
+
+/// A stuck coverage split whose payload is not known: a later
+/// [`take_unification_stuck`] finds nothing.
+pub fn stash_unification_stuck_none(tc: &mut Tc<'_>) {
+    if let Some(e) = records(tc) {
+        e.coverage_unif = None;
+    }
+}
+
+/// Forget the payload [`stash_unification_stuck`] kept, before one more
+/// split is tried.
+pub fn clear_unification_stuck(tc: &mut Tc<'_>) -> Option<Rc<UnifStuckRecord>> {
+    records(tc).and_then(|e| e.coverage_unif.take())
+}
+
+/// Record the error site of the coverage checker's `UnificationStuck`, as
+/// raised by `splitError`, with the payload `rec` its split kept; `0` with
+/// none.
+pub fn take_unification_stuck(tc: &mut Tc<'_>, rec: Option<Rc<UnifStuckRecord>>) -> u32 {
+    match rec {
+        Some(rec) if recording(tc) => attach_unification_stuck(tc, rec),
+        _ => 0,
+    }
+}
+
+fn attach_unification_stuck(tc: &mut Tc<'_>, rec: Rc<UnifStuckRecord>) -> u32 {
     let i = record_error_site(tc, &[]);
     if let Some(e) = records(tc) {
         if let Some(es) = i.checked_sub(1).and_then(|i| e.sites.get_mut(i as usize)) {
@@ -253,7 +316,10 @@ pub enum CallRecord {
     /// `CheckFunDefCall _ f _ _`, as `checkIApplyConfluence_` traces it
     /// (`IApplyConfluence.hs:64`): `fsep $ pwords "when checking the
     /// definition of" ++ [prettyTCM f]` (`Pretty/Call.hs`).
-    FunDef { f: crate::syntax_internal::QNameId, site: PrintSite },
+    ///
+    /// Also `checkFunDefS`' `traceCall (CheckFunDefCall (getRange i) name
+    /// True)` (`Rules/Def.hs:256`), whose range `range` is.
+    FunDef { f: crate::syntax_internal::QNameId, range: Option<agda_syntax::position::Range>, site: PrintSite },
     /// `CheckIApplyConfluence _ f lhs u_e v_e ty`, traced around one face's
     /// comparison in `checkIApplyConfluence` (`IApplyConfluence.hs:128`).
     /// The terms are frozen as [`ErrorSite::inst`] is.  `err` is the
@@ -402,6 +468,9 @@ pub struct ErrorRecords {
     /// ([`in_constraint`]): an error from it has no frame here, and a check
     /// that starts earlier may have one.
     pub unrecorded_constraint: bool,
+    /// The `UnificationStuck` payload of the coverage checker's last stuck
+    /// split ([`stash_unification_stuck`]).
+    pub coverage_unif: Option<Rc<UnifStuckRecord>>,
 }
 
 /// Is error rendering recording?  One load and a branch.
@@ -858,11 +927,29 @@ pub fn fun_def_call<R>(
 ) -> TCM<R> {
     if recording(tc) {
         let site = current_site(tc);
-        let c = push_call(tc, CallRecord::FunDef { f, site });
+        let c = push_call(tc, CallRecord::FunDef { f, range: None, site });
         tc.trace_call(c, k)
     } else {
         k(tc)
     }
+}
+
+/// `traceCall (CheckFunDefCall (getRange i) name True)` of `checkFunDefS`
+/// (`Rules/Def.hs:256`): a [`CallRecord::FunDef`] while recording, the
+/// range for `envRange` otherwise (as [`opaque_call_ranged`]).
+pub fn fun_def_call_ranged<R>(
+    tc: &mut Tc<'_>,
+    f: crate::syntax_internal::QNameId,
+    range: crate::monad::base::CallRange,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    if !recording(tc) {
+        return tc.trace_range(range, k);
+    }
+    let site = current_site(tc);
+    let r = known_range(&range);
+    let c = push_call(tc, CallRecord::FunDef { f, range: r, site });
+    tc.trace_call(c, |tc| tc.trace_range(range, k))
 }
 
 /// `traceCall (CheckIApplyConfluence (getRange cl) f (applySubst phi lhs)
@@ -1132,6 +1219,10 @@ fn renders(k: &TypeError) -> bool {
             | TypeError::CannotApply
             | TypeError::SplitError(crate::monad::base::SplitError::UnificationStuck(_))
             | TypeError::InstanceNoCandidate(..)
+            | TypeError::VariableIsIrrelevant(_)
+            | TypeError::VariableIsErased(_)
+            | TypeError::DefinitionIsIrrelevant(_)
+            | TypeError::DefinitionIsErased(_)
     )
 }
 
@@ -1395,6 +1486,36 @@ fn render_with(
             unification_stuck(st, recs, d, opts, &mut ps)?
         }
         TypeError::InstanceNoCandidate(..) => instance_no_candidate(st, recs, d, opts, &mut ps)?,
+        // ```haskell
+        // VariableIsIrrelevant x -> fsep $
+        //   "Variable" : prettyTCM (nameConcrete x) : pwords "is declared irrelevant, so it cannot be used here"
+        // VariableIsErased x -> fsep $
+        //   "Variable" : prettyTCM (nameConcrete x) : pwords "is declared erased, so it cannot be used here"
+        // ```
+        //
+        // (`Errors.hs:536-540`.)
+        TypeError::VariableIsIrrelevant(x) | TypeError::VariableIsErased(x) => {
+            let what = if matches!(d.kind, TypeError::VariableIsIrrelevant(_)) { "irrelevant" } else { "erased" };
+            let mut ws = vec![text("Variable"), text(agda_utils::resolve(*x).to_string())];
+            ws.extend(pwords(&format!("is declared {what}, so it cannot be used here")));
+            fsep(ws)
+        }
+        // ```haskell
+        // DefinitionIsIrrelevant x -> fsep $
+        //   "Identifier" : prettyTCM x : pwords "is declared irrelevant, so it cannot be used here"
+        // DefinitionIsErased x -> fsep $
+        //   "Identifier" : prettyTCM x : pwords "is declared erased, so it cannot be used here"
+        // ```
+        //
+        // (`Errors.hs:525-529`.)
+        TypeError::DefinitionIsIrrelevant(q) | TypeError::DefinitionIsErased(q) => {
+            let what = if matches!(d.kind, TypeError::DefinitionIsIrrelevant(_)) { "irrelevant" } else { "erased" };
+            let es = error_site(st, recs, d)?;
+            let env = site_env(st, recs.top_module, &es.site, 0, &mut ps)?;
+            let mut ws = vec![text("Identifier"), qname_doc(st, &env, opts, &mut ps, *q)?];
+            ws.extend(pwords(&format!("is declared {what}, so it cannot be used here")));
+            fsep(ws)
+        }
         _ => return Err("not a constructor this module renders"),
     };
     let es = error_site(st, recs, d)?;
@@ -2812,8 +2933,8 @@ fn call_frame(
                     }
                     return Ok((d, range.flatten()));
                 }
-                Some(CallRecord::FunDef { f, site }) => {
-                    decide(None);
+                Some(CallRecord::FunDef { f, range: r, site }) => {
+                    decide(r.clone());
                     let env = site_env(st, recs.top_module, site, 0, ps)?;
                     let mut ws = pwords("when checking the definition of");
                     ws.push(qname_doc(st, &env, opts, ps, *f)?);
