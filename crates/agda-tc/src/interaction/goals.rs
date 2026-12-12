@@ -1142,6 +1142,14 @@ pub fn a2c_builtins_of(st: &TCState) -> A2cBuiltins {
         from_neg: name(BuiltinId::BuiltinFromNeg),
         zero: name(BuiltinId::BuiltinZero),
         suc: name(BuiltinId::BuiltinSuc),
+        sorts: crate::monad::builtin::infallible_sort_kit(st)
+            .map(|k| {
+                [k.prop, k.set, k.sset, k.propomega, k.setomega, k.ssetomega]
+                    .iter()
+                    .map(|q| st.terms.qname(*q).clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

@@ -266,7 +266,7 @@ pub fn encode_display_info(info: &DisplayInfo) -> Value {
             gap("Info_WhyInScope's filepath is not kept".into());
             kind(
                 "WhyInScope",
-                vec![("thing", Value::String(y.clone())), ("message", Value::String(doc.clone()))],
+                vec![("thing", Value::String(y.clone())), ("message", Value::String(doc.text.clone()))],
             )
         }
         DisplayInfo::Info_InferredType(doc) => {

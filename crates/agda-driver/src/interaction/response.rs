@@ -153,7 +153,7 @@ pub enum DisplayInfo {
     Info_ModuleContents(String),
     /// `Info_WhyInScope why`, printed (`explainWhyInScope`): the name asked
     /// about and the explanation.
-    Info_WhyInScope(String, String),
+    Info_WhyInScope(String, agda_syntax::common::pretty::AnnText),
     /// `Info_Constraints s`, printed (`EmacsTop.hs:180`, `vcat $ map
     /// prettyTCM s`).
     Info_Constraints(String),

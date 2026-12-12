@@ -2047,7 +2047,12 @@ impl<'t, 'a> Hiliter<'t, 'a> {
             Range::None
         };
         let mut bs = x.name.binding_site.clone();
-        if include && bs.is_none() && !self.in_top_module(x) {
+        // A name with no range to highlight at all (`hiliteCName` emits at
+        // `fr` and `getRange (x : xs)` only), such as `highlightExpr`'s
+        // `dummy` axiom name, produces nothing whatever its binding site:
+        // there is no site to look up.
+        let nowhere = fr.is_none() && x.name.concrete.range().is_none() && quals.iter().all(|q| q.range().is_none());
+        if include && bs.is_none() && !nowhere && !self.in_top_module(x) {
             // A name of another file read back from an interface's
             // signature: upstream serialises its binding site
             // (`SerialisedRange`), this port's term tables do not
