@@ -55,6 +55,11 @@
             ];
           };
 
+          # `mkRagda { pgo = false; }` is the cheap build: cargo's `release`
+          # profile (thin LTO, 4 codegen units) through the ordinary
+          # cargoBuildHook, with no instrumented build and no training run.
+          # It is exposed as `packages.ragda-nopgo`.
+          #
           # The optimised build: fat LTO plus profile-guided optimisation,
           # trained during the build (as CPython's --enable-optimizations
           # does).  buildPhase builds an instrumented ragda through the same
@@ -63,16 +68,36 @@
           # suite; and merges the profile, which the final build then reads.
           # A profile cannot be committed instead: it is keyed by mangled
           # names, which change with the target and the build configuration.
-          ragda = rustPlatform.buildRustPackage {
-            pname = "ragda";
+          mkRagda = { pgo ? true }: rustPlatform.buildRustPackage ({
+            pname = if pgo then "ragda" else "ragda-nopgo";
             version = "0.1.0";
             inherit src;
             cargoLock.lockFile = ./Cargo.lock;
-            buildType = "fat";
+            buildType = if pgo then "fat" else "release";
             cargoBuildFlags = [ "-p" "agda-cli" ];
 
             nativeBuildInputs = [ pkgs.makeWrapper pkgs.findutils ];
 
+            # The test suites need an Agda checkout (~/agda); they run in
+            # scripts/gate.sh, not in the sandbox.
+            doCheck = false;
+
+            # The binary's compiled-in data directory is the build tree,
+            # which is gone after the build: ship the bundled primitive
+            # library and point Agda_datadir at it.
+            postInstall = ''
+              mkdir -p $out/share/ragda
+              cp -r crates/agda-cli/data/lib $out/share/ragda/
+              wrapProgram $out/bin/ragda --set-default Agda_datadir $out/share/ragda
+            '';
+
+            meta = with lib; {
+              description = "A Rust port of the Agda type checker";
+              license = licenses.mit;
+              mainProgram = "ragda";
+              platforms = platforms.unix;
+            };
+          } // lib.optionalAttrs pgo {
             # Both builds go through cargoBuildHook, so they get identical cargo
             # settings and hence identical mangled names: the profile matches.
             dontCargoBuild = true;
@@ -126,31 +151,14 @@
               rm -rf $pgo/raw $pgo/work $gen
               runHook postBuild
             '';
+          });
 
-            # The test suites need an Agda checkout (~/agda); they run in
-            # scripts/gate.sh, not in the sandbox.
-            doCheck = false;
-
-            # The binary's compiled-in data directory is the build tree,
-            # which is gone after the build: ship the bundled primitive
-            # library and point Agda_datadir at it.
-            postInstall = ''
-              mkdir -p $out/share/ragda
-              cp -r crates/agda-cli/data/lib $out/share/ragda/
-              wrapProgram $out/bin/ragda --set-default Agda_datadir $out/share/ragda
-            '';
-
-            meta = with lib; {
-              description = "A Rust port of the Agda type checker";
-              license = licenses.mit;
-              mainProgram = "ragda";
-              platforms = platforms.unix;
-            };
-          };
+          ragda = mkRagda { };
+          ragda-nopgo = mkRagda { pgo = false; };
         in
         {
           packages = {
-            inherit ragda;
+            inherit ragda ragda-nopgo;
             default = ragda;
           };
 
