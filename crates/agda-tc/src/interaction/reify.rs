@@ -964,10 +964,18 @@ impl<'r, 's> Reifier<'r, 's> {
                     self.interaction_of.insert(x, ii);
                     a::Expr::QuestionMark(Box::new(expr::QuestionMark { info: mi, id: ii }))
                 }
-                None => a::Expr::QuestionMark(Box::new(expr::QuestionMark {
-                    info: mi,
-                    id: agda_syntax::common::InteractionId(-1),
-                })),
+                // The callers that do not keep the points (the helper
+                // function type, a make-case's clauses) run upstream under
+                // `liftLocalState` or reload afterwards, but *within* the
+                // printing the registration is still in force: a second
+                // occurrence of the meta is an interaction meta by then and
+                // prints `_` (`cong : (? → ? ⊎ _) → …`).  Remember it here
+                // without touching the state.
+                None => {
+                    let ii = agda_syntax::common::InteractionId(-1);
+                    self.interaction_of.insert(x, ii);
+                    a::Expr::QuestionMark(Box::new(expr::QuestionMark { info: mi, id: ii }))
+                }
             });
         }
         let mv = self.tc.st.meta(x).clone();

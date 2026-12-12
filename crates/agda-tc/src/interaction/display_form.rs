@@ -594,6 +594,11 @@ fn match_term(
         return Ok(false);
     }
     let v = crate::reduce::instantiate(tc, v)?;
+    // `case (unSpine p, unSpine v) of`: a projection applied postfix
+    // (`P' .snd`) matches the prefix application a module application's
+    // display form was made with (`snd P'`), and the other way round.
+    let p = crate::reflection::quote::un_spine(tc, p);
+    let v = crate::reflection::quote::un_spine(tc, v);
     match tc.st.terms.view(p) {
         Term::Var(i, es) if i >= lo && i < lo + n => {
             if es.len != 0 {

@@ -79,6 +79,9 @@ pub struct A2cBuiltins {
     pub from_neg: Option<AQName>,
     pub zero: Option<AQName>,
     pub suc: Option<AQName>,
+    /// The six primitive sort names (`SortKit`), which a reified `Sort`
+    /// prints with (`reifySort`); see [`AbsToCon::sort_name_site`].
+    pub sorts: Vec<AQName>,
 }
 
 /// `Env` plus `stConcreteNames`.
@@ -273,6 +276,7 @@ impl<'n> AbsToCon<'n> {
             from_neg: in_scope(&builtins.from_neg),
             zero: builtins.zero,
             suc: builtins.suc,
+            sorts: builtins.sorts,
         };
         // "pick concrete names for in-scope names now so we don't
         // accidentally shadow them".
@@ -378,6 +382,28 @@ impl<'n> AbsToCon<'n> {
             copies().next().map(|a| a.name.name.binding_site.clone()).unwrap_or(Range::None)
         };
         self.name_aspects_at(opp, nk, &bs)
+    }
+
+    /// The binding site of a primitive sort name read back from an
+    /// interface (which keeps none, see [`AbsToCon::def_name_aspects`]).
+    ///
+    /// `reifySort` prints `Univ u l` with `nameOfUniv` of the `SortKit`, the
+    /// very `QName` its `BUILTIN` pragma bound, so upstream's binding site is
+    /// that pragma's (`Agda.Primitive`'s `{-# BUILTIN TYPE Set #-}`) however
+    /// the name is spelled in scope (`open Agda.Primitive renaming (Set to
+    /// Type)`, which [`AbsToCon::def_name_aspects`] cannot see through).  The
+    /// defining module's own scope holds that copy.
+    fn sort_name_site(&self, q: &AQName) -> Option<Range> {
+        if !q.name.binding_site.is_none() || !self.builtins.sorts.iter().any(|s| s.name.id == q.name.id) {
+            return None;
+        }
+        let m = self.scope.modules.get(&q.module_name)?;
+        m.name_spaces.iter().find_map(|ns| {
+            ns.names.values().flat_map(|xs| xs.iter()).find_map(|an| {
+                let n = &an.name.name;
+                (n.id == q.name.id && !n.binding_site.is_none()).then(|| n.binding_site.clone())
+            })
+        })
     }
 
     fn name_aspects_at(&self, opp: bool, nk: NameKind, r: &Range) -> Aspects {
@@ -740,7 +766,10 @@ impl<'n> AbsToCon<'n> {
             }
             a::Expr::Def_(d) => {
                 let q = self.lookup_qname(AllowAmbiguousNames::AmbiguousConProjs, &d.name)?;
-                let asp = self.def_name_aspects(false, NameKind::Function, &d.name.name, &q);
+                let asp = match self.sort_name_site(&d.name) {
+                    Some(bs) => self.name_aspects_at(false, NameKind::Function, &bs),
+                    None => self.def_name_aspects(false, NameKind::Function, &d.name.name, &q),
+                };
                 let q = match d.suffix {
                     a::Suffix::NoSuffix => q,
                     a::Suffix::Suffix(i) => add_suffix_concrete(self.unicode, i as u64, q),

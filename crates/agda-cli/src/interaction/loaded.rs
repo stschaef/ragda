@@ -233,10 +233,22 @@ fn why_in_scope_doc(
             .to_owned());
     }
     // `prettyTCM r` of a range.
+    // `instance Pretty (Interval' a)`: the `colon` and each `dot` are
+    // `symbol`s (`Agda.Syntax.Common.Pretty`), which the info buffer
+    // highlights; the file, the numbers and the `-` are plain.
     let range = |r: &agda_syntax::position::Range| -> Result<Doc, String> {
-        crate::report::src_range(r)
-            .map(|sr| text(sr.to_string()))
-            .ok_or_else(|| "a name whose binding site has no range".to_owned())
+        use agda_syntax::common::pretty::{colon, dot};
+        let sr = crate::report::src_range(r).ok_or_else(|| "a name whose binding site has no range".to_owned())?;
+        let lc = |l: u32, c: u32| text(l.to_string()).beside(dot()).beside(text(c.to_string()));
+        let start = lc(sr.start.line, sr.start.col);
+        let iv = if sr.start == sr.end {
+            start
+        } else if sr.start.line == sr.end.line {
+            start.beside(text("-")).beside(text(sr.end.col.to_string()))
+        } else {
+            start.beside(text("-")).beside(lc(sr.end.line, sr.end.col))
+        };
+        Ok(text(sr.file).beside(colon()).beside(iv))
     };
     let p_kind = |k: KindOfName| match k {
         KindOfName::ConName => "constructor",
@@ -1188,7 +1200,7 @@ impl LoadedModule for Loaded {
             return self.module_contents_toplevel(norm, s).map(agda_syntax::common::pretty::AnnText::plain);
         }
         if let TopQuery::WhyInScope { s } = *q {
-            return self.why_in_scope_toplevel(s).map(agda_syntax::common::pretty::AnnText::plain);
+            return self.why_in_scope_toplevel(s);
         }
         let text = match *q {
             TopQuery::ModuleContents { .. } | TopQuery::WhyInScope { .. } => unreachable!("answered above"),
@@ -1300,7 +1312,7 @@ impl LoadedModule for Loaded {
             return self.helper_function(ii, rng, s, tc_rewrite(norm)).map(agda_syntax::common::pretty::AnnText::plain);
         }
         if let GoalQuery::WhyInScope { ii, s } = *q {
-            return self.why_in_scope(ii, s).map(agda_syntax::common::pretty::AnnText::plain);
+            return self.why_in_scope(ii, s);
         }
         let (ii, rng) = match *q {
             GoalQuery::ModuleContents { .. } | GoalQuery::HelperFunction { .. } | GoalQuery::WhyInScope { .. } => {
@@ -1814,7 +1826,7 @@ impl Loaded {
     /// the hole's range is not changed (`parseExpr`, not `parseExprIn`).
     /// `withInteractionId ii $ whyInScope s` (`BasicOps.hs:1505`), rendered
     /// by `explainWhyInScope` (`Errors.hs:2172`); answered `y\0doc`.
-    fn why_in_scope(&mut self, ii: InteractionId, s: &str) -> Result<String, CommandFailure> {
+    fn why_in_scope(&mut self, ii: InteractionId, s: &str) -> Result<agda_syntax::common::pretty::AnnText, CommandFailure> {
         let ConcreteHole { mi, ce, .. } =
             self.parse_concrete_in_hole(ii, &Range::None, s, "asking why a name is in scope at")?;
         // `x <- parseName noRange s`.
@@ -1830,7 +1842,7 @@ impl Loaded {
     }
 
     /// `atTopLevel $ whyInScope s`.
-    fn why_in_scope_toplevel(&mut self, s: &str) -> Result<String, CommandFailure> {
+    fn why_in_scope_toplevel(&mut self, s: &str) -> Result<agda_syntax::common::pretty::AnnText, CommandFailure> {
         let lexer = agda_syntax::parser::lexer::Lexer::new_expression(
             agda_syntax::position::SrcFile::NONE,
             s.trim(),
@@ -1848,14 +1860,15 @@ impl Loaded {
     }
 
     /// `whyInScope`'s data for `y` in `scope`, rendered by
-    /// `explainWhyInScope`; answered `y\0doc`.
+    /// `explainWhyInScope`; answered `y\0doc`, the document's regions kept
+    /// (the info buffer highlights the ranges' `:` and `.`).
     fn explain_why_in_scope(
         &mut self,
         scope: &agda_syntax::scope::base::ScopeInfo,
         y: agda_syntax::concrete::name::QName,
-    ) -> Result<String, CommandFailure> {
+    ) -> Result<agda_syntax::common::pretty::AnnText, CommandFailure> {
         use agda_syntax::abstract_syntax::name::{AbstractModule, AbstractName};
-        use agda_syntax::common::pretty::render;
+        use agda_syntax::common::pretty::AnnText;
         let ys = y.to_string();
         // `lookup x $ map (first C.QName) $ scope ^. scopeLocals`.
         let v = match &y {
@@ -1867,11 +1880,13 @@ impl Loaded {
         let xs: Vec<AbstractName> = scope.scope_lookup(&y);
         let ms: Vec<AbstractModule> = scope.scope_lookup(&y);
         if v.is_none() && xs.is_empty() && ms.is_empty() {
-            return Ok(format!("{ys}\0{ys} is not in scope."));
+            return Ok(AnnText::plain(format!("{ys}\0{ys} is not in scope.")));
         }
         let doc = why_in_scope_doc(&ys, v.as_ref(), &xs, &ms, &self.builtin_defs)
             .map_err(|why| refuse(format!("Cmd_why_in_scope: {why}")))?;
-        Ok(format!("{ys}\0{}", render(&doc)))
+        let mut out = AnnText::plain(format!("{ys}\0"));
+        out.push(&AnnText::of_doc(&doc));
+        Ok(out)
     }
 
     fn module_contents(

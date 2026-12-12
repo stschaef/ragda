@@ -3213,8 +3213,8 @@ impl Session {
                 "Cmd_why_in_scope",
                 GoalQuery::WhyInScope { ii: *ii, s },
                 |r| {
-                    let (y, doc) = r.text.split_once('\0').unwrap_or(("", &r.text));
-                    DisplayInfo::Info_WhyInScope(y.to_owned(), doc.to_owned())
+                    let (y, doc) = split_why_in_scope(r);
+                    DisplayInfo::Info_WhyInScope(y, doc)
                 },
             ),
             Cmd_show_module_contents(norm, ii, rng, s) if self.loaded.is_some() => self.goal_display(
@@ -3317,8 +3317,8 @@ impl Session {
                 "Cmd_why_in_scope_toplevel",
                 TopQuery::WhyInScope { s },
                 |r| {
-                    let (y, doc) = r.text.split_once('\0').unwrap_or(("", &r.text));
-                    DisplayInfo::Info_WhyInScope(y.to_owned(), doc.to_owned())
+                    let (y, doc) = split_why_in_scope(r);
+                    DisplayInfo::Info_WhyInScope(y, doc)
                 },
             ),
             Cmd_show_module_contents_toplevel(norm, s) if self.loaded.is_some() => self.toplevel(
@@ -3668,6 +3668,26 @@ fn rendered_error_range(file: &str, message: &str) -> Result<Option<Range>, Stri
         Position::new(offset(l1, c1), l1, c1),
         Position::new(offset(l2, c2), l2, c2),
     )))
+}
+
+/// The `y\0doc` a why-in-scope query answers, split: the name asked about,
+/// and the explanation with its regions.
+fn split_why_in_scope(
+    r: agda_syntax::common::pretty::AnnText,
+) -> (String, agda_syntax::common::pretty::AnnText) {
+    match r.text.split_once('\0') {
+        None => (String::new(), r),
+        Some((y, doc)) => {
+            let off = y.chars().count() + 1;
+            let ann = r
+                .ann
+                .iter()
+                .filter(|(a, _, _)| *a >= off)
+                .map(|(a, b, x)| (a - off, b - off, x.clone()))
+                .collect();
+            (y.to_owned(), agda_syntax::common::pretty::AnnText { text: doc.to_owned(), ann })
+        }
+    }
 }
 
 #[cfg(test)]

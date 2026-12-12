@@ -3410,6 +3410,12 @@ fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> Str
     let mut v: Vec<String> = cs
         .iter()
         .map(|c| {
+            // A rollback since the error was raised may have taken it out of
+            // the arena (`dump_constraints` checks the same); indexing it
+            // panicked on a cubical-categorical-logic load.
+            if !st.constraint_is_live(*c) {
+                return "rolled-back".to_owned();
+            }
             let pc = st.constraint(*c);
             format!("{}/{}", head_of(&pc.constraint.value), head_of(&pc.unblocker))
         })

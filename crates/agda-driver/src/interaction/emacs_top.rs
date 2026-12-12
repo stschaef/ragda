@@ -275,7 +275,7 @@ pub fn lispify_display_info_with(info: &DisplayInfo, m: Option<&ModuleToSource>)
         DisplayInfo::Info_ModuleContents(doc) => format_("*Module contents*", doc),
         // `Info_WhyInScope why -> do doc <- explainWhyInScope why; format
         // "*Scope Info*" doc`.
-        DisplayInfo::Info_WhyInScope(_, doc) => format_("*Scope Info*", doc),
+        DisplayInfo::Info_WhyInScope(_, doc) => fmt("*Scope Info*", doc),
         DisplayInfo::Info_Constraints(doc) => format_("*Constraints*", doc),
         DisplayInfo::Info_NormalForm(cmode, doc) => fmt(
             if *cmode == crate::interaction::base::ComputeMode::HeadCompute {
