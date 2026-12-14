@@ -48,7 +48,17 @@ use std::rc::Rc;
 pub struct Instantiated {
     pub defs: Vec<Definition>,
     pub trees: FxHashMap<CCId, Rc<CompiledClauses>>,
+    /// The module's own display forms (`TCState::module_display_forms`),
+    /// instantiated, with the heads of its `DISPLAY` pragmas that made none;
+    /// `None` when nobody asked ([`display_forms`]).
+    pub display_forms: Option<ModuleDisplayForms>,
 }
+
+/// What `TCState::module_display_forms` returns.
+pub type ModuleDisplayForms = (
+    Vec<(crate::syntax_internal::QNameId, bool, crate::monad::state::LocalDisplayForm)>,
+    Vec<crate::syntax_internal::QNameId>,
+);
 
 /// The state's case trees, with the instantiated copies in front.
 pub struct Overlay<'a> {
@@ -264,6 +274,29 @@ pub fn definitions(st: &mut TCState, defs: Vec<Definition>) -> TCM<Instantiated>
         out.defs.push(d);
     }
     Ok(out)
+}
+
+/// `instantiateFull' display` of `instance InstantiateFull Interface`
+/// (`TypeChecking/Reduce.hs:1926`): the module's own display forms, as
+/// [`definitions`] instantiates a definition's `defDisplay`.  A module
+/// application's forms (`addDisplayForms`) hold the application's arguments,
+/// which can be metavariables solved after the application was checked
+/// (`module Bwd = ElimR P Q …` with its implicit arguments); written as they
+/// were, they made the image unimportable.
+///
+/// # Errors
+///
+/// Whatever `instantiateFull` raises.
+pub fn display_forms(st: &mut TCState, forms: ModuleDisplayForms) -> TCM<ModuleDisplayForms> {
+    let (mut forms, failed) = forms;
+    let mut tc = Tc::new(st);
+    for (_, _, df) in forms.iter_mut() {
+        for p in df.pats.iter_mut() {
+            *p = term(&mut tc, *p)?;
+        }
+        df.rhs = term(&mut tc, df.rhs)?;
+    }
+    Ok((forms, failed))
 }
 
 /// An instantiated copy of a section telescope.

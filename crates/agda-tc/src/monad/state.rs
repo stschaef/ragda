@@ -249,7 +249,7 @@ pub enum Undo {
     /// The awake queue before [`TCState::hold_constraints_where`] took the
     /// held constraints out of it, or before
     /// [`TCState::release_held_constraints`] put them back at its front.
-    AwakeQueue(std::collections::VecDeque<ConstraintId>),
+    AwakeQueue(AwakeQueue),
     /// A constraint's bit in the sleeping set before a hold or a release
     /// changed it.
     SleepBit(ConstraintId, bool),
@@ -1194,10 +1194,85 @@ impl EnvDepths {
 /// Here the sleeping set is indexed by blocker, so solving meta `x` visits only
 /// `by_meta[x]`.  (The design also wanted this to subsume `mvListeners`; it does not:
 /// see `MetaStore::eta_listeners` and [`Constraints::check_listeners`].)
+/// The awake queue (`stAwakeConstraints`) with a membership count beside it,
+/// so that [`TCState::constraint_is_live`] answers in constant time: a
+/// linear `contains` on the queue made `getConstraintsForProblem` (called
+/// from `check_solved` for every problem) quadratic when many constraints
+/// were awake at once.  The order is the queue's alone.
+#[derive(Default, Clone, Debug)]
+pub struct AwakeQueue {
+    q: std::collections::VecDeque<ConstraintId>,
+    count: std::collections::HashMap<ConstraintId, u32>,
+}
+
+impl AwakeQueue {
+    fn add(&mut self, c: ConstraintId) {
+        *self.count.entry(c).or_insert(0) += 1;
+    }
+    fn sub(&mut self, c: ConstraintId) {
+        if let std::collections::hash_map::Entry::Occupied(mut e) = self.count.entry(c) {
+            *e.get_mut() -= 1;
+            if *e.get() == 0 {
+                e.remove();
+            }
+        }
+    }
+    pub fn iter(&self) -> std::collections::vec_deque::Iter<'_, ConstraintId> {
+        self.q.iter()
+    }
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.q.len()
+    }
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.q.is_empty()
+    }
+    #[must_use]
+    pub fn contains(&self, c: &ConstraintId) -> bool {
+        self.count.contains_key(c)
+    }
+    pub fn push_front(&mut self, c: ConstraintId) {
+        self.add(c);
+        self.q.push_front(c);
+    }
+    pub fn push_back(&mut self, c: ConstraintId) {
+        self.add(c);
+        self.q.push_back(c);
+    }
+    pub fn pop_front(&mut self) -> Option<ConstraintId> {
+        let c = self.q.pop_front()?;
+        self.sub(c);
+        Some(c)
+    }
+    pub fn remove(&mut self, at: usize) -> Option<ConstraintId> {
+        let c = self.q.remove(at)?;
+        self.sub(c);
+        Some(c)
+    }
+    pub fn insert(&mut self, at: usize, c: ConstraintId) {
+        self.add(c);
+        self.q.insert(at, c);
+    }
+    pub fn retain(&mut self, mut keep: impl FnMut(&ConstraintId) -> bool) {
+        let mut dropped = Vec::new();
+        self.q.retain(|c| {
+            let k = keep(c);
+            if !k {
+                dropped.push(*c);
+            }
+            k
+        });
+        for c in dropped {
+            self.sub(c);
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Constraints {
     arena: Vec<ProblemConstraint>,
-    awake: std::collections::VecDeque<ConstraintId>,
+    awake: AwakeQueue,
     /// Membership of the sleeping set, for the predicate wake-ups' scans.
     sleeping: SleepSet,
     by_meta: Vec<SmallVec<[ConstraintId; 2]>>,

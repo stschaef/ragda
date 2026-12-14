@@ -265,6 +265,10 @@ pub struct Writing<'a> {
     /// state's own (right unless `defs` are instantiated copies; see
     /// `agda_tc::serialise::instantiate`).
     pub cc: Option<&'a dyn agda_tc::serialise::CcSource>,
+    /// The module's own display forms, instantiated
+    /// (`agda_tc::serialise::instantiate::display_forms`), or `None` for the
+    /// state's as they stand (right when they mention no metavariable).
+    pub display_forms: Option<&'a agda_tc::serialise::instantiate::ModuleDisplayForms>,
     /// See [`agda_tc::serialise::Provenance::report`].
     pub report: &'a [u8],
     /// See [`agda_tc::serialise::Provenance::highlighting`].
@@ -339,7 +343,14 @@ pub fn encode_interface(st: &TCState, w: &Writing<'_>) -> Result<(Vec<u8>, Writt
         Some(c) => c,
         None => st,
     };
-    let display_forms = st.module_display_forms();
+    let own_display_forms;
+    let display_forms = match w.display_forms {
+        Some(f) => f,
+        None => {
+            own_display_forms = st.module_display_forms();
+            &own_display_forms
+        }
+    };
     let bytes = serialise::encode_module_with(
         &st.terms,
         cc,
@@ -507,6 +518,7 @@ mod tests {
             builtins: None,
             sections: &[],
             cc: None,
+            display_forms: None,
             report: &[],
             highlighting: &[],
         }
