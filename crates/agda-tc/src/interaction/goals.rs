@@ -624,8 +624,6 @@ pub(crate) fn context_names(
                             .or_else(|| agda_syntax::scope::monad::local_binding_site(id))
                         {
                             x.binding_site = r;
-                        } else if !agda_syntax::scope::monad::is_not_in_scope_binder(id) {
-                            agda_syntax::scope::monad::note_unknown_site_binder(id);
                         }
                     }
                     // `_` is a `NoName`, which is always in scope.
@@ -717,8 +715,6 @@ pub(crate) fn context_names_by_level(
                         }
                         if let Some(r) = agda_syntax::scope::monad::local_binding_site(*id) {
                             x.binding_site = r;
-                        } else if !agda_syntax::scope::monad::is_not_in_scope_binder(*id) {
-                            agda_syntax::scope::monad::note_unknown_site_binder(*id);
                         }
                         x
                     }

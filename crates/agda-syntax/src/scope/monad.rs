@@ -4131,26 +4131,8 @@ pub fn local_binding_site(id: NameId) -> Option<Range> {
 pub fn clear_local_binding_sites() {
     local_binding_sites().clear();
     not_in_scope_binders().clear();
-    unknown_site_binders().clear();
 }
 
-fn unknown_site_binders() -> std::sync::MutexGuard<'static, std::collections::HashSet<NameId>> {
-    static IDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<NameId>>> =
-        std::sync::OnceLock::new();
-    IDS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Note that the context variable `id`, which the elaborator bound under a
-/// source name (so upstream's `Name` carries its binding site), was printed
-/// without a binding site this port knows, for [`is_unknown_site_binder`].
-pub fn note_unknown_site_binder(id: NameId) {
-    unknown_site_binders().insert(id);
-}
-
-/// Was `id` noted by [`note_unknown_site_binder`]?
-pub fn is_unknown_site_binder(id: NameId) -> bool {
-    unknown_site_binders().contains(&id)
-}
 
 fn not_in_scope_binders() -> std::sync::MutexGuard<'static, std::collections::HashSet<NameId>> {
     static IDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<NameId>>> =

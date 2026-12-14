@@ -378,6 +378,9 @@ impl<'n> AbsToCon<'n> {
         // site rather than a wrong one.
         if !x.binding_site.is_none() {
             if copies().any(|a| a.name.name.binding_site != x.binding_site) {
+                if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                    eprintln!("ambiguous definition site: {} (printed {})", x.concrete, cq);
+                }
                 return unknown_def_site(self.name_aspects_at(opp, nk, &Range::None));
             }
             return self.name_aspects(opp, nk, x);
@@ -396,9 +399,27 @@ impl<'n> AbsToCon<'n> {
             copies().next().map(|a| a.name.name.binding_site.clone()).unwrap_or(Range::None)
         };
         let asp = self.name_aspects_at(opp, nk, &bs);
-        // Upstream's defined name always has a binding site, so a region
-        // without one is not upstream's (its click target is missing).
-        if asp.definition_site.is_none() {
+        // A name the scope checker minted (an even `NameId`, `nextFresh'
+        // = succ . succ` from 0) was written in a source file, and upstream's
+        // `Name` carries that binding site: a region without one is not
+        // upstream's (its click target is missing).  The type checker's
+        // names (odd: `♯-9`, a with-function) have none upstream either.
+        //
+        // Only a name of another module: this module's own names that lack
+        // a site here (a with-function, minted where upstream's type checker
+        // mints it) have none upstream either.
+        // Nor do the names minted for printing or by the type checker's
+        // own name space (`ModuleNameHash (u64::MAX - 1)`, `TC_NAME_SPACE`).
+        let local = self.local_module_hash();
+        let source_module = x.id.1 .0 != 0 && x.id.1 .0 < u64::MAX - 1;
+        if asp.definition_site.is_none()
+            && x.id.0 % 2 == 0
+            && source_module
+            && local.is_some_and(|h| h != x.id.1)
+        {
+            if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
+                eprintln!("unknown definition site: {} ({:?}, printed {})", x.concrete, x.id, cq);
+            }
             return unknown_def_site(asp);
         }
         asp
@@ -450,6 +471,22 @@ impl<'n> AbsToCon<'n> {
             aspect: Some(agda_syntax::common::aspect::Aspect::Name(Some(nk), opp)),
             ..Aspects::default()
         }
+    }
+
+    /// The module hash of the names this module's scope checker mints, read
+    /// off a context variable or a definition of the current module that
+    /// carries a binding site.  `None` when there is neither.
+    fn local_module_hash(&self) -> Option<agda_syntax::common::ModuleNameHash> {
+        if let Some((_, x)) = self.locals.first() {
+            return Some(x.id.1);
+        }
+        let m = self.scope.modules.get(&self.scope.current)?;
+        m.name_spaces.iter().find_map(|ns| {
+            ns.names.values().flat_map(|xs| xs.iter()).find_map(|an| {
+                let n = &an.name.name;
+                (!n.binding_site.is_none() && an.name.module_name == self.scope.current).then_some(n.id.1)
+            })
+        })
     }
 
     /// `nameAspects False nk` of an `A.AmbiguousQName`: the name's own
@@ -781,15 +818,7 @@ impl<'n> AbsToCon<'n> {
         match e {
             a::Expr::Var(x) => {
                 let y = self.to_concrete_name(x);
-                let mut asp = self.name_aspects(false, NameKind::Bound, x);
-                // A context variable whose binding site upstream's `Name`
-                // carries and this port lost.
-                if asp.definition_site.is_none()
-                    && self.def_site_files.is_some()
-                    && agda_syntax::scope::monad::is_unknown_site_binder(x.id)
-                {
-                    asp = unknown_def_site(asp);
-                }
+                let asp = self.name_aspects(false, NameKind::Bound, x);
                 Ok(known_ident_(asp, CQName::QName(y)))
             }
             a::Expr::Def_(d) => {
