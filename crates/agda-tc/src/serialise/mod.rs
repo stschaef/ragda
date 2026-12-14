@@ -1390,6 +1390,22 @@ pub fn encode_module_with(
             "IFACEDEBUG {module}: {} metavariable(s) reachable, not importable",
             g.metas.items.len()
         );
+        // Which root reaches one: each definition's roots on their own, then
+        // the shared ones.
+        for (d, rs) in defs.iter().zip(&roots) {
+            if Graph::build(t, std::slice::from_ref(rs), &[]).is_ok_and(|g| !g.metas.items.is_empty()) {
+                eprintln!("IFACEDEBUG {module}:   meta reached from {}", t.qname(d.name));
+            }
+        }
+        if Graph::build(t, &[], &builtin_roots).is_ok_and(|g| !g.metas.items.is_empty()) {
+            eprintln!("IFACEDEBUG {module}:   meta reached from a shared root (builtins, sections, rules, display forms)");
+        }
+        for (x, _, df) in surface.display_forms {
+            let rs: Vec<graph::Ref> = df.pats.iter().chain([&df.rhs]).map(|p| graph::Ref::Term(*p)).collect();
+            if Graph::build(t, &[], &rs).is_ok_and(|g| !g.metas.items.is_empty()) {
+                eprintln!("IFACEDEBUG {module}:   meta reached from a display form of {}", t.qname(*x));
+            }
+        }
     }
     let downgraded;
     let provenance = if importable || provenance.deps.is_none() {

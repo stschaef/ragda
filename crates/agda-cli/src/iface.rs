@@ -981,7 +981,7 @@ pub fn write(
         _ => (None, &[][..]),
     };
     let state = &*state;
-    let (defs, builtins, sections, overlay) = match &surface {
+    let (defs, builtins, sections, overlay, display_forms) = match &surface {
         Some((inst, b, s)) => (
             inst.defs.iter().collect::<Vec<_>>(),
             Some(b.as_slice()),
@@ -990,8 +990,9 @@ pub fn write(
                 base: &state.state,
                 trees: &inst.trees,
             }),
+            inst.display_forms.as_ref(),
         ),
-        None => (state.own_definitions(), None, &[][..], None),
+        None => (state.own_definitions(), None, &[][..], None, None),
     };
     let source_hash = hash_text(source);
     let options_hash = fingerprint(inv, opts);
@@ -1021,6 +1022,7 @@ pub fn write(
         builtins,
         sections,
         cc,
+        display_forms,
         report: &records.import_report,
         highlighting: &[],
         };
@@ -1070,6 +1072,7 @@ pub fn write(
         builtins,
         sections,
         cc,
+        display_forms,
         report: &records.answer_report,
         highlighting: &records.highlighting,
     };
@@ -1232,6 +1235,7 @@ pub fn write_import(
         builtins: Some(&w.builtins),
         sections: &w.sections,
         cc: Some(&overlay),
+        display_forms: w.inst.display_forms.as_ref(),
         report: &report,
         highlighting: &[],
     };

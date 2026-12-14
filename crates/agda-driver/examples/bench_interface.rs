@@ -121,6 +121,7 @@ fn cold(source: &Path, out: &Path) {
         builtins: None,
         sections: &[],
         cc: None,
+        display_forms: None,
         report: &[],
         highlighting: &[],
     };
