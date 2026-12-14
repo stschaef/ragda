@@ -254,7 +254,7 @@ pub fn encode_display_info(info: &DisplayInfo) -> Value {
         // the object keeps upstream's kind and interaction point and carries
         // the text (as `AllGoalsWarnings`' goals do).
         DisplayInfo::Info_Constraints(doc) => {
-            kind("Constraints", vec![("text", Value::String(doc.clone()))])
+            kind("Constraints", vec![("text", Value::String(doc.text.clone()))])
         }
         DisplayInfo::Info_ModuleContents(doc) => {
             kind("ModuleContents", vec![("text", Value::String(doc.clone()))])

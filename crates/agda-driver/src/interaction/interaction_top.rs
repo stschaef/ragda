@@ -624,7 +624,7 @@ pub trait LoadedModule {
 
     /// `Cmd_constraints norm`: `B.getConstraints norm`, rendered
     /// (`Info_Constraints`).  The module must be left as it was.
-    fn constraints(&mut self, norm: crate::interaction::base::Rewrite) -> Result<String, CommandFailure> {
+    fn constraints(&mut self, norm: crate::interaction::base::Rewrite) -> Result<agda_syntax::common::pretty::AnnText, CommandFailure> {
         let _ = norm;
         Err(CommandFailure::Unimplemented("listing the constraints".to_owned()))
     }

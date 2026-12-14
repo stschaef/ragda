@@ -3595,11 +3595,19 @@ fn context_names_for_with(tc: &mut Tc<'_>, cxt: &Telescope) -> Vec<Option<a::nam
             None => {
                 let id = tc.st.fresh_name_id();
                 // `freshNoName` for a `_`; otherwise the telescope's spelling,
-                // which is for printing only.
+                // which is for printing only.  Upstream binds these under
+                // `setNotInScope <$> freshName_ s` (a generalised variable,
+                // `Generalize.hs:202`; an unnamed pattern variable,
+                // `LHS.hs:583`): no source name refers to them, and a context
+                // listing prints them `(not in scope)`.
                 let c = if s.is_empty() || s == "_" {
                     agda_syntax::concrete::name::Name::NoName { range: Range::None, id }
                 } else {
-                    agda_syntax::concrete::name::simple_name(s)
+                    use agda_syntax::concrete::name::LensInScope;
+                    // The with-function's context names the variable by
+                    // this id; its printers ask the registry.
+                    agda_syntax::scope::monad::note_not_in_scope_binder(id);
+                    agda_syntax::concrete::name::simple_name(s).set_not_in_scope()
                 };
                 a::name::Name::make(id, c, Range::None, agda_syntax::common::no_fixity_(), false)
             }

@@ -156,7 +156,7 @@ pub enum DisplayInfo {
     Info_WhyInScope(String, agda_syntax::common::pretty::AnnText),
     /// `Info_Constraints s`, printed (`EmacsTop.hs:180`, `vcat $ map
     /// prettyTCM s`).
-    Info_Constraints(String),
+    Info_Constraints(agda_syntax::common::pretty::AnnText),
 }
 
 /// `GoalDisplayInfo`, each with its document already printed: the printer

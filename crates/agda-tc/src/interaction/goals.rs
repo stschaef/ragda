@@ -608,6 +608,12 @@ pub(crate) fn context_names(
                         // The elaborator's own name for this variable, which
                         // a scope local of the same id would also carry.
                         x.id = id;
+                        // A variable the checker named itself for a
+                        // with-function (`setNotInScope`, see
+                        // `rules::def::context_names_for_with`).
+                        if agda_syntax::scope::monad::is_not_in_scope_binder(id) {
+                            x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
+                        }
                         // Its binding site, as the scope checker bound it
                         // (upstream's context keeps the scope checker's
                         // `Name`).
@@ -704,6 +710,9 @@ pub(crate) fn context_names_by_level(
                         let mut x = ps.supply.fresh_name(agda_syntax::position::Range::None, &s);
                         x.id = *id;
                         // See [`context_names`].
+                        if agda_syntax::scope::monad::is_not_in_scope_binder(*id) {
+                            x.map_concrete(agda_syntax::concrete::name::LensInScope::set_not_in_scope);
+                        }
                         if let Some(r) = agda_syntax::scope::monad::local_binding_site(*id) {
                             x.binding_site = r;
                         }

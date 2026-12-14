@@ -4130,6 +4130,25 @@ pub fn local_binding_site(id: NameId) -> Option<Range> {
 /// Forget every noted site: a new load scope checks its modules afresh.
 pub fn clear_local_binding_sites() {
     local_binding_sites().clear();
+    not_in_scope_binders().clear();
+}
+
+fn not_in_scope_binders() -> std::sync::MutexGuard<'static, std::collections::HashSet<NameId>> {
+    static IDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<NameId>>> =
+        std::sync::OnceLock::new();
+    IDS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Note that the variable `id` was bound by the type checker under a name
+/// no source name refers to (upstream's `setNotInScope <$> freshName_ s`),
+/// for [`is_not_in_scope_binder`].
+pub fn note_not_in_scope_binder(id: NameId) {
+    not_in_scope_binders().insert(id);
+}
+
+/// Was `id` noted by [`note_not_in_scope_binder`]?
+pub fn is_not_in_scope_binder(id: NameId) -> bool {
+    not_in_scope_binders().contains(&id)
 }
 
 #[cfg(test)]

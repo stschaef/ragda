@@ -793,6 +793,9 @@ fn in_record_module_context<R>(
             // (`Succeed/Issue1759`, `Issue1934`).  `None` here made that
             // `with` refuse "a parameter with no recoverable name".
             let r_id = tc.st.fresh_name_id();
+            // The `setNotInScope`: what Mimer's `getLocalVarTerms` and the
+            // context printers read off the name.
+            agda_syntax::scope::monad::note_not_in_scope_binder(r_id);
             add_context_var(tc, Some(r_id), self_entry, |tc| {
                 crate::rules::decl::with_current_module(tc, m, k)
             })

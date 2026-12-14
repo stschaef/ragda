@@ -946,7 +946,7 @@ impl LoadedModule for Loaded {
         }
     }
 
-    fn constraints(&mut self, norm: agda_driver::interaction::base::Rewrite) -> Result<String, CommandFailure> {
+    fn constraints(&mut self, norm: agda_driver::interaction::base::Rewrite) -> Result<agda_syntax::common::pretty::AnnText, CommandFailure> {
         let s = &mut self.state;
         // `lift (B.getConstraints norm)`: nothing is kept but the printer's
         // names.
@@ -954,7 +954,8 @@ impl LoadedModule for Loaded {
         let r = agda_tc::interaction::goals::constraints_doc(&mut s.st, tc_rewrite(norm), s.opts, &mut s.print);
         s.st.rollback(mark);
         match r {
-            Ok(doc) => Ok(agda_syntax::common::pretty::render(&doc)),
+            // `format "*Constraints*" doc`: the document, regions and all.
+            Ok(doc) => Ok(agda_syntax::common::pretty::AnnText::of_doc(&doc)),
             Err(agda_tc::monad::base::TCErr::NotImplemented(why)) => Err(refuse(why)),
             Err(e) => Err(refuse(format!("listing the constraints failed: {e:?}"))),
         }
@@ -1683,7 +1684,9 @@ impl Loaded {
         msg: &agda_syntax::common::pretty::Doc,
         in_closure: bool,
     ) -> Result<T, CommandFailure> {
-        self.interaction_error_at_hole_(ii, mi, name, msg, in_closure, None)
+        // `handleErr`'s `errorHighlighting e <> unsolved`, the unsolved
+        // things of the state the command failed in: the loaded one.
+        self.interaction_error_at_hole_(ii, mi, name, msg, in_closure, Some(None))
     }
 
     /// [`Loaded::interaction_error_at_hole`]; `hl`: `handleErr`'s
@@ -1732,14 +1735,18 @@ impl Loaded {
         // prettyTCM (clEnv e ^. eCall)]`, the call `CheckExprCall` of `?`:
         // `fsep $ pwords "when checking that the expression" ++ [prettyA e]
         // ++ pwords "has type" ++ [prettyTCM t]`.
+        // `prettyA (A.QuestionMark …)` is `C.QuestionMark`'s `hlSymbol "?"`.
         let mut call = pwords("when checking that the expression");
-        call.push(text("?"));
+        call.push(agda_syntax::common::pretty::hl_symbol(text("?")));
         call.extend(pwords("has type"));
         call.push(ty);
+        let body = vcat([msg.clone(), fsep(call)]);
+        // The body's regions (the type's names, the `?`), for the info
+        // buffer: the header's are the Emacs side's own.
+        agda_syntax::common::pretty::render_noted(&body);
         let doc = vcat([
             hsep([text(format!("{sr}:")), text("error:"), text(format!("[{name}]"))]),
-            msg.clone(),
-            fsep(call),
+            body,
         ]);
         let message = render(&doc);
         // `tellEmacsToJumpToError (getRange e)`: the range's own `posPos`,
@@ -3010,7 +3017,7 @@ impl LoadedModule for Deferred {
         self.force()?.solve(norm, only)
     }
 
-    fn constraints(&mut self, norm: agda_driver::interaction::base::Rewrite) -> Result<String, CommandFailure> {
+    fn constraints(&mut self, norm: agda_driver::interaction::base::Rewrite) -> Result<agda_syntax::common::pretty::AnnText, CommandFailure> {
         self.force()?.constraints(norm)
     }
 
