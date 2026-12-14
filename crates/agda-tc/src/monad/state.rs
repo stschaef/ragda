@@ -2658,6 +2658,13 @@ impl TCState {
         if self.printing.problem_numbers_unsure.is_some() || p.0 < base || p.0 >= DECL_PROBLEM_BASE {
             return None;
         }
+        // Under `--cubical` this port's problem supply is known to drift from
+        // upstream's (the real-use matrix: 20 problems fewer in a cubical
+        // library module before the printed one), and where is not pinned
+        // down: no problem number is printed there.
+        if self.pragma_options().cubical.is_some() {
+            return None;
+        }
         Some(p.0 - base + 1)
     }
 
