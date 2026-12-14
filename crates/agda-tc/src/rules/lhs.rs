@@ -4916,9 +4916,15 @@ fn rename_pattern_vars(p: &mut DeBruijnPattern, names: &[Option<a::name::Name>])
     let n = names.len();
     match p {
         Pattern::VarP(_, x) | Pattern::IApplyP(_, _, _, x) => {
+            // `makeVar = maybe deBruijnVar $ deBruijnNamedVar . nameToArgName`
+            // (`Rules/LHS.hs:796`): a variable the user did not name is
+            // `deBruijnVar`'s, named `underscore` — the name a clause's
+            // `Done` binds it under (`λ _ → …` for an under-applied call).
             let j = n.checked_sub(x.index as usize + 1);
-            if let Some(Some(nm)) = j.and_then(|j| names.get(j)) {
-                x.name = agda_utils::intern(&nm.to_arg_name());
+            match j.and_then(|j| names.get(j)) {
+                Some(Some(nm)) => x.name = agda_utils::intern(&nm.to_arg_name()),
+                Some(None) => x.name = agda_utils::intern("_"),
+                None => {}
             }
         }
         Pattern::ConP(_, _, ps) | Pattern::DefP(_, _, ps) => {
@@ -5431,7 +5437,29 @@ pub fn with_lhs_context<R>(
     // checkpoint Γ lives at.  Consumed here, so that nothing checked inside
     // the right-hand side sees it.
     let Some((outer, n)) = tc.env.cold.flattened_lhs else {
-        return tc.add_context_tele(&tel, |tc| tc.scoped(|e| e.vars = vs, k));
+        // Upstream enters the split's result under a *fresh* checkpoint
+        // (`updateContext paramSub (const newCxt)`, `Rules/LHS.hs:827`),
+        // even when the clause binds nothing (`deg = ?`): a meta made in
+        // one clause is not seen from another's checkpoint, so
+        // `dropIdentitySubs` keeps its module-parameter arguments there
+        // (`?1 (dir = dir) y`).  The other half of that step, Γ's origins
+        // made `Inserted` (`Rules/LHS.hs:733`), is reproduced where it is
+        // visible, in printing a blocked term
+        // (`interaction::goals::blocked_const_doc`).
+        let fresh = if tel.entries.is_empty() {
+            let id = crate::substitute::id_s();
+            Some(tc.st.new_checkpoint(tc.env.current_checkpoint, id))
+        } else {
+            None
+        };
+        return tc.scoped(
+            |e| {
+                if let Some(cp) = fresh {
+                    e.current_checkpoint = cp;
+                }
+            },
+            |tc| tc.add_context_tele(&tel, |tc| tc.scoped(|e| e.vars = vs, k)),
+        );
     };
     let pats: Vec<crate::syntax_internal::DeBruijnPattern> = r
         .pats

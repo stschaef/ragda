@@ -624,6 +624,8 @@ pub(crate) fn context_names(
                             .or_else(|| agda_syntax::scope::monad::local_binding_site(id))
                         {
                             x.binding_site = r;
+                        } else if !agda_syntax::scope::monad::is_not_in_scope_binder(id) {
+                            agda_syntax::scope::monad::note_unknown_site_binder(id);
                         }
                     }
                     // `_` is a `NoName`, which is always in scope.
@@ -715,6 +717,8 @@ pub(crate) fn context_names_by_level(
                         }
                         if let Some(r) = agda_syntax::scope::monad::local_binding_site(*id) {
                             x.binding_site = r;
+                        } else if !agda_syntax::scope::monad::is_not_in_scope_binder(*id) {
+                            agda_syntax::scope::monad::note_unknown_site_binder(*id);
                         }
                         x
                     }
@@ -1346,7 +1350,9 @@ pub fn constraints_doc(
     let lines = ss.into_iter().map(|(ii, ce)| {
         // `bin a op b = sep [a, nest 2 $ op <+> b]`.
         agda_syntax::common::pretty::sep(vec![
-            text(format!("?{}", ii.0)),
+            // `pretty m` of the point's `C.QuestionMark`: `hlSymbol "?"`
+            // and the number.
+            agda_syntax::common::pretty::hl_symbol(text("?")).beside(text(ii.0.to_string())),
             agda_syntax::common::pretty::nest(2, text(":=").beside_sp(ce.pretty())),
         ])
     });
@@ -2295,9 +2301,35 @@ fn blocked_const_doc(
     {
         return Err(ni("printing a blocked term whose meta is not over its whole context"));
     }
+    // `checkLeftHandSide` enters a clause with its ambient context, the
+    // module's parameters, re-originated `mapOrigin \case{ RecordSelf ->
+    // RecordSelf ; _ -> Inserted }` (`Rules/LHS.hs:733`), and `teleLam`
+    // passes a binder's origin on to its lambda: `lamView` then drops the
+    // hidden ones (`_N := λ dir {x} {y} → …`, not `λ {ℓC} … dir …`).  This
+    // port keeps the parameters' own origins in the context; the first
+    // `getCurrentModuleFreeVars` entries of the meta's context are those.
+    let gamma = {
+        let iis = interaction_metas(st);
+        let menv = meta_env(st, m, ps, &iis)?;
+        let module = menv.site.module;
+        let mut tc = Tc::new(st);
+        with_meta_info(&mut tc, &menv, |tc| {
+            Ok(module.map_or(0, |mm| crate::rules::decl::get_module_free_vars(tc, mm)))
+        })?
+    };
+    if gamma > tel.entries.len() {
+        return Err(ni("printing a blocked term whose context is smaller than its module's parameters"));
+    }
     let mut t = v;
-    for e in tel.entries.iter().rev() {
-        let info = st.terms.dom(e.dom).info;
+    for (i, e) in tel.entries.iter().enumerate().rev() {
+        let mut info = st.terms.dom(e.dom).info;
+        if i < gamma {
+            let mut ai = st.terms.arg_info(info).clone();
+            if ai.origin != agda_syntax::common::Origin::RecordSelf {
+                ai.origin = agda_syntax::common::Origin::Inserted;
+                info = st.terms.intern_arg_info(ai);
+            }
+        }
         t = st.terms.lam(Tier::Scratch, info, Abs { name: e.name, kind: AbsKind::Abs, body: t });
     }
     let s = st.terms.inf_sort(Tier::Scratch, crate::syntax_internal::Univ::UType, 0);

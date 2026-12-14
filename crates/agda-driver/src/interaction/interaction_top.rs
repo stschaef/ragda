@@ -2899,7 +2899,59 @@ impl Session {
         if !matches!(i, Cmd_load(..) | Cmd_load_no_metas(..) | Cmd_compile(..)) {
             self.attach_error_warnings(i, &mut out)?;
         }
+        // An info buffer with a defined name whose definition site this port
+        // does not know (`AbsToCon`'s `UNKNOWN_DEF_SITE_NOTE`): upstream's
+        // region carries the site, so the buffer is not upstream's.  A
+        // command is refused; a load keeps its goals and highlighting, and
+        // that buffer alone is replaced by the refusal, so that the commands
+        // after it still answer.
+        let detail = "an info buffer naming a definition or variable whose definition site \
+                      (the click target upstream gives it) is not known here: a renamed or \
+                      out-of-scope name read from an interface"
+            .to_owned();
+        if matches!(i, Cmd_load(..) | Cmd_load_no_metas(..)) {
+            let marked: Vec<bool> = out.iter().map(|r| self.unknown_def_site_in(std::slice::from_ref(r))).collect();
+            if marked.iter().any(|b| *b) {
+                let u = Unimplemented {
+                    command: i.constructor_name(),
+                    requires: Requires::TypeChecker,
+                    detail: Some(detail),
+                };
+                for (r, m) in out.iter_mut().zip(marked) {
+                    if m {
+                        *r = Response::Resp_DisplayInfo(DisplayInfo::Info_Error(InfoError::Info_GenericError {
+                            error: u.message(),
+                            warnings: Vec::new(),
+                        }));
+                    }
+                }
+            }
+        } else if self.unknown_def_site_in(&out) {
+            return Err(Unimplemented {
+                command: i.constructor_name(),
+                requires: Requires::TypeChecker,
+                detail: Some(detail),
+            });
+        }
         Ok(out)
+    }
+
+    /// Does an info buffer of `out` carry a region marked
+    /// [`agda_tc::interaction::abs_to_con::UNKNOWN_DEF_SITE_NOTE`]?
+    ///
+    /// Only where the info buffer carries its regions at all
+    /// (`wantBufferHighlighting`, not under `--color=never`).
+    fn unknown_def_site_in(&self, out: &[Response]) -> bool {
+        let Some(m) = self.buffer_highlighting_map() else {
+            return false;
+        };
+        out.iter().any(|r| match r {
+            Response::Resp_DisplayInfo(info) => agda_syntax::common::pretty::pretty_show(
+                &crate::interaction::emacs_top::lispify_display_info_with(info, Some(&m)),
+            )
+            .contains(agda_tc::interaction::abs_to_con::UNKNOWN_DEF_SITE_NOTE),
+            _ => false,
+        })
     }
 
     /// `prettyInfoError`'s `getAllWarningsOfTCErr err` (`EmacsTop.hs:384`,

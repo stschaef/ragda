@@ -4827,6 +4827,7 @@ impl TCState {
     ///
     /// The id is the next dense slot, which is what makes the store a `Vec`;
     /// see [`meta_slot`].
+    #[track_caller]
     pub fn new_meta(&mut self, module: ModuleNameHash, mv: MetaVariable) -> MetaId {
         crate::stats::bump(crate::stats::Counter::Metas);
         let open = mv.instantiation.is_open();
@@ -4838,6 +4839,16 @@ impl TCState {
             d.meta_sites.remove(&id);
         }
         self.push_undo(Undo::MetaCreated);
+        // `newMetaTCM'`'s `reportSDoc "tc.meta.new" 50 ("new meta" ...)`,
+        // numbered as `agda` prints it, next to the problem draws
+        // ([`crate::constraints::fresh_problem`]): for comparing the two
+        // supplies draw for draw.
+        if let Some(base) = self.printing.meta_numbers_base {
+            static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *DEBUG.get_or_init(|| std::env::var_os("RAGDA_PROBLEM_DEBUG").is_some()) {
+                eprintln!("new meta _{} {}", id.id.saturating_sub(base), std::panic::Location::caller());
+            }
+        }
         self.metas.local.push(mv);
         bitset_set(&mut self.metas.open, meta_slot(id), open);
         id

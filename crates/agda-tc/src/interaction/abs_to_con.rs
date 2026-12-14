@@ -132,6 +132,20 @@ pub struct AbsToCon<'n> {
     pub def_site_files: Option<DefSiteFiles>,
 }
 
+/// The note [`unknown_def_site`] puts on a region: a defined name printed
+/// without the definition site upstream gives it, because this port does
+/// not know which copy of the name (the original or a renaming) upstream's
+/// term carries, or the interface lost the site.  The interaction layer
+/// refuses an info buffer carrying it rather than show a region with a
+/// missing click target.
+pub const UNKNOWN_DEF_SITE_NOTE: &str = "ragda: definition site not known";
+
+/// Mark `a` with [`UNKNOWN_DEF_SITE_NOTE`].
+fn unknown_def_site(mut a: Aspects) -> Aspects {
+    a.note = UNKNOWN_DEF_SITE_NOTE.to_owned();
+    a
+}
+
 /// See [`AbsToCon::def_site_files`].
 pub type DefSiteFiles = std::rc::Rc<
     Vec<(
@@ -364,7 +378,7 @@ impl<'n> AbsToCon<'n> {
         // site rather than a wrong one.
         if !x.binding_site.is_none() {
             if copies().any(|a| a.name.name.binding_site != x.binding_site) {
-                return self.name_aspects_at(opp, nk, &Range::None);
+                return unknown_def_site(self.name_aspects_at(opp, nk, &Range::None));
             }
             return self.name_aspects(opp, nk, x);
         }
@@ -381,7 +395,13 @@ impl<'n> AbsToCon<'n> {
         } else {
             copies().next().map(|a| a.name.name.binding_site.clone()).unwrap_or(Range::None)
         };
-        self.name_aspects_at(opp, nk, &bs)
+        let asp = self.name_aspects_at(opp, nk, &bs);
+        // Upstream's defined name always has a binding site, so a region
+        // without one is not upstream's (its click target is missing).
+        if asp.definition_site.is_none() {
+            return unknown_def_site(asp);
+        }
+        asp
     }
 
     /// The binding site of a primitive sort name read back from an
@@ -761,7 +781,15 @@ impl<'n> AbsToCon<'n> {
         match e {
             a::Expr::Var(x) => {
                 let y = self.to_concrete_name(x);
-                let asp = self.name_aspects(false, NameKind::Bound, x);
+                let mut asp = self.name_aspects(false, NameKind::Bound, x);
+                // A context variable whose binding site upstream's `Name`
+                // carries and this port lost.
+                if asp.definition_site.is_none()
+                    && self.def_site_files.is_some()
+                    && agda_syntax::scope::monad::is_unknown_site_binder(x.id)
+                {
+                    asp = unknown_def_site(asp);
+                }
                 Ok(known_ident_(asp, CQName::QName(y)))
             }
             a::Expr::Def_(d) => {
