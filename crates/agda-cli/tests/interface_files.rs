@@ -1019,6 +1019,56 @@ fn a_literate_module_checked_on_its_own_answers_its_importer() {
     assert!(imported_from_iface(&warm.3, "Lib"), "{:?}", warm.3);
 }
 
+/// `instantiateFull' display` (`TypeChecking/Reduce.hs:1926`): the display
+/// forms a module application makes (`addDisplayForms`) hold its arguments,
+/// here `f`, which `Q`'s type leaves a metavariable that only `h`'s type
+/// solves, after the application is checked.  Written uninstantiated, the
+/// image named a metavariable and was not importable, so every importer
+/// checked the module again (`Cubical.HITs.Pushout.KrausVonRaumer`'s
+/// `module Bwd = ElimR P Q …`).
+#[test]
+fn a_module_application_with_a_later_solved_argument_is_importable() {
+    const ALIB: &str = "\
+module ALib where
+open import Agda.Primitive
+open import Agda.Builtin.Equality
+
+variable
+  ℓ ℓ' ℓ'' : Level
+  A : Set ℓ
+  B : Set ℓ'
+
+data Po {A : Set ℓ} {B : Set ℓ'} (f : A → B) : Set (ℓ ⊔ ℓ') where
+  inl : A → Po f
+  inr : B → Po f
+
+module M {f : A → B} {b₀ : B} (Q : ∀ b → inr {f = f} b₀ ≡ inr b → Set ℓ'') (r : Q b₀ refl) where
+  g : Q b₀ refl
+  g = r
+
+h : (f : A → B) (b₀ : B) → refl {x = inr {f = f} b₀} ≡ refl
+h f b₀ = N.g
+  where
+  Q : ∀ b → inr b₀ ≡ inr b → Set _
+  Q b q = q ≡ q
+
+  module N = M Q refl
+";
+    const AUSE: &str = "\
+module AUse where
+open import ALib
+";
+    let s = Scratch::new("app-display-meta");
+    s.write("ALib.agda", ALIB);
+    s.write("AUse.agda", AUSE);
+    let cold = cached(&s, &["AUse.agda"]);
+    assert_eq!(cold.0, 0, "the fixture must be accepted: {cold:?}");
+    touch_main(&s, "AUse.agda", AUSE, 1);
+    let warm = cached(&s, &["AUse.agda"]);
+    assert_eq!(warm.0, 0, "{warm:?}");
+    assert!(imported_from_iface(&warm.3, "ALib"), "{:?}", warm.3);
+}
+
 /// `iPartialDefs` (`Interaction/Imports.hs:1703`, merged at `:401`): an
 /// imported module's `{-# NON_COVERING #-}` function is in the importer's
 /// `getPartialDefs` whether the import was checked in this run or answered

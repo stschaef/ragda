@@ -951,7 +951,9 @@ pub fn instantiated_surface(
     use agda_tc::serialise::instantiate;
     let defs: Vec<agda_tc::monad::state::Definition> =
         audit::live_from(st, from).into_iter().cloned().collect();
-    let inst = instantiate::definitions(st, defs).ok()?;
+    let mut inst = instantiate::definitions(st, defs).ok()?;
+    let forms = st.module_display_forms();
+    inst.display_forms = Some(instantiate::display_forms(st, forms).ok()?);
     let mut builtins = Vec::new();
     for (k, b) in builtins_since(st, builtins_before) {
         builtins.push((k, instantiate::builtin(st, b).ok()?));
