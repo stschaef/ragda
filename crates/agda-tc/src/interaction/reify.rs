@@ -1106,7 +1106,11 @@ impl<'r, 's> Reifier<'r, 's> {
                     let info = self.tc.st.terms.intern_arg_info(default_arg_info());
                     Elim::Apply(info, r)
                 }
-                Elim::Proj(..) => {
+                // `addNames xs (I.Proj{} : _) = __IMPOSSIBLE__` only while a
+                // name is left; once the names run out, `addNames [] es =
+                // map' (fmap unnamed) es` keeps a projection unnamed (`_X
+                // ctx .fst`, a meta of record type eliminated).
+                Elim::Proj(..) if i < names.len() => {
                     return Err(ni("reifying a meta applied to a projection (__IMPOSSIBLE__)"))
                 }
                 e => e,
