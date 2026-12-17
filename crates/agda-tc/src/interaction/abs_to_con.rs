@@ -73,7 +73,7 @@ const MAX_DEPTH: u32 = 400;
 /// `builtinFromNeg`, `builtinZero`, `builtinSuc`), as the names they are
 /// bound to, filled in by the caller.
 #[derive(Clone, Debug, Default)]
-pub struct A2cBuiltins {
+pub struct A2cBuiltins<'s> {
     pub from_nat: Option<AQName>,
     pub from_string: Option<AQName>,
     pub from_neg: Option<AQName>,
@@ -82,6 +82,45 @@ pub struct A2cBuiltins {
     /// The six primitive sort names (`SortKit`), which a reified `Sort`
     /// prints with (`reifySort`); see [`AbsToCon::sort_name_site`].
     pub sorts: Vec<AQName>,
+    /// ragda's `--rich-messages` only: the signature, for the kind of a
+    /// printed defined name ([`AbsToCon::rich_aspects`]).  `None` otherwise.
+    pub state: Option<NameKinds<'s>>,
+}
+
+impl A2cBuiltins<'_> {
+    /// The builtins without [`A2cBuiltins::state`], for a caller that
+    /// changes the state while it holds them.
+    pub fn without_state(self) -> A2cBuiltins<'static> {
+        A2cBuiltins {
+            from_nat: self.from_nat,
+            from_string: self.from_string,
+            from_neg: self.from_neg,
+            zero: self.zero,
+            suc: self.suc,
+            sorts: self.sorts,
+            state: None,
+        }
+    }
+}
+
+/// The state [`A2cBuiltins::state`] reads a defined name's kind from.
+#[derive(Clone, Copy)]
+pub struct NameKinds<'s>(pub &'s crate::monad::state::TCState);
+
+impl std::fmt::Debug for NameKinds<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NameKinds")
+    }
+}
+
+impl NameKinds<'_> {
+    /// `defnToNameKind` of `q`'s definition, if the signature has it.
+    pub fn kind_of(&self, q: &AQName) -> Option<NameKind> {
+        let st = self.0;
+        let id = st.terms.lookup_qname(q)?;
+        let def = st.definition(st.def_id(id)?)?;
+        Some(crate::interaction::highlighting::defn_to_name_kind_st(st, &def.the_def))
+    }
 }
 
 /// `Env` plus `stConcreteNames`.
@@ -97,7 +136,7 @@ pub struct AbsToCon<'n> {
     locals: Vec<(CName, AName)>,
     /// `scopePrecedence` of `currentScope`.
     prec: PrecedenceStack,
-    builtins: A2cBuiltins,
+    builtins: A2cBuiltins<'n>,
     /// `preserveIIds`.
     pub preserve_iids: bool,
     /// `getAllPatternSyns`, filtered and ordered for `recoverPatternSyn`
@@ -278,7 +317,7 @@ impl<'n> AbsToCon<'n> {
     pub fn make_env(
         scope: std::rc::Rc<ScopeInfo>,
         ctx_vars: Vec<AName>,
-        builtins: A2cBuiltins,
+        builtins: A2cBuiltins<'n>,
         unicode: bool,
         concrete_names: &'n mut FxHashMap<NameId, Vec<CName>>,
     ) -> AbsToCon<'n> {
@@ -291,6 +330,7 @@ impl<'n> AbsToCon<'n> {
             zero: builtins.zero,
             suc: builtins.suc,
             sorts: builtins.sorts,
+            state: builtins.state,
         };
         // "pick concrete names for in-scope names now so we don't
         // accidentally shadow them".
@@ -377,7 +417,11 @@ impl<'n> AbsToCon<'n> {
         // and which one upstream prints is not known here: no definition
         // site rather than a wrong one.
         if !x.binding_site.is_none() {
-            if copies().any(|a| a.name.name.binding_site != x.binding_site) {
+            // ragda's `--rich-messages`: the definition the term names is a
+            // correct click target, whichever copy upstream would print.
+            if copies().any(|a| a.name.name.binding_site != x.binding_site)
+                && !agda_syntax::common::pretty::rich_messages()
+            {
                 if std::env::var_os("RAGDA_ERROR_DEBUG").is_some() {
                     eprintln!("ambiguous definition site: {} (printed {})", x.concrete, cq);
                 }
@@ -487,6 +531,13 @@ impl<'n> AbsToCon<'n> {
                 (!n.binding_site.is_none() && an.name.module_name == self.scope.current).then_some(n.id.1)
             })
         })
+    }
+
+    /// ragda's `--rich-messages`: `q`'s kind as the signature has it
+    /// (`defnToNameKind`), where upstream's `knownIdent` prints every
+    /// defined name as a `Function`; `nk` otherwise.
+    fn rich_kind(&self, nk: NameKind, q: &AQName) -> NameKind {
+        self.builtins.state.and_then(|s| s.kind_of(q)).unwrap_or(nk)
     }
 
     /// `nameAspects False nk` of an `A.AmbiguousQName`: the name's own
@@ -823,9 +874,10 @@ impl<'n> AbsToCon<'n> {
             }
             a::Expr::Def_(d) => {
                 let q = self.lookup_qname(AllowAmbiguousNames::AmbiguousConProjs, &d.name)?;
+                let nk = self.rich_kind(NameKind::Function, &d.name);
                 let asp = match self.sort_name_site(&d.name) {
-                    Some(bs) => self.name_aspects_at(false, NameKind::Function, &bs),
-                    None => self.def_name_aspects(false, NameKind::Function, &d.name.name, &q),
+                    Some(bs) => self.name_aspects_at(false, nk, &bs),
+                    None => self.def_name_aspects(false, nk, &d.name.name, &q),
                 };
                 let q = match d.suffix {
                     a::Suffix::NoSuffix => q,
@@ -852,7 +904,8 @@ impl<'n> AbsToCon<'n> {
                     return Ok(r);
                 }
                 let q = self.lookup_qname(AllowAmbiguousNames::AmbiguousConProjs, cs.head_amb_q())?;
-                let asp = self.amb_name_aspects(NameKind::Constructor(AspInduction::Inductive), cs, &q);
+                let nk = self.rich_kind(NameKind::Constructor(AspInduction::Inductive), cs.head_amb_q());
+                let asp = self.amb_name_aspects(nk, cs, &q);
                 Ok(known_ident_(asp, q))
             }
             a::Expr::Lit(l) => {
@@ -1345,7 +1398,11 @@ impl<'n> AbsToCon<'n> {
         // `resolveName_ x n'`: the fixity of the name the chosen spelling
         // resolves to, among the candidates `{n'}`.
         let (fixity, nk) = self.resolve_fixity_kind(&x, &n);
-        let op_asp = self.def_name_aspects(true, nk, &n, &x);
+        let nk = match &hd {
+            Hd::Def(q) | Hd::Con(q) => self.rich_kind(nk, q),
+            Hd::Var(_) => nk,
+        };
+        let op_asp =self.def_name_aspects(true, nk, &n, &x);
         let xs = x.unqualify();
         let parts = xs.name_parts();
         let holes = parts.iter().filter(|p| p.is_hole()).count();

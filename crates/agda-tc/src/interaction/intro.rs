@@ -54,7 +54,7 @@ pub fn intro_tactic(
         Judgement::IsSort { .. } => return Err(ni("Cmd_intro on a sort meta (__IMPOSSIBLE__)")),
     };
     let (scope, _site, ctx) = meta_site_names(st, m, &teletype, ps)?;
-    let builtins = a2c_builtins_of(st);
+    let builtins = a2c_builtins_of(st).without_state();
     let show_implicit = opts.show_implicit;
     let decided = {
         let mut tc = Tc::new(st);

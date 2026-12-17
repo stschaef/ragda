@@ -2552,11 +2552,46 @@ fn stuck_data_transp(st: &mut TCState, v: TermId) -> R<()> {
 /// `prettyTCMCtx TopCtx v` at `env`: `reify`, `abstractToConcrete`,
 /// `pretty`.
 fn pretty_term(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<Doc> {
+    Ok(concrete_term(st, env, opts, ps, v)?.pretty())
+}
+
+/// [`pretty_term`] before the last step: the concrete expression.
+fn concrete_term(
+    st: &mut TCState,
+    env: &SiteEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    v: TermId,
+) -> R<agda_syntax::concrete::Expr> {
     printable(st, &env.site, v)?;
     stuck_data_transp(st, v)?;
     unnamed_var(st, env, v)?;
     let e = reify_at(st, env, opts, ps, v)?;
-    a2c_at(st, env, opts, ps, &e)
+    a2c_expr_with(st, env, opts, ps, &e, true)
+}
+
+/// ragda's `--rich-messages` (`docs/rich-messages.md`): the two sides of a
+/// conversion error, `lhs` (the one the checker had: agda's `compareTerm`
+/// and `leqType` take the inferred side first) and `rhs` (the one it
+/// wanted), with their first differing subterms marked
+/// ([`agda_syntax::concrete::mismatch`]), and the lines that follow agda's
+/// message: the two aligned, and where they differ.
+fn rich_mismatch(lhs: &agda_syntax::concrete::Expr, rhs: &agda_syntax::concrete::Expr) -> Option<(Doc, Doc, Doc)> {
+    use agda_syntax::concrete::mismatch::{first_mismatch, mark};
+    let m = first_mismatch(lhs, rhs)?;
+    let (a, b) = (mark(lhs, &m.path_a).pretty(), mark(rhs, &m.path_b).pretty());
+    let mut lines = vec![
+        agda_syntax::common::pretty::rich_section("Expected", text("Expected:"))
+        .beside_sp(b.clone()),
+        agda_syntax::common::pretty::rich_section("Actual", text("Actual:"))
+        .beside(text("  "))
+        .beside_sp(a.clone()),
+    ];
+    if !m.steps.is_empty() {
+        let phrases: Vec<String> = m.steps.iter().map(|s| s.phrase()).collect();
+        lines.push(text(format!("They differ in {}.", phrases.join(", in "))));
+    }
+    Some((a, b, vcat(lines)))
 }
 
 fn reify_at(st: &mut TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, v: TermId) -> R<a::Expr> {
@@ -2670,6 +2705,18 @@ fn named_arg_doc(
 }
 
 fn a2c_with(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState, e: &a::Expr, top: bool) -> R<Doc> {
+    Ok(a2c_expr_with(st, env, opts, ps, e, top)?.pretty())
+}
+
+/// [`a2c_with`] before printing.
+fn a2c_expr_with(
+    st: &TCState,
+    env: &SiteEnv,
+    opts: PrintOptions,
+    ps: &mut PrintState,
+    e: &a::Expr,
+    top: bool,
+) -> R<agda_syntax::concrete::Expr> {
     let mut a2c = AbsToCon::make_env(
         env.scope.clone(),
         env.taken.clone(),
@@ -2685,7 +2732,7 @@ fn a2c_with(st: &TCState, env: &SiteEnv, opts: PrintOptions, ps: &mut PrintState
     a2c.refuse_metas = !metas_numbered(st);
     a2c.meta_base = crate::interaction::goals::meta_number_base(st);
     let c = if top { ni(a2c.expr_top(e), "abstractToConcrete")? } else { ni(a2c.expr(e), "abstractToConcrete")? };
-    Ok(c.pretty())
+    Ok(c)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2807,8 +2854,14 @@ fn conversion_error(
     let hdm = head_mismatch(st, lhs, rhs)?;
     let frozen = |i: usize| es.inst.get(i).copied().flatten().map(|(t, _)| t).ok_or("a term that did not instantiate");
     // `prettyInEqual Here hdm lhs rhs`.
-    let d1 = pretty_term(st, &env, opts, ps, frozen(0)?)?;
-    let d2 = pretty_term(st, &env, opts, ps, frozen(1)?)?;
+    let e1 = concrete_term(st, &env, opts, ps, frozen(0)?)?;
+    let e2 = concrete_term(st, &env, opts, ps, frozen(1)?)?;
+    // ragda's `--rich-messages`: the differing subterms marked, and lines
+    // after agda's own (`docs/rich-messages.md`).
+    let (d1, d2, rich) = match agda_syntax::common::pretty::rich_messages().then(|| rich_mismatch(&e1, &e2)).flatten() {
+        Some((d1, d2, rich)) => (d1, d2, Some(rich)),
+        None => (e1.pretty(), e2.pretty(), None),
+    };
     let (what, disamb) = match hdm {
         Hdm::Types(x) => {
             let ecore: Vec<Doc> = match x {
@@ -2843,7 +2896,7 @@ fn conversion_error(
     };
     let because = disamb.is_some();
     let disambs = nest(2, disamb.unwrap_or_else(empty));
-    Ok(match ty {
+    let body = match ty {
         // `FailAsTermsOf t t`: `pureBlockOrEqualType t t` is `Right True`.
         Some(t) => {
             let _ = t;
@@ -2884,6 +2937,10 @@ fn conversion_error(
                 ])
             }
         },
+    };
+    Ok(match rich {
+        Some(r) => vcat([body, r]),
+        None => body,
     })
 }
 

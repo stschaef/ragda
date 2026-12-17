@@ -535,7 +535,8 @@ fn print_options_lists_the_table() {
     // `+ 6`: `--erased-funext`, `--erased-propext`, `--erased-quotients` and
     // the `--no-` twins `lookup_long` derives for them.  See
     // `options::tests::the_irregular_pragma_flags_are_present`.
-    assert_eq!(names.len(), 172 + 24 + 11 + 7 + 6);
+    // `+ 8`: ragda's own options, `--rich-messages` among them.
+    assert_eq!(names.len(), 172 + 24 + 11 + 8 + 6);
     assert!(names.iter().all(|l| l.starts_with("--")));
     // A spot check across the groups the test suites actually use.
     for f in [

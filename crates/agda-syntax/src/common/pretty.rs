@@ -1723,6 +1723,90 @@ impl AnnText {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Rich messages (ragda only)                                                 */
+/* -------------------------------------------------------------------------- */
+
+static RICH_MESSAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turn ragda's `--rich-messages` on or off (`docs/rich-messages.md`): set
+/// once from the command line, before anything is printed.  Off, every
+/// message is agda 2.9.0's, byte for byte.
+pub fn set_rich_messages(on: bool) {
+    RICH_MESSAGES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Is `--rich-messages` on?  Every printer that departs from upstream under
+/// it asks this.
+pub fn rich_messages() -> bool {
+    RICH_MESSAGES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `d` annotated with `other`, under `--rich-messages` only.
+pub fn rich_annotate(other: crate::common::aspect::OtherAspect, d: Doc) -> Doc {
+    if !rich_messages() {
+        return d;
+    }
+    let mut a = Aspects::default();
+    a.other_aspects.insert(other);
+    annotate(a, d)
+}
+
+/// The aspects of a section header named `name` (`docs/rich-messages.md`):
+/// [`OtherAspect::Section`](crate::common::aspect::OtherAspect::Section), the
+/// name as the note.
+pub fn section_aspects(name: &str) -> Aspects {
+    let mut a = Aspects::default();
+    a.other_aspects.insert(crate::common::aspect::OtherAspect::Section);
+    a.note = name.to_owned();
+    a
+}
+
+/// `d`, a section header named `name`, under `--rich-messages` only.
+pub fn rich_section(name: &str, d: Doc) -> Doc {
+    if !rich_messages() {
+        return d;
+    }
+    annotate(section_aspects(name), d)
+}
+
+/// `d` with aspect `asp`, under `--rich-messages` only.
+pub fn rich_annotate_aspect(asp: Aspect, d: Doc) -> Doc {
+    if !rich_messages() {
+        return d;
+    }
+    annotate_aspect(asp, d)
+}
+
+impl AnnText {
+    /// The text split at its newlines, each line with the regions inside it
+    /// (a region across a line break is cut at it).
+    pub fn lines(&self) -> Vec<AnnText> {
+        let mut out = Vec::new();
+        let mut start = 0usize;
+        for l in self.text.split('\n') {
+            let end = start + l.chars().count();
+            let ann = self
+                .ann
+                .iter()
+                .filter(|(a, b, _)| *a < end && *b > start)
+                .map(|(a, b, x)| ((*a).max(start) - start, (*b).min(end) - start, x.clone()))
+                .filter(|(a, b, _)| a < b)
+                .collect();
+            out.push(AnnText { text: l.to_owned(), ann });
+            start = end + 1;
+        }
+        out
+    }
+
+    /// Annotate characters `from..to` with `a`.
+    pub fn annotate_range(&mut self, from: usize, to: usize, a: Aspects) {
+        if from < to {
+            self.ann.push((from, to, a));
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Noted message bodies                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -2414,6 +2498,22 @@ pub fn align(max: usize, rows: Vec<(String, Doc)>) -> Doc {
     vcat(
         rows.into_iter()
             .map(|(s, d)| text(s).above(nest(max_len as i32 + 1, d)))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// [`align`], each label a document of its own (its text the string, for
+/// the width): ragda's `--rich-messages`, where the labels are annotated.
+pub fn align_docs(max: usize, rows: Vec<(String, Doc, Doc)>) -> Doc {
+    let max_len = rows
+        .iter()
+        .map(|(s, _, _)| s.chars().count())
+        .filter(|&l| l < max)
+        .max()
+        .unwrap_or(0);
+    vcat(
+        rows.into_iter()
+            .map(|(_, l, d)| l.above(nest(max_len as i32 + 1, d)))
             .collect::<Vec<_>>(),
     )
 }

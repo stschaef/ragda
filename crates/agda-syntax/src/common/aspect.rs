@@ -153,6 +153,14 @@ pub enum OtherAspect {
     CosmeticProblem,
     CatchallClause,
     ConfluenceProblem,
+    /// ragda, `--rich-messages` only (`docs/rich-messages.md`): the first
+    /// subterms in which the two sides of a type mismatch differ.  Never in
+    /// a file's highlighting, so not in [`OtherAspect::ALL`].
+    Mismatch,
+    /// ragda, `--rich-messages` only: the header of a section of the info
+    /// buffer (Goal, Have, Context, Constraints, …), the section's name the
+    /// region's note.  Not in [`OtherAspect::ALL`].
+    Section,
 }
 
 impl OtherAspect {

@@ -199,6 +199,9 @@ fn run() -> i32 {
     // From here on, messages that Agda would produce use the name Agda would
     // use (`getProgName`); the port's own markers use `PROGRAM_NAME`.
     let program_name = inv.agda.program_name.clone();
+    // ragda's `--rich-messages`: read by every printer that departs from
+    // upstream under it.
+    agda_syntax::common::pretty::set_rich_messages(inv.ragda.rich_messages);
     let errors = Stream::for_options(inv.ragda.errors_to_stderr);
 
     // A budget is worth installing before anything allocates in earnest.
@@ -1179,6 +1182,10 @@ ragda-only options (these are NOT Agda flags):
                           waiting to be OOM-killed
       --errors-to-stderr  send diagnostics to stderr; by default they go to
                           stdout, which is where Agda puts them
+      --rich-messages     annotate every term in the info buffer, pinpoint
+                          type mismatches and mark the sections of goal
+                          listings (docs/rich-messages.md); off by default,
+                          when every message is Agda's
       --conformance-capabilities
                           answer the conformance harness's handshake and stop
 
@@ -1315,6 +1322,7 @@ mod tests {
             "--dump-ast",
             "--max-heap-mb",
             "--errors-to-stderr",
+            "--rich-messages",
             conformance::FLAG,
         ] {
             let after = USAGE_BODY.split("ragda-only options").nth(1).unwrap();

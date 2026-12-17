@@ -18,7 +18,7 @@
 //! * The `Simplified` rewrite mode ([`super::goals::normal_form`]).
 
 use agda_syntax::abstract_syntax as a;
-use agda_syntax::common::pretty::{align, empty, fsep, parens, punctuate, text, vcat, Doc, Pretty};
+use agda_syntax::common::pretty::{empty, fsep, parens, punctuate, text, vcat, Doc, Pretty};
 use agda_syntax::common::{ArgInfo, Hiding, InteractionId, MetaId, Origin};
 use agda_syntax::concrete::name::{LensInScope, Name as CName, NameInScope};
 use rustc_hash::FxHashMap;
@@ -212,7 +212,20 @@ impl GoalPrinter<'_> {
         let env = meta_env(self.st, m, self.ps, &self.iis)?;
         // `mod <- currentModality`.
         let modality = env.site.cold.modality.clone();
-        let mut rows: Vec<Vec<(String, Doc)>> = Vec::with_capacity(ctx.len());
+        let mut rows: Vec<Vec<(String, Doc, Doc)>> = Vec::with_capacity(ctx.len());
+        // ragda's `--rich-messages`: a context entry's name is a bound
+        // variable linked to its binding site (`docs/rich-messages.md`).
+        let rich = agda_syntax::common::pretty::rich_messages();
+        let files = self.ps.def_site_files.clone();
+        let label = |s: String, n: &CName| -> (String, Doc, Doc) {
+            let d = if rich {
+                let d = agda_syntax::common::pretty::hl_bound(text(&s));
+                super::abs_to_con::defined_at_in(d, &agda_syntax::position::HasRange::range(n), files.as_ref())
+            } else {
+                text(&s)
+            };
+            (s, d, empty())
+        };
         for en in ctx {
             let pretty_ctx_name = if en.orig == en.reif {
                 en.reif.to_string()
@@ -253,18 +266,22 @@ impl GoalPrinter<'_> {
             } else {
                 ty.beside_sp(text(" ").beside_sp(parens(fsep(punctuate(text(","), extras)))))
             };
-            let mut row = vec![(pretty_ctx_name, text(":").beside_sp(ty))];
+            let mut row = vec![{
+                let (s, l, _) = label(pretty_ctx_name, &en.reif);
+                (s, l, text(":").beside_sp(ty))
+            }];
             // `[ (prettyShow x, "=" <+> val) | val <- maybeToList maybeVal ]`.
             if let Some(v) = &en.value {
                 let val = a2c_in_meta(self.st, &env, self.opts, self.ps, v)?.pretty();
-                row.push((en.reif.to_string(), text("=").beside_sp(val)));
+                let (s, l, _) = label(en.reif.to_string(), &en.reif);
+                row.push((s, l, text("=").beside_sp(val)));
             }
             rows.push(row);
         }
         if rev {
             rows.reverse();
         }
-        Ok(align(10, rows.into_iter().flatten().collect()))
+        Ok(agda_syntax::common::pretty::align_docs(10, rows.into_iter().flatten().collect()))
     }
 
     /// `prettyTypeOfMeta norm ii`.

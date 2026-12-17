@@ -309,13 +309,25 @@ impl Pretty for Expr {
             Expr::Ident(x) => x.pretty(),
             Expr::KnownIdent(nk, x) => annotate((**nk).clone(), x.pretty()),
             Expr::Lit(_, l) => l.pretty(),
+            // ragda's `--rich-messages`: the whole `?n` is a hole, a named
+            // meta `_n` an unsolved meta (`docs/rich-messages.md`).
+            Expr::QuestionMark(_, n) if pretty::rich_messages() => pretty::annotate_aspect(
+                crate::common::aspect::Aspect::Hole,
+                text(match n {
+                    None => "?".to_owned(),
+                    Some(n) => format!("?{n}"),
+                }),
+            ),
             Expr::QuestionMark(_, n) => hl_symbol(text("?")).beside(match n {
                 None => empty(),
                 Some(n) => text(n.to_string()),
             }),
             Expr::Underscore(_, n) => match n {
                 None => underscore(),
-                Some(s) => text(s.as_str()),
+                Some(s) => pretty::rich_annotate(
+                    crate::common::aspect::OtherAspect::UnsolvedMeta,
+                    text(s.as_str()),
+                ),
             },
             e @ Expr::App(..) => {
                 let (head, args) = app_view_docs(e);

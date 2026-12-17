@@ -65,4 +65,5 @@ pub mod library;
 pub mod loaded_file_cache;
 pub mod options;
 pub mod response;
+pub mod rich;
 pub mod serialise;

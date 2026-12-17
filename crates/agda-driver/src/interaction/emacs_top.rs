@@ -198,7 +198,23 @@ pub fn lispify_display_info(info: &DisplayInfo) -> Lisp<String> {
 
 /// `lispifyDisplayInfo`; `m` is `wantBufferHighlighting`.
 pub fn lispify_display_info_with(info: &DisplayInfo, m: Option<&ModuleToSource>) -> Lisp<String> {
-    let fmt = |header: &str, doc: &AnnText| display_info_ann(header, doc, false, m);
+    // ragda's `--rich-messages`: every buffer is laid out by
+    // [`crate::interaction::rich::rich_info`] (`docs/rich-messages.md`).
+    let rich = agda_syntax::common::pretty::rich_messages();
+    let fmt = |header: &str, doc: &AnnText| {
+        if rich {
+            display_info_ann(header, &crate::interaction::rich::rich_info(header, doc), false, m)
+        } else {
+            display_info_ann(header, doc, false, m)
+        }
+    };
+    let format_ = |header: &str, content: &str| {
+        if rich {
+            fmt(header, &AnnText::plain(content))
+        } else {
+            format_(header, content)
+        }
+    };
     match info {
         DisplayInfo::Info_CompilationOk(backend, warnings, errors) => {
             let msg = format!(

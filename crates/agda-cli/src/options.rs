@@ -476,6 +476,10 @@ pub struct RagdaOptions {
     /// with Agda's byte for byte, and offer this flag for harnesses that would
     /// rather split the streams.
     pub errors_to_stderr: bool,
+    /// `--rich-messages`: the info buffer's terms fully highlighted, type
+    /// mismatches pinpointed, goal listings in marked sections
+    /// (`docs/rich-messages.md`).  Off, every message is agda's.
+    pub rich_messages: bool,
     /// `--conformance-capabilities`: answer the conformance harness's
     /// handshake and exit.  See `crates/conformance/src/main.rs`.
     pub conformance_capabilities: bool,
@@ -1337,6 +1341,7 @@ pub const SPECS: &[Spec] = &[
     Spec { short: None, long: &["dump-ast"], arg: Arg::No, effect: Effect::Honoured },
     Spec { short: None, long: &["max-heap-mb"], arg: Arg::Req("N"), effect: Effect::Honoured },
     Spec { short: None, long: &["errors-to-stderr"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["rich-messages"], arg: Arg::No, effect: Effect::Honoured },
     Spec {
         short: None,
         long: &["conformance-capabilities"],
@@ -3132,6 +3137,7 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
             inv.ragda.max_heap_mb = Some(n);
         }
         "errors-to-stderr" => inv.ragda.errors_to_stderr = true,
+        "rich-messages" => inv.ragda.rich_messages = true,
         "conformance-capabilities" => inv.ragda.conformance_capabilities = true,
         // Everything else is either vacuous or recorded above and has no field
         // of its own in the cut-down `CommandLineOptions`.
@@ -3508,7 +3514,7 @@ mod tests {
     /// `agda --print-options | grep '^--' | sed 's/=.*//' | sort -u` is 172
     /// names; the backend sections of `agda --help` add 24 more that
     /// `--print-options` omits (`standardOptions` does not include backends);
-    /// `deadStandardOptions ++ deadPragmaOptions` add 11; and 7 are ours.
+    /// `deadStandardOptions ++ deadPragmaOptions` add 11; and 8 are ours.
     /// `--print-options` on *this* binary prints exactly the union, and
     /// `comm` against the reference binary's list is empty in the
     /// agda-has-it-we-do-not direction.
@@ -3528,7 +3534,7 @@ mod tests {
         // `+ 3` rather than `+ 6` below.
         assert_eq!(PRAGMA_PAIRS.len(), 66);
         assert_eq!(DEAD.len(), 11);
-        assert_eq!(names.len(), 172 + 24 + 11 + 7 + 6, "the table changed size");
+        assert_eq!(names.len(), 172 + 24 + 11 + 8 + 6, "the table changed size");
     }
 
     /// [`PRAGMA_DEFAULT_ON`] and [`PRINTING_PRAGMAS`] may only name pragma
@@ -4092,6 +4098,16 @@ mod tests {
         );
         assert!(p(&["--max-heap-mb=0"]).is_err());
         assert!(p(&["--max-heap-mb=lots"]).is_err());
+    }
+
+    /// `--rich-messages` is off unless given, and may be given with
+    /// `--interaction`.
+    #[test]
+    fn rich_messages_is_an_opt_in() {
+        assert!(!p(&[]).unwrap().ragda.rich_messages);
+        assert!(p(&["--rich-messages"]).unwrap().ragda.rich_messages);
+        let inv = p(&["--interaction", "--rich-messages"]).unwrap();
+        assert!(inv.ragda.rich_messages && inv.agda.ghci_interaction);
     }
 
     /// The harness spells the flag exactly once, in `crate::conformance::FLAG`;

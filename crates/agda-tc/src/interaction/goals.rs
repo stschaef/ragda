@@ -152,7 +152,7 @@ pub fn render_goals_with(
     for (ii, m) in visible_ids {
         let (_, ty) = type_of_meta(st, m, norm, opts, ps, &iis)?;
         // `C.QuestionMark`: `hlSymbol "?" <> text (show n)`.
-        let head = agda_syntax::common::pretty::hl_symbol(text("?")).beside(text(ii.0.to_string()));
+        let head = question_mark_doc(ii.0);
         visible_types.push((ii.0 as u32, ty.as_ref().map(render)));
         visible.push(agda_syntax::common::pretty::AnnText::of_doc(&of_type(head, ty)));
     }
@@ -1134,7 +1134,7 @@ pub(crate) fn a2c_in_meta_scope_prec(
 }
 
 /// The builtins `makeEnv` looks up.
-pub fn a2c_builtins_of(st: &TCState) -> A2cBuiltins {
+pub fn a2c_builtins_of(st: &TCState) -> A2cBuiltins<'_> {
     use agda_syntax::builtin::BuiltinId;
     let name = |b: BuiltinId| {
         crate::monad::builtin::get_builtin(st, b).and_then(|v| match st.terms.term(v) {
@@ -1159,7 +1159,14 @@ pub fn a2c_builtins_of(st: &TCState) -> A2cBuiltins {
                     .collect()
             })
             .unwrap_or_default(),
+        state: agda_syntax::common::pretty::rich_messages().then_some(super::abs_to_con::NameKinds(st)),
     }
+}
+
+/// `pretty (C.QuestionMark _ (Just n))`: `hlSymbol "?" <> text (show n)`
+/// (a hole, under ragda's `--rich-messages`).
+pub fn question_mark_doc(n: i32) -> Doc {
+    agda_syntax::concrete::Expr::QuestionMark(agda_syntax::position::Range::None, Some(n)).pretty()
 }
 
 #[allow(dead_code)]
@@ -1348,7 +1355,7 @@ pub fn constraints_doc(
         agda_syntax::common::pretty::sep(vec![
             // `pretty m` of the point's `C.QuestionMark`: `hlSymbol "?"`
             // and the number.
-            agda_syntax::common::pretty::hl_symbol(text("?")).beside(text(ii.0.to_string())),
+            question_mark_doc(ii.0),
             agda_syntax::common::pretty::nest(2, text(":=").beside_sp(ce.pretty())),
         ])
     });

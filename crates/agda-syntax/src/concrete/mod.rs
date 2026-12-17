@@ -77,6 +77,7 @@ pub mod glyph;
 pub mod name;
 pub mod operators;
 pub mod pattern;
+pub mod mismatch;
 pub mod pretty;
 
 use crate::common::aspect::{Aspects, Induction};

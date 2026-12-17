@@ -51,6 +51,9 @@ fn other_aspect_atom(a: OtherAspect) -> &'static str {
         OtherAspect::CosmeticProblem => "cosmeticproblem",
         OtherAspect::CatchallClause => "catchallclause",
         OtherAspect::ConfluenceProblem => "confluenceproblem",
+        // ragda's `--rich-messages` (`docs/rich-messages.md`).
+        OtherAspect::Mismatch => "mismatch",
+        OtherAspect::Section => "section",
     }
 }
 

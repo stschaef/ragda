@@ -400,6 +400,8 @@ fn show_other_aspect(a: OtherAspect) -> &'static str {
         OtherAspect::CosmeticProblem => "CosmeticProblem",
         OtherAspect::CatchallClause => "CatchallClause",
         OtherAspect::ConfluenceProblem => "ConfluenceProblem",
+        OtherAspect::Mismatch => "Mismatch",
+        OtherAspect::Section => "Section",
     }
 }
 
